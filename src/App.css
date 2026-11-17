@@ -100,10 +100,6 @@ body {
 	animation: blink 1.1s steps(2) infinite;
 }
 
-.paused .pixels i.on {
-	animation: none;
-}
-
 @keyframes blink {
 	50% {
 		opacity: 0.25;
