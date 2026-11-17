@@ -1,0 +1,28 @@
+{
+	"name": "muzak",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"dev": "vite",
+		"build": "tsc && vite build",
+		"tauri": "tauri"
+	},
+	"dependencies": {
+		"@tauri-apps/plugin-log": "^2.10.2",
+		"react": "^19.3.1",
+		"react-dom": "^19.3.1"
+	},
+	"devDependencies": {
+		"@biomejs/biome": "^2.6.8",
+		"@tauri-apps/cli": "^2.12.5",
+		"@types/node": "^26.6.6",
+		"@types/react": "^19.3.0",
+		"@types/react-dom": "^19.3.0",
+		"@vitejs/plugin-react": "^6.3.0",
+		"knip": "^6.45.1",
+		"typescript": "^7.0.2",
+		"vite": "^8.3.8",
+		"vitest": "^5.1.0"
+	},
+	"packageManager": "pnpm@12.3.4"
+}
