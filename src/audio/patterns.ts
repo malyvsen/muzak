@@ -1,5 +1,29 @@
 import type { GenreId } from "./genres";
 
+export type Rng = () => number;
+
+export type Voice = "bass" | "lead" | "pad";
+
+export type MusicEvent =
+	| {
+			duration: number;
+			kind: "tone";
+			midi: number;
+			time: number;
+			velocity: number;
+			voice: Voice;
+	  }
+	| { kind: "hat" | "kick"; time: number };
+
+export const SCALE: readonly number[] = [0, 2, 4, 5, 7, 9, 11];
+
+export const LOOP_BEATS: Record<GenreId, number> = {
+	ambient: 16,
+	classical: 8,
+	jazz: 8,
+	techno: 4,
+};
+
 export function patternForGenre(id: GenreId): (rng: Rng) => MusicEvent[] {
 	switch (id) {
 		case "classical":
@@ -17,32 +41,17 @@ export function patternForGenre(id: GenreId): (rng: Rng) => MusicEvent[] {
 	}
 }
 
-export const LOOP_BEATS: Record<GenreId, number> = {
-	ambient: 16,
-	classical: 8,
-	jazz: 8,
-	techno: 4,
-};
-
 export function classicalPattern(rng: Rng): MusicEvent[] {
 	const events: MusicEvent[] = [];
 	for (let bar = 0; bar < 2; bar += 1) {
 		const chord = pick(rng, CHORDS);
-		const peak = chord[chord.length - 1];
-		if (peak === undefined) {
-			throw new Error("Chord vocabulary must not contain empty chords");
-		}
-		const climb = [...chord, peak + 12];
+		const climb = [...chord, at(chord, -1) + 12];
 		const order = [0, 1, 2, 3, 4, 3, 2, 1];
 		for (const [step, index] of order.entries()) {
-			const semis = climb[index];
-			if (semis === undefined) {
-				throw new Error(`Arpeggio index out of range: ${index}`);
-			}
 			events.push({
 				duration: 0.45,
 				kind: "tone",
-				midi: ROOT_MIDI + semis,
+				midi: ROOT_MIDI + at(climb, index),
 				time: bar * 4 + step * 0.5,
 				velocity: step % 2 === 0 ? 0.62 : 0.5,
 				voice: "lead",
@@ -152,8 +161,6 @@ export function technoPattern(rng: Rng): MusicEvent[] {
 	return events;
 }
 
-export type Rng = () => number;
-
 export function mulberry32(seed: number): Rng {
 	let state = seed >>> 0;
 	return () => {
@@ -163,21 +170,6 @@ export function mulberry32(seed: number): Rng {
 		return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 	};
 }
-
-export type Voice = "bass" | "lead" | "pad";
-
-export type MusicEvent =
-	| {
-			duration: number;
-			kind: "tone";
-			midi: number;
-			time: number;
-			velocity: number;
-			voice: Voice;
-	  }
-	| { kind: "hat" | "kick"; time: number };
-
-export const SCALE: readonly number[] = [0, 2, 4, 5, 7, 9, 11];
 
 const ROOT_MIDI = 60;
 
@@ -213,13 +205,5 @@ function at<T>(items: readonly T[], index: number): T {
 
 function degreeToMidi(degree: number, base: number): number {
 	const octave = Math.floor(degree / SCALE.length);
-	return base + octave * 12 + scaleStep(degree);
-}
-
-function scaleStep(index: number): number {
-	const step = SCALE[((index % SCALE.length) + SCALE.length) % SCALE.length];
-	if (step === undefined) {
-		throw new Error(`Scale degree out of range: ${index}`);
-	}
-	return step;
+	return base + octave * 12 + at(SCALE, degree);
 }

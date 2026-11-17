@@ -1,5 +1,5 @@
 import * as Tone from "tone";
-import { type Genre, type GenreId, genreById } from "./genres";
+import { type GenreId, genreById } from "./genres";
 import {
 	LOOP_BEATS,
 	type MusicEvent,
@@ -8,13 +8,11 @@ import {
 	type Rng,
 } from "./patterns";
 
-export function volumeToDb(value: number): number {
-	const clamped = Math.min(100, Math.max(0, value));
-	return clamped <= 0 ? -Infinity : Tone.gainToDb(clamped / 100);
-}
-
 export class Engine {
-	private fft: Tone.Analyser | null = null;
+	private analysers: {
+		fft: Tone.Analyser;
+		waveform: Tone.Analyser;
+	} | null = null;
 	private genreId: GenreId = "ambient";
 	private loop: Tone.Loop | null = null;
 	private master: Tone.Gain | null = null;
@@ -23,7 +21,6 @@ export class Engine {
 	private rng: Rng = mulberry32((Math.random() * 2 ** 31) | 0);
 	private voices: VoiceSet | null = null;
 	private volume = 70;
-	private waveform: Tone.Analyser | null = null;
 
 	async start(id: GenreId): Promise<void> {
 		try {
@@ -41,11 +38,7 @@ export class Engine {
 	stop(): void {
 		try {
 			this.playing = false;
-			this.loop?.stop();
-			this.loop?.dispose();
-			this.loop = null;
-			this.voices?.dispose();
-			this.voices = null;
+			this.clearLoop();
 			const transport = Tone.getTransport();
 			transport.stop();
 			transport.cancel(0);
@@ -57,9 +50,6 @@ export class Engine {
 	setGenre(id: GenreId): void {
 		try {
 			this.genreId = genreById(id).id;
-			if (this.master === null) {
-				return;
-			}
 			this.rebuild();
 		} catch (error) {
 			console.error("Failed to switch genre", error);
@@ -74,10 +64,7 @@ export class Engine {
 	}
 
 	getAnalyser(): { fft: Tone.Analyser; waveform: Tone.Analyser } | null {
-		if (this.fft === null || this.waveform === null) {
-			return null;
-		}
-		return { fft: this.fft, waveform: this.waveform };
+		return this.analysers;
 	}
 
 	private ensureGraph(): void {
@@ -92,25 +79,20 @@ export class Engine {
 		master.fan(fft, waveform, Tone.getDestination());
 		this.master = master;
 		this.reverb = reverb;
-		this.fft = fft;
-		this.waveform = waveform;
+		this.analysers = { fft, waveform };
 	}
 
 	private rebuild(): void {
 		const genre = genreById(this.genreId);
-		this.loop?.stop();
-		this.loop?.dispose();
-		this.loop = null;
-		this.voices?.dispose();
-		this.voices = null;
-		Tone.getTransport().bpm.value = genre.bpm;
+		this.clearLoop();
 		const master = this.master;
 		const reverb = this.reverb;
 		if (master === null || reverb === null) {
 			return;
 		}
+		Tone.getTransport().bpm.value = genre.bpm;
 		const spb = 60 / genre.bpm;
-		const voices = buildVoices(genre, master, reverb, spb);
+		const voices = buildVoices(genre.id, master, reverb, spb);
 		this.voices = voices;
 		this.loop = new Tone.Loop((time) => {
 			const pattern = patternForGenre(genre.id)(this.rng);
@@ -122,6 +104,19 @@ export class Engine {
 			this.loop.start(0);
 		}
 	}
+
+	private clearLoop(): void {
+		this.loop?.stop();
+		this.loop?.dispose();
+		this.loop = null;
+		this.voices?.dispose();
+		this.voices = null;
+	}
+}
+
+export function volumeToDb(value: number): number {
+	const clamped = Math.min(100, Math.max(0, value));
+	return clamped <= 0 ? -Infinity : Tone.gainToDb(clamped / 100);
 }
 
 interface VoiceSet {
@@ -130,12 +125,12 @@ interface VoiceSet {
 }
 
 function buildVoices(
-	genre: Genre,
+	id: GenreId,
 	master: Tone.Gain,
 	reverb: Tone.Reverb,
 	spb: number,
 ): VoiceSet {
-	switch (genre.id) {
+	switch (id) {
 		case "classical":
 			return buildClassical(master, reverb, spb);
 		case "jazz":
@@ -145,10 +140,35 @@ function buildVoices(
 		case "techno":
 			return buildTechno(master, reverb, spb);
 		default: {
-			const exhaustive: never = genre.id;
+			const exhaustive: never = id;
 			throw new Error(`Unknown genre: ${String(exhaustive)}`);
 		}
 	}
+}
+
+interface Triggerable {
+	triggerAttackRelease(
+		note: string,
+		duration: number,
+		time: number,
+		velocity: number,
+	): void;
+}
+
+function triggerTone(
+	synth: Triggerable,
+	midi: number,
+	beats: number,
+	spb: number,
+	time: number,
+	velocity: number,
+): void {
+	synth.triggerAttackRelease(
+		Tone.Frequency(midi, "midi").toNote(),
+		beats * spb,
+		time,
+		velocity,
+	);
 }
 
 function buildClassical(
@@ -171,12 +191,7 @@ function buildClassical(
 			if (event.kind !== "tone") {
 				return;
 			}
-			lead.triggerAttackRelease(
-				Tone.Frequency(event.midi, "midi").toNote(),
-				event.duration * spb,
-				time,
-				event.velocity,
-			);
+			triggerTone(lead, event.midi, event.duration, spb, time, event.velocity);
 		},
 	};
 }
@@ -208,22 +223,8 @@ function buildJazz(
 			if (event.kind !== "tone") {
 				return;
 			}
-			const note = Tone.Frequency(event.midi, "midi").toNote();
-			if (event.voice === "bass") {
-				bass.triggerAttackRelease(
-					note,
-					event.duration * spb,
-					time,
-					event.velocity,
-				);
-			} else {
-				lead.triggerAttackRelease(
-					note,
-					event.duration * spb,
-					time,
-					event.velocity,
-				);
-			}
+			const synth = event.voice === "bass" ? bass : lead;
+			triggerTone(synth, event.midi, event.duration, spb, time, event.velocity);
 		},
 	};
 }
@@ -257,12 +258,7 @@ function buildAmbient(
 				return;
 			}
 			const synth = event.voice === "pad" ? pad : lead;
-			synth.triggerAttackRelease(
-				Tone.Frequency(event.midi, "midi").toNote(),
-				event.duration * spb,
-				time,
-				event.velocity,
-			);
+			triggerTone(synth, event.midi, event.duration, spb, time, event.velocity);
 		},
 	};
 }
@@ -304,11 +300,12 @@ function buildTechno(
 		},
 		trigger: (event, time) => {
 			if (event.kind === "tone") {
-				const note = Tone.Frequency(event.midi, "midi").toNote();
 				const synth = event.voice === "bass" ? bass : stab;
-				synth.triggerAttackRelease(
-					note,
-					event.duration * spb,
+				triggerTone(
+					synth,
+					event.midi,
+					event.duration,
+					spb,
 					time,
 					event.velocity,
 				);

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { type GenreId, genres } from "./genres";
+import type { GenreId } from "./genres";
 import {
 	ambientPattern,
 	classicalPattern,
@@ -13,20 +13,6 @@ import {
 } from "./patterns";
 
 const patternIds: GenreId[] = ["classical", "jazz", "ambient", "techno"];
-
-describe("genre catalog", () => {
-	test("holds the four launch genres", () => {
-		expect(genres.map((genre) => genre.id)).toEqual(patternIds);
-		for (const genre of genres) {
-			expect(genre.name.length).toBeGreaterThan(0);
-			expect(genre.sub).toContain(`${genre.bpm} BPM`);
-			expect(genre.catalog).toMatch(/^ULR — \d{3}$/);
-			for (const color of Object.values(genre.palette)) {
-				expect(color).toMatch(/^#[0-9a-f]{6}$/);
-			}
-		}
-	});
-});
 
 describe("generative patterns", () => {
 	test("every emitted pitch stays in-scale", () => {

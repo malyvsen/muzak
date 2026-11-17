@@ -1,3 +1,14 @@
+export type GenreId = "ambient" | "classical" | "jazz" | "techno";
+
+export interface Genre {
+	bpm: number;
+	catalog: string;
+	id: GenreId;
+	name: string;
+	palette: { a: string; b: string; c: string };
+	sub: string;
+}
+
 export const genres: Genre[] = [
 	{
 		bpm: 60,
@@ -41,13 +52,11 @@ export function genreById(id: GenreId): Genre {
 	return genre;
 }
 
-export type GenreId = "ambient" | "classical" | "jazz" | "techno";
-
-export interface Genre {
-	bpm: number;
-	catalog: string;
-	id: GenreId;
-	name: string;
-	palette: { a: string; b: string; c: string };
-	sub: string;
+export function genreAt(index: number): Genre {
+	const genre =
+		genres[((index % genres.length) + genres.length) % genres.length];
+	if (genre === undefined) {
+		throw new Error(`Genre index out of range: ${index}`);
+	}
+	return genre;
 }
