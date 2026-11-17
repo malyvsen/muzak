@@ -12,6 +12,24 @@
 	color-scheme: dark;
 }
 
+@property --orb-a {
+	syntax: "<color>";
+	inherits: true;
+	initial-value: #7db4ff;
+}
+
+@property --orb-b {
+	syntax: "<color>";
+	inherits: true;
+	initial-value: #ff9de2;
+}
+
+@property --orb-c {
+	syntax: "<color>";
+	inherits: true;
+	initial-value: #fff7c2;
+}
+
 * {
 	box-sizing: border-box;
 }
@@ -46,6 +64,10 @@ body {
 	display: grid;
 	grid-template-columns: 1fr 92px;
 	overflow: hidden;
+	transition:
+		--orb-a 0.6s ease,
+		--orb-b 0.6s ease,
+		--orb-c 0.6s ease;
 }
 
 .display {
