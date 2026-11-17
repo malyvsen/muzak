@@ -228,10 +228,17 @@ body {
 	color: #55534e;
 }
 
-.master {
-	writing-mode: vertical-lr;
-	direction: rtl;
+.master-wrap {
+	width: 64px;
 	height: 84px;
+	display: grid;
+	place-items: center;
+}
+
+.master {
+	width: 84px;
+	transform: rotate(-90deg);
+	transform-origin: center;
 	accent-color: var(--accent);
 }
 

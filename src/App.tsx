@@ -139,15 +139,18 @@ export function App() {
 						</button>
 					</div>
 					<small>マスター</small>
-					<input
-						aria-label="Master volume"
-						className="master"
-						max={100}
-						min={0}
-						onChange={(event) => changeVolume(Number(event.target.value))}
-						type="range"
-						value={volume}
-					/>
+					<div className="master-wrap">
+						<input
+							aria-label="Master volume"
+							aria-orientation="vertical"
+							className="master"
+							max={100}
+							min={0}
+							onChange={(event) => changeVolume(Number(event.target.value))}
+							type="range"
+							value={volume}
+						/>
+					</div>
 					<div className="volread">{toSuzhou(volume)}</div>
 					<button
 						className="play"
