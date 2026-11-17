@@ -1,16 +1,229 @@
 :root {
-	font-family: system-ui, sans-serif;
-	color: #1f2328;
-	background: #f6f8fa;
+	--page-bg: #141414;
+	--panel-bg: #9a9893;
+	--panel-edge: #b8b6b0;
+	--display-bg: #050505;
+	--ink: #e8e6e1;
+	--dim: #8a887f;
+	--accent: #ff4d1c;
+	--orb-a: #7db4ff;
+	--orb-b: #ff9de2;
+	--orb-c: #fff7c2;
+	color-scheme: dark;
+}
+
+* {
+	box-sizing: border-box;
 }
 
 body {
 	margin: 0;
+	font-family: ui-monospace, "SF Mono", Menlo, monospace;
+	background: var(--page-bg);
+	color: var(--ink);
 }
 
-main {
+.stage {
 	display: grid;
-	min-height: 100vh;
-	place-content: center;
+	place-items: center;
+	padding: 20px 0;
+}
+
+.device {
+	width: 400px;
+	max-width: 92vw;
+	border-radius: 34px;
+	padding: 14px;
+	background: linear-gradient(
+		160deg,
+		var(--panel-edge),
+		var(--panel-bg) 40%,
+		#7d7b76 130%
+	);
+	box-shadow:
+		0 30px 80px rgba(0, 0, 0, 0.45),
+		inset 0 1px 0 rgba(255, 255, 255, 0.6);
+	display: grid;
+	grid-template-columns: 1fr 92px;
+	overflow: hidden;
+}
+
+.display {
+	background: var(--display-bg);
+	border-radius: 24px;
+	padding: 14px 18px 16px;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
 	text-align: center;
+	position: relative;
+	overflow: hidden;
+}
+
+.pixels {
+	display: flex;
+	gap: 4px;
+	margin-bottom: 6px;
+}
+
+.pixels i {
+	width: 7px;
+	height: 7px;
+	background: #3a3a3a;
+	display: block;
+}
+
+.pixels i.on {
+	background: var(--accent);
+	animation: blink 1.1s steps(2) infinite;
+}
+
+.paused .pixels i.on {
+	animation: none;
+}
+
+@keyframes blink {
+	50% {
+		opacity: 0.25;
+	}
+}
+
+.catalog {
+	font-size: 10px;
+	letter-spacing: 0.22em;
+	color: var(--dim);
+}
+
+.viz {
+	position: relative;
+	width: 220px;
+	height: 220px;
+	margin: 10px 0 4px;
+}
+
+.viz canvas {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+}
+
+.orb {
+	position: absolute;
+	inset: 46px;
+	border-radius: 50%;
+	background:
+		radial-gradient(at 30% 30%, var(--orb-a), transparent 60%),
+		radial-gradient(at 70% 35%, var(--orb-b), transparent 62%),
+		radial-gradient(at 50% 75%, var(--orb-c), transparent 60%),
+		radial-gradient(at 50% 50%, #00000055, transparent 72%);
+	filter: blur(18px) saturate(1.2);
+}
+
+.paused .orb {
+	filter: blur(18px) saturate(0.7) brightness(0.8);
+}
+
+.genre-name {
+	font-size: 20px;
+	letter-spacing: 0.28em;
+	margin: 8px 0 2px;
+	text-indent: 0.28em;
+}
+
+.genre-sub {
+	font-size: 11px;
+	letter-spacing: 0.18em;
+	color: var(--accent);
+}
+
+.clock {
+	font-size: 44px;
+	letter-spacing: 0.06em;
+	margin: 4px 0 0;
+	font-weight: 600;
+	opacity: 0.92;
+}
+
+.rail {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	padding: 8px 0 8px 12px;
+	gap: 12px;
+	border-left: 1px solid rgba(0, 0, 0, 0.15);
+	margin-left: 12px;
+}
+
+.stepper {
+	display: flex;
+	flex-direction: column;
+	border-radius: 999px;
+	overflow: hidden;
+	background: #c9c7c1;
+	box-shadow:
+		inset 0 2px 6px rgba(0, 0, 0, 0.25),
+		0 1px 0 rgba(255, 255, 255, 0.5);
+	width: 64px;
+}
+
+.stepper button {
+	border: none;
+	background: transparent;
+	font-size: 20px;
+	padding: 12px 0;
+	cursor: pointer;
+	color: #4a4843;
+	font-family: inherit;
+}
+
+.stepper button:hover {
+	background: rgba(0, 0, 0, 0.06);
+}
+
+.stepper button + button {
+	border-top: 1px solid rgba(0, 0, 0, 0.18);
+}
+
+.play {
+	width: 64px;
+	height: 64px;
+	border-radius: 50%;
+	border: none;
+	cursor: pointer;
+	background: radial-gradient(circle at 50% 35%, #ff7a4d, var(--accent) 70%);
+	box-shadow:
+		0 6px 18px rgba(255, 77, 28, 0.45),
+		inset 0 2px 4px rgba(255, 255, 255, 0.5);
+	font-size: 24px;
+	color: #2b0e05;
+}
+
+.play:active {
+	transform: scale(0.96);
+}
+
+.rail small {
+	font-size: 10px;
+	letter-spacing: 0.2em;
+	color: #55534e;
+}
+
+.master {
+	writing-mode: vertical-lr;
+	direction: rtl;
+	height: 84px;
+	accent-color: var(--accent);
+}
+
+.volread {
+	font-size: 13px;
+	letter-spacing: 0.3em;
+	text-indent: 0.3em;
+	color: #55534e;
+	min-height: 18px;
+	font-variant-numeric: tabular-nums;
+	text-align: center;
+	white-space: pre;
 }
