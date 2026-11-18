@@ -1,10 +1,11 @@
 [package]
 name = "muzak"
 version = "0.1.0"
-description = "A Tauri App"
-authors = ["you"]
-license = ""
-repository = ""
+description = "Generative music box"
+authors = ["Mikołaj Bocheński"]
+license = "GPL-3.0-only"
+homepage = "https://github.com/malyvsen/muzak"
+repository = "https://github.com/malyvsen/muzak"
 edition = "2024"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html

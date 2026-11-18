@@ -1,5 +1,9 @@
 {
 	"name": "muzak",
+	"license": "GPL-3.0-only",
+	"author": "Mikołaj Bocheński <https://github.com/malyvsen/muzak>",
+	"homepage": "https://github.com/malyvsen/muzak",
+	"repository": "https://github.com/malyvsen/muzak",
 	"private": true,
 	"type": "module",
 	"scripts": {
