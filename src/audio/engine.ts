@@ -106,6 +106,11 @@ export class Engine {
 				this.voices = buildInvention(master, reverb, spb, piano);
 				break;
 			}
+			case "sonatina": {
+				const piano = await ensureSampler("piano");
+				this.voices = buildSonatina(master, reverb, spb, piano);
+				break;
+			}
 			case "classical": {
 				const piano = await ensureSampler("piano");
 				this.voices = buildClassical(master, reverb, spb, piano);
@@ -285,6 +290,28 @@ export function buildJazz(
 					time,
 					event.velocity,
 				);
+				return;
+			}
+			triggerTone(piano, event.midi, event.duration, spb, time, event.velocity);
+		},
+	};
+}
+
+export function buildSonatina(
+	master: Tone.Gain,
+	reverb: Tone.Reverb,
+	spb: number,
+	piano: Tone.Sampler,
+): VoiceSet {
+	piano.connect(master);
+	piano.connect(reverb);
+	return {
+		dispose: () => {
+			piano.disconnect(master);
+			piano.disconnect(reverb);
+		},
+		trigger: (event, time) => {
+			if (event.kind !== "tone") {
 				return;
 			}
 			triggerTone(piano, event.midi, event.duration, spb, time, event.velocity);

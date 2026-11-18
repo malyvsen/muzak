@@ -55,6 +55,34 @@ const PIANO_CHORD_TONES: Record<PianoFunction, readonly number[]> = {
 	V: [4, 6, 1, 3],
 };
 
+const PIANO_TRIAD_TONES: Record<PianoFunction, readonly number[]> = {
+	I: [0, 2, 4],
+	vi: [5, 0, 2],
+	IV: [3, 5, 0],
+	V: [4, 6, 1],
+};
+
+const FUNCTION_TO_CHORD_INDEX: Record<PianoFunction, number> = {
+	I: 0,
+	vi: 1,
+	IV: 2,
+	V: 3,
+};
+
+function pianoBassRoot(func: PianoFunction): number {
+	return at(BASS_ROOTS, FUNCTION_TO_CHORD_INDEX[func] ?? 0);
+}
+
+function pianoThirdInterval(func: PianoFunction): number {
+	const semis = at(CHORDS, FUNCTION_TO_CHORD_INDEX[func] ?? 0);
+	return at(semis, 1) - at(semis, 0);
+}
+
+function pianoFifthInterval(func: PianoFunction): number {
+	const semis = at(CHORDS, FUNCTION_TO_CHORD_INDEX[func] ?? 0);
+	return at(semis, 2) - at(semis, 0);
+}
+
 const PIANO_MELODY_MIN = 7;
 const PIANO_MELODY_MAX = 14;
 
@@ -107,6 +135,7 @@ export const LOOP_BEATS: Record<GenreId, number> = {
 	classical: 8,
 	invention: 16,
 	jazz: 8,
+	sonatina: 32,
 	techno: 4,
 };
 
@@ -114,6 +143,8 @@ export function patternForGenre(id: GenreId): (rng: Rng) => MusicEvent[] {
 	switch (id) {
 		case "invention":
 			return inventionPattern;
+		case "sonatina":
+			return sonatinaPattern;
 		case "classical":
 			return classicalPattern;
 		case "jazz":
@@ -168,6 +199,97 @@ export function inventionPattern(rng: Rng): MusicEvent[] {
 				time,
 				velocity: step === 0 ? 0.6 : 0.5,
 				voice: "bass",
+			});
+		}
+	}
+	return events;
+}
+
+export function sonatinaPattern(rng: Rng): MusicEvent[] {
+	const events: MusicEvent[] = [];
+	const progression = pickPianoProgression(rng, 8);
+	const firstTriad = PIANO_TRIAD_TONES[at(progression, 0)] ?? [];
+	const firstChoices = [9, 10, 11].filter((candidate) =>
+		firstTriad.includes(((candidate % 7) + 7) % 7),
+	);
+	let degree = pick(rng, firstChoices.length > 0 ? firstChoices : [9, 10, 11]);
+	for (let bar = 0; bar < 8; bar += 1) {
+		const func = at(progression, bar);
+		const root = pianoBassRoot(func);
+		const third = root + pianoThirdInterval(func);
+		const fifth = root + pianoFifthInterval(func);
+		const alberti = [root, fifth, third, fifth, root, fifth, third, fifth];
+		const middleBar = bar % 4 === 1 || bar % 4 === 2;
+		for (let step = 0; step < 8; step += 1) {
+			events.push({
+				duration: 0.4,
+				kind: "tone",
+				midi: at(alberti, step),
+				time: bar * 4 + step * 0.5,
+				velocity: 0.5 + (middleBar ? 0.08 : 0) + (step === 0 ? 0.1 : 0),
+				voice: "bass",
+			});
+		}
+		const shapes: readonly (readonly { duration: number; offset: number }[])[] =
+			[
+				[
+					{ duration: 1, offset: 0 },
+					{ duration: 1, offset: 1 },
+					{ duration: 1, offset: 2 },
+					{ duration: 1, offset: 3 },
+				],
+				[
+					{ duration: 2, offset: 0 },
+					{ duration: 2, offset: 2 },
+				],
+				[
+					{ duration: 2, offset: 0 },
+					{ duration: 1, offset: 2 },
+					{ duration: 1, offset: 3 },
+				],
+				[
+					{ duration: 1, offset: 0 },
+					{ duration: 1, offset: 1 },
+					{ duration: 2, offset: 2 },
+				],
+			];
+		const shape = pick(rng, shapes);
+		const isFinalBar = bar === 7;
+		for (const note of shape) {
+			const isStrong = note.offset === 0 || note.offset === 2;
+			const isFinalNote = isFinalBar && note.offset === at(shape, -1).offset;
+			if (isFinalNote) {
+				const resolves = [7, 9, 14].filter(
+					(candidate) => candidate >= 7 && candidate <= 14,
+				);
+				degree = pick(rng, resolves);
+			} else if (isStrong) {
+				const triad = PIANO_TRIAD_TONES[func] ?? [];
+				const candidates: number[] = [];
+				for (
+					let candidate = degree - 5;
+					candidate <= degree + 5;
+					candidate += 1
+				) {
+					if (candidate < 7 || candidate > 14) {
+						continue;
+					}
+					if (triad.includes(((candidate % 7) + 7) % 7)) {
+						candidates.push(candidate);
+					}
+				}
+				degree = pick(rng, candidates.length > 0 ? candidates : [degree]);
+			} else {
+				degree = stepPianoMelody(rng, degree, func, false);
+			}
+			events.push({
+				duration: note.duration * 0.9,
+				kind: "tone",
+				midi: degreeToMidi(degree, ROOT_MIDI),
+				time: bar * 4 + note.offset,
+				velocity:
+					0.55 + (middleBar ? 0.07 : 0) + (note.offset === 0 ? 0.08 : 0),
+				voice: "lead",
 			});
 		}
 	}

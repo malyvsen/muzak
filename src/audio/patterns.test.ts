@@ -12,6 +12,7 @@ import {
 	pickPianoProgression,
 	playbackEvents,
 	SCALE,
+	sonatinaPattern,
 	stepPianoMelody,
 	technoPattern,
 	trumpetDoubling,
@@ -20,6 +21,7 @@ import {
 
 const patternIds: GenreId[] = [
 	"invention",
+	"sonatina",
 	"classical",
 	"jazz",
 	"ambient",
@@ -52,6 +54,7 @@ describe("generative patterns", () => {
 			classical: ["lead"],
 			invention: ["bass", "lead"],
 			jazz: ["bass", "lead"],
+			sonatina: ["bass", "lead"],
 			techno: ["bass", "lead"],
 		};
 		for (const id of patternIds) {
@@ -83,6 +86,7 @@ describe("generative patterns", () => {
 	test("patternForGenre dispatches to the per-genre function", () => {
 		const cases = [
 			{ fn: inventionPattern, id: "invention" as GenreId },
+			{ fn: sonatinaPattern, id: "sonatina" as GenreId },
 			{ fn: classicalPattern, id: "classical" as GenreId },
 			{ fn: jazzPattern, id: "jazz" as GenreId },
 			{ fn: ambientPattern, id: "ambient" as GenreId },
@@ -313,6 +317,61 @@ describe("invention character", () => {
 			for (const later of bars.slice(1)) {
 				expect(contour(later)).toEqual(first);
 			}
+		}
+	});
+});
+
+describe("sonatina character", () => {
+	test("spans the full 32-beat loop", () => {
+		expect(LOOP_BEATS.sonatina).toBe(32);
+		for (const seed of [1, 7, 42]) {
+			const events = sonatinaPattern(mulberry32(seed));
+			const tones = events.filter((event) => event.kind === "tone");
+			expect(tones.length).toBeGreaterThan(0);
+			const times = tones.map((tone) => tone.time);
+			expect(Math.max(...times)).toBeLessThan(32);
+			expect(Math.max(...times)).toBeGreaterThanOrEqual(30);
+			const lastBar = tones.filter((tone) => tone.time >= 28);
+			expect(lastBar.length).toBeGreaterThan(0);
+		}
+	});
+
+	test("bass runs Alberti groups with lowest-first contour", () => {
+		for (const seed of [1, 7, 42]) {
+			const bass = sonatinaPattern(mulberry32(seed))
+				.filter((event) => event.kind === "tone")
+				.filter((tone) => tone.voice === "bass")
+				.sort((a, b) => a.time - b.time);
+			expect(bass.length).toBe(64);
+			for (let bar = 0; bar < 8; bar += 1) {
+				const pitches = bass
+					.filter((tone) => tone.time >= bar * 4 && tone.time < bar * 4 + 4)
+					.map((tone) => tone.midi);
+				expect(pitches).toHaveLength(8);
+				for (const group of [pitches.slice(0, 4), pitches.slice(4, 8)]) {
+					expect(group[0]).toBe(Math.min(...group));
+				}
+			}
+		}
+	});
+
+	test("hits half cadence at bar 4 and authentic cadence at bar 8", () => {
+		for (const seed of [1, 7, 42]) {
+			const bass = sonatinaPattern(mulberry32(seed))
+				.filter((event) => event.kind === "tone")
+				.filter((tone) => tone.voice === "bass")
+				.sort((a, b) => a.time - b.time);
+			const atBar = (bar: number): number => {
+				const tone = bass.find(
+					(candidate) => Math.abs(candidate.time - bar * 4) < 1e-9,
+				);
+				if (tone === undefined) {
+					throw new Error(`Missing bass downbeat at bar ${bar}`);
+				}
+				return tone.midi;
+			};
+			expect(atBar(3) % 12).toBe(7);
+			expect(atBar(7) % 12).toBe(0);
 		}
 	});
 });

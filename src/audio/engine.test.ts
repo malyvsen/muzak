@@ -5,6 +5,7 @@ import {
 	buildClassical,
 	buildInvention,
 	buildJazz,
+	buildSonatina,
 	buildTechno,
 	Engine,
 	volumeToDb,
@@ -202,6 +203,12 @@ describe("Engine", () => {
 		expect(samplerMocks.ensureSampler).toHaveBeenCalledWith("piano");
 	});
 
+	test("sonatina start loads only the piano sampler", async () => {
+		await new Engine().start("sonatina");
+		expect(samplerMocks.ensureSampler).toHaveBeenCalledTimes(1);
+		expect(samplerMocks.ensureSampler).toHaveBeenCalledWith("piano");
+	});
+
 	test("jazz start loads piano, bass, and trumpet", async () => {
 		await new Engine().start("jazz");
 		expect(samplerMocks.ensureSampler).toHaveBeenCalledTimes(3);
@@ -283,6 +290,16 @@ describe("voices", () => {
 		const voices = buildInvention(master, reverb, spb, toSampler(piano));
 		voices.trigger(toneEvent(60, "lead"), 12.5);
 		voices.trigger(toneEvent(48, "bass"), 12.5);
+		expect(piano.triggerAttackRelease).toHaveBeenCalledTimes(2);
+		voices.dispose();
+		expect(piano.disconnect).toHaveBeenCalledTimes(2);
+		expect(piano.dispose).not.toHaveBeenCalled();
+	});
+
+	test("sonatina voices play through the piano sampler", () => {
+		const voices = buildSonatina(master, reverb, spb, toSampler(piano));
+		voices.trigger(toneEvent(60, "lead"), 12.5);
+		voices.trigger(toneEvent(36, "bass"), 12.5);
 		expect(piano.triggerAttackRelease).toHaveBeenCalledTimes(2);
 		voices.dispose();
 		expect(piano.disconnect).toHaveBeenCalledTimes(2);
