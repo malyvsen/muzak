@@ -197,15 +197,13 @@ export function nocturnePattern(rng: Rng): MusicEvent[] {
 			const time = bar * 4 + note.offset;
 			drafts.push({
 				duration,
-				func,
-				isStrong,
 				midi: degreeToMidi(degree, ROOT_MIDI),
 				time,
 				velocity: 0.45 + 0.2 * phraseArch(time),
 			});
 		}
 	}
-	applyLowerNeighborOrnament(rng, drafts);
+	insertGraceNote(rng, drafts);
 	for (const draft of drafts) {
 		events.push({
 			duration: draft.duration,
@@ -650,8 +648,6 @@ function phraseArch(time: number): number {
 
 interface NocturneDraft {
 	duration: number;
-	func: PianoFunction;
-	isStrong: boolean;
 	midi: number;
 	time: number;
 	velocity: number;
@@ -659,23 +655,28 @@ interface NocturneDraft {
 
 // Scale tones whose lower neighbor is chromatic, so a semitone dip below
 // them always resolves upward.
-const ORNAMENTABLE: ReadonlySet<number> = new Set(
+const GRACE_TARGETS: ReadonlySet<number> = new Set(
 	SCALE.filter((pc) => !SCALE.includes((pc + 11) % 12)),
 );
+
+const GRACE_MIN_GAP = 0.5;
+const GRACE_OFFSET = 0.25;
+const GRACE_DURATION = 0.22;
+const GRACE_VELOCITY_SCALE = 0.8;
 
 function midiPitchClass(midi: number): number {
 	return ((midi % 12) + 12) % 12;
 }
 
-function applyLowerNeighborOrnament(rng: Rng, drafts: NocturneDraft[]): void {
+function insertGraceNote(rng: Rng, drafts: NocturneDraft[]): void {
 	const candidates: number[] = [];
 	for (let index = 1; index < drafts.length; index += 1) {
 		const target = at(drafts, index);
 		const previous = at(drafts, index - 1);
-		if (target.time - previous.time < 0.5) {
+		if (target.time - previous.time < GRACE_MIN_GAP) {
 			continue;
 		}
-		if (ORNAMENTABLE.has(midiPitchClass(target.midi))) {
+		if (GRACE_TARGETS.has(midiPitchClass(target.midi))) {
 			candidates.push(index);
 		}
 	}
@@ -685,12 +686,10 @@ function applyLowerNeighborOrnament(rng: Rng, drafts: NocturneDraft[]): void {
 	const targetIndex = pick(rng, candidates);
 	const target = at(drafts, targetIndex);
 	const grace: NocturneDraft = {
-		duration: 0.22,
-		func: target.func,
-		isStrong: false,
+		duration: GRACE_DURATION,
 		midi: target.midi - 1,
-		time: target.time - 0.25,
-		velocity: target.velocity * 0.8,
+		time: target.time - GRACE_OFFSET,
+		velocity: target.velocity * GRACE_VELOCITY_SCALE,
 	};
 	const previous = at(drafts, targetIndex - 1);
 	if (previous.time + previous.duration > grace.time) {
