@@ -137,9 +137,7 @@ export class Engine {
 		const voices = this.voices;
 		this.loop = new Tone.Loop((time) => {
 			const pattern = patternForGenre(genre.id)(this.rng);
-			for (const event of playbackEvents(genre.id, pattern)) {
-				voices.trigger(event, time + event.time * spb);
-			}
+			dispatchEvents(voices, playbackEvents(genre.id, pattern), time, spb);
 		}, LOOP_BEATS[genre.id] * spb);
 		if (this.playing) {
 			this.loop.start(0);
@@ -158,6 +156,25 @@ export class Engine {
 export function volumeToDb(value: number): number {
 	const clamped = Math.min(100, Math.max(0, value));
 	return clamped <= 0 ? -Infinity : Tone.gainToDb(clamped / 100);
+}
+
+// The single choke point for note scheduling: the Loop callback is the only
+// caller of VoiceSet.trigger, and it goes through here. Tone's monophonic
+// voices assert non-decreasing start times, so patterns emit in any order
+// and this sort makes out-of-order dispatch unrepresentable.
+export function orderEventsByTime(events: readonly MusicEvent[]): MusicEvent[] {
+	return [...events].sort((a, b) => a.time - b.time);
+}
+
+export function dispatchEvents(
+	voices: VoiceSet,
+	events: readonly MusicEvent[],
+	baseTime: number,
+	spb: number,
+): void {
+	for (const event of orderEventsByTime(events)) {
+		voices.trigger(event, baseTime + event.time * spb);
+	}
 }
 
 export interface VoiceSet {

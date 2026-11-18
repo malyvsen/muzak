@@ -5,11 +5,21 @@ import {
 	buildJazz,
 	buildPiano,
 	buildTechno,
+	dispatchEvents,
 	Engine,
+	orderEventsByTime,
+	type VoiceSet,
 	volumeToDb,
 } from "./engine";
-import type { GenreId } from "./genres";
-import type { MusicEvent, Voice } from "./patterns";
+import { type GenreId, genres } from "./genres";
+import {
+	LOOP_BEATS,
+	type MusicEvent,
+	mulberry32,
+	patternForGenre,
+	playbackEvents,
+	type Voice,
+} from "./patterns";
 import type { SampleInstrument } from "./samples";
 
 interface FakeNode {
@@ -24,7 +34,7 @@ interface FakeNode {
 }
 
 const toneFakes = vi.hoisted(() => ({
-	nodes: [] as { instance: FakeNode; kind: string }[],
+	nodes: [] as { args: unknown[]; instance: FakeNode; kind: string }[],
 	start: vi.fn(),
 	transport: {
 		bpm: { value: 0 },
@@ -50,7 +60,7 @@ vi.mock("tone", async (importOriginal) => {
 				if (kind === "Gain" && typeof args[0] === "number") {
 					this.gain.value = args[0];
 				}
-				toneFakes.nodes.push({ instance: this, kind });
+				toneFakes.nodes.push({ args, instance: this, kind });
 			}
 		};
 	};
@@ -131,6 +141,19 @@ function nodesOf(kind: string): FakeNode[] {
 	return toneFakes.nodes
 		.filter((node) => node.kind === kind)
 		.map((node) => node.instance);
+}
+
+function loopCallback(): (time: number) => void {
+	const loops = toneFakes.nodes.filter((node) => node.kind === "Loop");
+	const last = loops[loops.length - 1];
+	if (last === undefined) {
+		throw new Error("No Tone.Loop created");
+	}
+	const callback = last.args[0] as (time: number) => void;
+	if (typeof callback !== "function") {
+		throw new Error("Tone.Loop created without a tick callback");
+	}
+	return callback;
 }
 
 describe("volumeToDb", () => {
@@ -357,6 +380,119 @@ describe("voices", () => {
 		});
 		const trims = nodesOf("Gain").map((node) => node.gain.value);
 		expect(trims).toContainEqual(expect.closeTo(10 ** (-2 / 20), 5));
+	});
+
+	describe("ordered scheduling", () => {
+		const spb = 60 / 128;
+
+		function recordDispatch(
+			events: MusicEvent[],
+			baseTime = 100,
+			rate = spb,
+		): { event: MusicEvent; time: number }[] {
+			const seen: { event: MusicEvent; time: number }[] = [];
+			const voices: VoiceSet = {
+				dispose: () => {},
+				trigger: (event, time) => {
+					seen.push({ event, time });
+				},
+			};
+			dispatchEvents(voices, events, baseTime, rate);
+			return seen;
+		}
+
+		function voiceKey(event: MusicEvent): string {
+			return event.kind === "tone" ? `tone:${event.voice}` : event.kind;
+		}
+
+		function expectDispatchedInOrder(
+			seen: { event: MusicEvent; time: number }[],
+		): void {
+			const times = seen.map((entry) => entry.time);
+			expect(times).toEqual([...times].sort((a, b) => a - b));
+			const byVoice = new Map<string, number[]>();
+			for (const entry of seen) {
+				const key = voiceKey(entry.event);
+				const group = byVoice.get(key) ?? [];
+				group.push(entry.time);
+				byVoice.set(key, group);
+			}
+			for (const group of byVoice.values()) {
+				expect(group).toEqual([...group].sort((a, b) => a - b));
+			}
+		}
+
+		test("dispatches every genre in non-decreasing time per voice", () => {
+			for (const genre of genres) {
+				const rate = 60 / genre.bpm;
+				for (let seed = 0; seed < 300; seed += 1) {
+					const pattern = patternForGenre(genre.id)(mulberry32(seed));
+					const events = playbackEvents(genre.id, pattern);
+					const seen = recordDispatch(events, 10, rate);
+					expect(seen).toHaveLength(events.length);
+					expectDispatchedInOrder(seen);
+				}
+			}
+		});
+
+		test("techno stabs wrapping around the loop dispatch in time order", () => {
+			const events: MusicEvent[] = [
+				{
+					duration: 0.2,
+					kind: "tone",
+					midi: 74,
+					time: 14 * 0.25,
+					velocity: 0.5,
+					voice: "lead",
+				},
+				{
+					duration: 0.2,
+					kind: "tone",
+					midi: 76,
+					time: 3 * 0.25,
+					velocity: 0.5,
+					voice: "lead",
+				},
+			];
+			expect(orderEventsByTime(events).map((event) => event.time)).toEqual([
+				3 * 0.25,
+				14 * 0.25,
+			]);
+			const seen = recordDispatch(events);
+			expect(seen.map((entry) => entry.time)).toEqual([
+				100 + 3 * 0.25 * spb,
+				100 + 14 * 0.25 * spb,
+			]);
+		});
+
+		test("loop ticks reach every monophonic voice in non-decreasing time", async () => {
+			for (const genre of genres) {
+				toneFakes.nodes.length = 0;
+				const engine = new Engine();
+				await engine.start(genre.id);
+				const tick = loopCallback();
+				const rate = 60 / genre.bpm;
+				const loopLength = LOOP_BEATS[genre.id] * rate;
+				for (let index = 0; index < 60; index += 1) {
+					tick(index * loopLength);
+				}
+				for (const kind of [
+					"Synth",
+					"MonoSynth",
+					"MembraneSynth",
+					"NoiseSynth",
+				]) {
+					for (const node of nodesOf(kind)) {
+						const timeIndex = kind === "NoiseSynth" ? 1 : 2;
+						const times = node.triggerAttackRelease.mock.calls.map(
+							(call) => call[timeIndex] as number,
+						);
+						expect(times).toEqual([...times].sort((a, b) => a - b));
+					}
+				}
+				engine.stop();
+			}
+		});
 	});
 
 	test("ambient and techno keep their synthesized voices", () => {
