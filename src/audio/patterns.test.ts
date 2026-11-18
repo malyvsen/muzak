@@ -3,6 +3,7 @@ import type { GenreId } from "./genres";
 import {
 	ambientPattern,
 	inventionPattern,
+	JAZZ_SWING,
 	type JazzFunction,
 	jazzPattern,
 	LOOP_BEATS,
@@ -550,6 +551,125 @@ describe("jazz bass", () => {
 	test("replays the same walk per seed", () => {
 		expect(bassLine("jazz", 9)).toEqual(bassLine("jazz", 9));
 		expect(bassLine("jazz", 11)).not.toEqual(bassLine("jazz", 12));
+	});
+});
+
+describe("jazz comp", () => {
+	const ROOT_PCS: Record<JazzFunction, number> = {
+		I: 0,
+		vi: 9,
+		ii: 2,
+		V: 7,
+	};
+	const THIRDS: Record<JazzFunction, number> = {
+		I: 4,
+		vi: 3,
+		ii: 3,
+		V: 4,
+	};
+	const SEVENTHS: Record<JazzFunction, number> = {
+		I: 11,
+		vi: 10,
+		ii: 10,
+		V: 10,
+	};
+
+	function compStabs(seed: number): { midi: number[]; time: number }[] {
+		const byTime = new Map<number, number[]>();
+		for (const tone of leadLine("jazz", seed)) {
+			const group = byTime.get(tone.time) ?? [];
+			group.push(tone.midi);
+			byTime.set(tone.time, group);
+		}
+		return [...byTime.entries()]
+			.sort((a, b) => a[0] - b[0])
+			.map(([time, midi]) => ({ midi: [...midi].sort((a, b) => a - b), time }));
+	}
+
+	function allowedPcs(func: JazzFunction): Set<number> {
+		const root = ROOT_PCS[func];
+		const pcs = [
+			root + THIRDS[func],
+			root + SEVENTHS[func],
+			root + 7,
+			root + 14,
+		].map((midi) => ((midi % 12) + 12) % 12);
+		if (func === "V") {
+			pcs.push((((root + 13) % 12) + 12) % 12);
+		}
+		return new Set(pcs);
+	}
+
+	test("plays two or three stabs per bar with one rest bar", () => {
+		for (const seed of [1, 7, 42]) {
+			const stabs = compStabs(seed);
+			expect(stabs.length).toBeGreaterThan(0);
+			const emptyBars: number[] = [];
+			for (let bar = 0; bar < 4; bar += 1) {
+				const inBar = stabs.filter(
+					(stab) => stab.time >= bar * 4 && stab.time < bar * 4 + 4,
+				);
+				if (inBar.length === 0) {
+					emptyBars.push(bar);
+					continue;
+				}
+				expect(inBar.length).toBeGreaterThanOrEqual(2);
+				expect(inBar.length).toBeLessThanOrEqual(3);
+				for (const stab of inBar) {
+					expect(stab.midi).toHaveLength(3);
+					expect(stab.time).toBeGreaterThanOrEqual(0);
+					expect(stab.time).toBeLessThan(LOOP_BEATS.jazz);
+				}
+			}
+			expect(emptyBars).toHaveLength(1);
+		}
+	});
+
+	test("swings odd-8th stabs with a majority off the grid", () => {
+		for (const seed of [1, 7, 42]) {
+			const stabs = compStabs(seed);
+			let off = 0;
+			for (const stab of stabs) {
+				const base = Math.round(stab.time * 2) / 2;
+				const isOdd8th = Math.round(base * 2) % 2 === 1;
+				expect(
+					Math.abs(stab.time - base - (isOdd8th ? JAZZ_SWING : 0)),
+				).toBeLessThan(1e-9);
+				if (Math.abs(stab.time * 2 - Math.round(stab.time * 2)) > 1e-9) {
+					off += 1;
+				}
+			}
+			expect(off).toBeGreaterThan(stabs.length / 2);
+		}
+	});
+
+	test("voicings spell rootless 3rds, 7ths, and colors in range", () => {
+		for (const seed of [1, 7, 42]) {
+			const progression = pickJazzProgression(mulberry32(seed));
+			for (const stab of compStabs(seed)) {
+				const bar = Math.floor(stab.time / 4);
+				const allowed = allowedPcs(progression[bar] as JazzFunction);
+				for (const midi of stab.midi) {
+					expect(midi).toBeGreaterThanOrEqual(60);
+					expect(midi).toBeLessThanOrEqual(77);
+					expect(allowed.has(((midi % 12) + 12) % 12)).toBe(true);
+				}
+			}
+		}
+	});
+
+	test("voice-leads smoothly between consecutive stabs", () => {
+		for (const seed of [1, 7, 42, 11, 12, 13]) {
+			const stabs = compStabs(seed);
+			expect(stabs.length).toBeGreaterThan(1);
+			for (let index = 1; index <= stabs.length; index += 1) {
+				const prev = stabs[index - 1]?.midi ?? [];
+				const next = stabs[index % stabs.length]?.midi ?? [];
+				for (const [voice, midi] of next.entries()) {
+					expect(Math.abs(midi - (prev[voice] ?? NaN))).toBeLessThanOrEqual(4);
+				}
+			}
+		}
 	});
 });
 

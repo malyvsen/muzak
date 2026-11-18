@@ -222,24 +222,7 @@ export function jazzPattern(rng: Rng): MusicEvent[] {
 	const events: MusicEvent[] = [];
 	const progression = pickJazzProgression(rng);
 	events.push(...walkJazzBass(rng, progression));
-	for (let bar = 0; bar < 4; bar += 1) {
-		const func = at(progression, bar);
-		const intervals = JAZZ_CHORD_INTERVALS[func];
-		for (let beat = 0; beat < 4; beat += 1) {
-			if (rng() < 0.4) {
-				for (const semis of intervals) {
-					events.push({
-						duration: 0.35,
-						kind: "tone",
-						midi: ROOT_MIDI + 12 + JAZZ_ROOT_PCS[func] + semis,
-						time: bar * 4 + beat + 0.5,
-						velocity: 0.45,
-						voice: "lead",
-					});
-				}
-			}
-		}
-	}
+	events.push(...compJazzVoicings(rng, progression));
 	return events;
 }
 
@@ -619,6 +602,153 @@ const JAZZ_BASS_TONES: Record<JazzFunction, readonly number[]> = {
 // V7 optionally swaps its 9th color (14) for a b9 (13) from the comp onwards.
 export function pickJazzProgression(rng: Rng): JazzFunction[] {
 	return [...pick(rng, JAZZ_STOCK)];
+}
+
+export const JAZZ_SWING = 0.1;
+
+const JAZZ_COMP_RHYTHMS: readonly (readonly number[])[] = [
+	[0.5, 1.5],
+	[0.5, 2.5, 3],
+	[1.5, 2.5],
+	[0.5, 2, 3.5],
+	[2.5, 3.5],
+];
+
+function jazzCompCandidates(
+	pcs: readonly [number, number, number],
+): number[][] {
+	const options = pcs.map((pc) => {
+		const list: number[] = [];
+		for (let midi = 60; midi <= 77; midi += 1) {
+			if (midi % 12 === pc) {
+				list.push(midi);
+			}
+		}
+		return list;
+	});
+	const combos: number[][] = [];
+	for (const a of at(options, 0)) {
+		for (const b of at(options, 1)) {
+			for (const c of at(options, 2)) {
+				combos.push([a, b, c].sort((x, y) => x - y));
+			}
+		}
+	}
+	return combos;
+}
+
+function jazzCompColorOptions(func: JazzFunction): number[] {
+	const intervals = JAZZ_CHORD_INTERVALS[func];
+	if (func === "V") {
+		return [at(intervals, 4), 13, at(intervals, 2)];
+	}
+	return [at(intervals, 4), at(intervals, 2)];
+}
+
+function jazzCompBarCandidates(func: JazzFunction): number[][] {
+	const rootPc = JAZZ_ROOT_PCS[func];
+	const intervals = JAZZ_CHORD_INTERVALS[func];
+	const third = (rootPc + at(intervals, 1)) % 12;
+	const seventh = (rootPc + at(intervals, 3)) % 12;
+	return jazzCompColorOptions(func).flatMap((colorInterval) =>
+		jazzCompCandidates([third, seventh, (rootPc + colorInterval) % 12]),
+	);
+}
+
+function chooseJazzCompVoicings(
+	funcs: readonly JazzFunction[],
+	rng: Rng,
+): number[][] {
+	const candidates = funcs.map(jazzCompBarCandidates);
+	const choice = candidates.map(() => 0);
+	let bestMax = Number.POSITIVE_INFINITY;
+	let bestTotal = Number.POSITIVE_INFINITY;
+	const total = candidates.reduce((acc, list) => acc * list.length, 1);
+	const optima: number[][][] = [];
+	for (let n = 0; n < total; n += 1) {
+		const voicings = candidates.map((list, index) =>
+			at(list, at(choice, index)),
+		);
+		let max = 0;
+		let sum = 0;
+		for (let index = 0; index < voicings.length; index += 1) {
+			const current = at(voicings, index);
+			const next = at(voicings, (index + 1) % voicings.length);
+			for (const [voice, midi] of current.entries()) {
+				const distance = Math.abs(midi - at(next, voice));
+				max = Math.max(max, distance);
+				sum += distance;
+			}
+		}
+		if (max < bestMax || (max === bestMax && sum < bestTotal)) {
+			bestMax = max;
+			bestTotal = sum;
+			optima.length = 0;
+		}
+		if (max === bestMax && sum === bestTotal) {
+			optima.push(voicings.map((voicing) => [...voicing]));
+		}
+		for (let index = 0; index < choice.length; index += 1) {
+			const next = at(choice, index) + 1;
+			if (next < at(candidates, index).length) {
+				choice[index] = next;
+				break;
+			}
+			choice[index] = 0;
+		}
+	}
+	if (optima.length === 0) {
+		throw new Error("No jazz comp voicing in range");
+	}
+	return pick(rng, optima);
+}
+
+function compJazzVoicings(
+	rng: Rng,
+	progression: readonly JazzFunction[],
+): MusicEvent[] {
+	const sounded: {
+		bar: number;
+		func: JazzFunction;
+		rhythm: readonly number[];
+	}[] = [];
+	const restBar = Math.floor(rng() * progression.length);
+	for (let bar = 0; bar < progression.length; bar += 1) {
+		if (bar === restBar) {
+			continue;
+		}
+		const func = at(progression, bar);
+		sounded.push({
+			bar,
+			func,
+			rhythm: pick(rng, JAZZ_COMP_RHYTHMS),
+		});
+	}
+	const voicings = chooseJazzCompVoicings(
+		sounded.map((entry) => entry.func),
+		rng,
+	);
+	const events: MusicEvent[] = [];
+	for (const [index, entry] of sounded.entries()) {
+		const voicing = at(voicings, index);
+		for (const offset of entry.rhythm) {
+			const time =
+				entry.bar * 4 +
+				offset +
+				(Math.round(offset * 2) % 2 === 1 ? JAZZ_SWING : 0);
+			for (const midi of voicing) {
+				events.push({
+					duration: 0.35,
+					kind: "tone",
+					midi,
+					time,
+					velocity: 0.45,
+					voice: "lead",
+				});
+			}
+		}
+	}
+	return events;
 }
 
 function pickJazzDownbeats(progression: readonly JazzFunction[]): number[] {
