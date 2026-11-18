@@ -3,6 +3,8 @@ import type { GenreId } from "./genres";
 import {
 	ambientPattern,
 	inventionPattern,
+	JAZZ_CHORD_INTERVALS,
+	JAZZ_ROOT_PCS,
 	JAZZ_SWING,
 	type JazzFunction,
 	jazzPattern,
@@ -62,6 +64,80 @@ function expectInLoop(id: GenreId, tone: Tone): void {
 	expect(tone.duration).toBeGreaterThan(0);
 	expect(tone.velocity).toBeGreaterThan(0);
 	expect(tone.velocity).toBeLessThanOrEqual(1);
+}
+
+function pitchClass(midi: number): number {
+	return ((midi % 12) + 12) % 12;
+}
+
+function jazzInterval(func: JazzFunction, index: number): number {
+	const interval = JAZZ_CHORD_INTERVALS[func][index];
+	if (interval === undefined) {
+		throw new Error(`Missing jazz interval ${index} for ${func}`);
+	}
+	return interval;
+}
+
+// Strong-beat anchor tones: root, third, seventh, ninth (V7 also allows b9).
+function jazzLeadPitchClasses(func: JazzFunction): Set<number> {
+	const root = JAZZ_ROOT_PCS[func];
+	const pcs = [
+		0,
+		jazzInterval(func, 1),
+		jazzInterval(func, 3),
+		jazzInterval(func, 4),
+	].map((interval) => pitchClass(root + interval));
+	if (func === "V") {
+		pcs.push(pitchClass(root + 13));
+	}
+	return new Set(pcs);
+}
+
+// Rootless comp shells: third, seventh, plus a fifth or ninth color.
+function jazzCompPitchClasses(func: JazzFunction): Set<number> {
+	const root = JAZZ_ROOT_PCS[func];
+	const pcs = [
+		jazzInterval(func, 1),
+		jazzInterval(func, 3),
+		7,
+		jazzInterval(func, 4),
+	].map((interval) => pitchClass(root + interval));
+	if (func === "V") {
+		pcs.push(pitchClass(root + 13));
+	}
+	return new Set(pcs);
+}
+
+function trumpetLine(seed: number): Tone[] {
+	return byTime(tones("jazz", seed).filter((tone) => tone.voice === "trumpet"));
+}
+
+function jazzDownbeats(seed: number): Tone[] {
+	return bassLine("jazz", seed).filter(
+		(tone) => Math.abs(tone.time % 4) < 1e-9,
+	);
+}
+
+function compStabs(seed: number): { midi: number[]; time: number }[] {
+	const byTime = new Map<number, number[]>();
+	for (const tone of leadLine("jazz", seed)) {
+		const group = byTime.get(tone.time) ?? [];
+		group.push(tone.midi);
+		byTime.set(tone.time, group);
+	}
+	return [...byTime.entries()]
+		.sort((a, b) => a[0] - b[0])
+		.map(([time, midi]) => ({ midi: [...midi].sort((a, b) => a - b), time }));
+}
+
+function emptyJazzBars(times: number[]): number[] {
+	const empty: number[] = [];
+	for (let bar = 0; bar < 4; bar += 1) {
+		if (!times.some((time) => time >= bar * 4 && time < bar * 4 + 4)) {
+			empty.push(bar);
+		}
+	}
+	return empty;
 }
 
 describe("generative patterns", () => {
@@ -173,42 +249,6 @@ function toneEvent(midi: number, voice: Voice, time = 0): MusicEvent {
 }
 
 describe("jazz trumpet lead", () => {
-	const ROOT_PCS: Record<JazzFunction, number> = {
-		I: 0,
-		vi: 9,
-		ii: 2,
-		V: 7,
-	};
-	const THIRDS: Record<JazzFunction, number> = {
-		I: 4,
-		vi: 3,
-		ii: 3,
-		V: 4,
-	};
-	const SEVENTHS: Record<JazzFunction, number> = {
-		I: 11,
-		vi: 10,
-		ii: 10,
-		V: 10,
-	};
-
-	function trumpetLine(seed: number): Tone[] {
-		return byTime(
-			tones("jazz", seed).filter((tone) => tone.voice === "trumpet"),
-		);
-	}
-
-	function chordPcs(func: JazzFunction): Set<number> {
-		const root = ROOT_PCS[func];
-		const pcs = [0, THIRDS[func], SEVENTHS[func], 14].map(
-			(interval) => (((root + interval) % 12) + 12) % 12,
-		);
-		if (func === "V") {
-			pcs.push((((root + 13) % 12) + 12) % 12);
-		}
-		return new Set(pcs);
-	}
-
 	test("sings one monophonic line in range with a rest bar", () => {
 		for (const seed of [1, 7, 42]) {
 			const lead = trumpetLine(seed);
@@ -220,16 +260,7 @@ describe("jazz trumpet lead", () => {
 				expect(tone.midi).toBeLessThanOrEqual(84);
 				expectInLoop("jazz", tone);
 			}
-			const emptyBars: number[] = [];
-			for (let bar = 0; bar < 4; bar += 1) {
-				const inBar = lead.filter(
-					(tone) => tone.time >= bar * 4 && tone.time < bar * 4 + 4,
-				);
-				if (inBar.length === 0) {
-					emptyBars.push(bar);
-				}
-			}
-			expect(emptyBars).toHaveLength(1);
+			expect(emptyJazzBars(times)).toHaveLength(1);
 		}
 	});
 
@@ -246,8 +277,8 @@ describe("jazz trumpet lead", () => {
 				}
 				strongCount += 1;
 				const bar = Math.floor(tone.time / 4);
-				const allowed = chordPcs(progression[bar] as JazzFunction);
-				expect(allowed.has(((tone.midi % 12) + 12) % 12)).toBe(true);
+				const allowed = jazzLeadPitchClasses(progression[bar] as JazzFunction);
+				expect(allowed.has(pitchClass(tone.midi))).toBe(true);
 			}
 		}
 		expect(strongCount).toBeGreaterThan(0);
@@ -263,8 +294,8 @@ describe("jazz trumpet lead", () => {
 			}
 			expect(last.duration).toBeGreaterThanOrEqual(1.5);
 			const bar = Math.floor(last.time / 4);
-			const allowed = chordPcs(progression[bar] as JazzFunction);
-			expect(allowed.has(((last.midi % 12) + 12) % 12)).toBe(true);
+			const allowed = jazzLeadPitchClasses(progression[bar] as JazzFunction);
+			expect(allowed.has(pitchClass(last.midi))).toBe(true);
 		}
 	});
 
@@ -450,18 +481,13 @@ describe("sonatina character", () => {
 });
 
 describe("jazz turnaround form", () => {
-	const STOCK: readonly (readonly JazzFunction[])[] = [
-		["I", "vi", "ii", "V"],
-		["ii", "V", "I", "vi"],
-		["I", "ii", "V", "I"],
-		["vi", "ii", "V", "I"],
-	];
-
-	test("picks one stock turnaround per loop with a ii–V motion", () => {
+	test("picks a four-bar turnaround with a ii–V motion", () => {
 		for (const seed of [1, 7, 42, 11, 12, 13]) {
 			const progression = pickJazzProgression(mulberry32(seed));
 			expect(progression).toHaveLength(4);
-			expect(STOCK).toContainEqual(progression);
+			for (const func of progression) {
+				expect(["I", "vi", "ii", "V"]).toContain(func);
+			}
 			const iiV = progression.some(
 				(func, index) =>
 					func === "ii" &&
@@ -487,19 +513,6 @@ describe("jazz turnaround form", () => {
 });
 
 describe("jazz bass", () => {
-	const ROOT_PCS: Record<JazzFunction, number> = {
-		I: 0,
-		vi: 9,
-		ii: 2,
-		V: 7,
-	};
-
-	function downbeats(seed: number): Tone[] {
-		return bassLine("jazz", seed).filter(
-			(tone) => Math.abs(tone.time % 4) < 1e-9,
-		);
-	}
-
 	test("walks quarters with roots on the downbeats", () => {
 		for (const seed of [1, 7, 42]) {
 			const bass = bassLine("jazz", seed);
@@ -509,14 +522,14 @@ describe("jazz bass", () => {
 				expectInLoop("jazz", tone);
 			}
 			const progression = pickJazzProgression(mulberry32(seed));
-			const downs = downbeats(seed);
+			const downs = jazzDownbeats(seed);
 			expect(downs).toHaveLength(4);
 			for (const [bar, tone] of downs.entries()) {
 				expect(Math.abs(tone.time - bar * 4)).toBeLessThan(1e-9);
 				expect(tone.midi).toBeGreaterThanOrEqual(29);
 				expect(tone.midi).toBeLessThanOrEqual(48);
-				expect(((tone.midi % 12) + 12) % 12).toBe(
-					ROOT_PCS[progression[bar] as JazzFunction],
+				expect(pitchClass(tone.midi)).toBe(
+					JAZZ_ROOT_PCS[progression[bar] as JazzFunction],
 				);
 			}
 		}
@@ -524,7 +537,7 @@ describe("jazz bass", () => {
 
 	test("consecutive downbeats move smoothly", () => {
 		for (const seed of [1, 7, 42, 11, 12, 13]) {
-			const downs = downbeats(seed);
+			const downs = jazzDownbeats(seed);
 			for (let index = 1; index < downs.length; index += 1) {
 				const prev = downs[index - 1]?.midi ?? 0;
 				const next = downs[index]?.midi ?? 0;
@@ -538,7 +551,7 @@ describe("jazz bass", () => {
 		let chromatic = 0;
 		for (const seed of seeds) {
 			const bass = bassLine("jazz", seed);
-			const downs = downbeats(seed);
+			const downs = jazzDownbeats(seed);
 			for (let bar = 0; bar < 4; bar += 1) {
 				const approach = bass.find(
 					(tone) => Math.abs(tone.time - (bar * 4 + 3)) < 1e-9,
@@ -568,73 +581,28 @@ describe("jazz bass", () => {
 });
 
 describe("jazz comp", () => {
-	const ROOT_PCS: Record<JazzFunction, number> = {
-		I: 0,
-		vi: 9,
-		ii: 2,
-		V: 7,
-	};
-	const THIRDS: Record<JazzFunction, number> = {
-		I: 4,
-		vi: 3,
-		ii: 3,
-		V: 4,
-	};
-	const SEVENTHS: Record<JazzFunction, number> = {
-		I: 11,
-		vi: 10,
-		ii: 10,
-		V: 10,
-	};
-
-	function compStabs(seed: number): { midi: number[]; time: number }[] {
-		const byTime = new Map<number, number[]>();
-		for (const tone of leadLine("jazz", seed)) {
-			const group = byTime.get(tone.time) ?? [];
-			group.push(tone.midi);
-			byTime.set(tone.time, group);
-		}
-		return [...byTime.entries()]
-			.sort((a, b) => a[0] - b[0])
-			.map(([time, midi]) => ({ midi: [...midi].sort((a, b) => a - b), time }));
-	}
-
-	function allowedPcs(func: JazzFunction): Set<number> {
-		const root = ROOT_PCS[func];
-		const pcs = [
-			root + THIRDS[func],
-			root + SEVENTHS[func],
-			root + 7,
-			root + 14,
-		].map((midi) => ((midi % 12) + 12) % 12);
-		if (func === "V") {
-			pcs.push((((root + 13) % 12) + 12) % 12);
-		}
-		return new Set(pcs);
-	}
-
 	test("plays two or three stabs per bar with one rest bar", () => {
 		for (const seed of [1, 7, 42]) {
 			const stabs = compStabs(seed);
 			expect(stabs.length).toBeGreaterThan(0);
-			const emptyBars: number[] = [];
+			const sounded = stabs.filter(
+				(stab) => stab.time >= 0 && stab.time < LOOP_BEATS.jazz,
+			);
+			expect(sounded).toHaveLength(stabs.length);
+			expect(emptyJazzBars(stabs.map((stab) => stab.time))).toHaveLength(1);
 			for (let bar = 0; bar < 4; bar += 1) {
 				const inBar = stabs.filter(
 					(stab) => stab.time >= bar * 4 && stab.time < bar * 4 + 4,
 				);
 				if (inBar.length === 0) {
-					emptyBars.push(bar);
 					continue;
 				}
 				expect(inBar.length).toBeGreaterThanOrEqual(2);
 				expect(inBar.length).toBeLessThanOrEqual(3);
 				for (const stab of inBar) {
 					expect(stab.midi).toHaveLength(3);
-					expect(stab.time).toBeGreaterThanOrEqual(0);
-					expect(stab.time).toBeLessThan(LOOP_BEATS.jazz);
 				}
 			}
-			expect(emptyBars).toHaveLength(1);
 		}
 	});
 
@@ -661,11 +629,11 @@ describe("jazz comp", () => {
 			const progression = pickJazzProgression(mulberry32(seed));
 			for (const stab of compStabs(seed)) {
 				const bar = Math.floor(stab.time / 4);
-				const allowed = allowedPcs(progression[bar] as JazzFunction);
+				const allowed = jazzCompPitchClasses(progression[bar] as JazzFunction);
 				for (const midi of stab.midi) {
 					expect(midi).toBeGreaterThanOrEqual(60);
 					expect(midi).toBeLessThanOrEqual(77);
-					expect(allowed.has(((midi % 12) + 12) % 12)).toBe(true);
+					expect(allowed.has(pitchClass(midi))).toBe(true);
 				}
 			}
 		}

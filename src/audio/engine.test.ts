@@ -518,20 +518,20 @@ describe("voices", () => {
 		);
 		voices.trigger(
 			{
-				duration: 0.35,
+				duration: 0.5,
 				kind: "tone",
-				midi: 71,
+				midi: 72,
 				time: 4.5,
-				velocity: 0.45 * 0.9,
+				velocity: 0.6,
 				voice: "trumpet",
 			},
 			4.5,
 		);
 		expect(trumpetSampler.triggerAttackRelease).toHaveBeenCalledWith(
-			"note-71",
-			0.35 * spb,
+			"note-72",
+			0.5 * spb,
 			4.5,
-			0.45 * 0.9,
+			0.6,
 		);
 		voices.dispose();
 		expect(pianoSampler.dispose).not.toHaveBeenCalled();
