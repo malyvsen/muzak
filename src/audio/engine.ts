@@ -8,7 +8,7 @@ import {
 	patternForGenre,
 	type Rng,
 } from "./patterns";
-import { ensureSampler } from "./samplerCache";
+import { ensureAllSamplers, ensureSampler } from "./samplerCache";
 
 export class Engine {
 	private analysers: {
@@ -33,6 +33,10 @@ export class Engine {
 			// The engine's current genre is the single source of truth:
 			// selections made while stopped (or mid-load) are already here.
 			this.ensureGraph();
+			// Warm every sampler before claiming the generation so switches
+			// landing mid-preload only retune the pending start; later
+			// genre builds then resolve from cache.
+			await ensureAllSamplers();
 			this.playing = true;
 			// Claim the generation after Tone.start resolves, so a setGenre
 			// landing before that only retunes the pending start.
@@ -293,13 +297,17 @@ export function buildPiano(
 	spb: number,
 	piano: Tone.Sampler,
 ): VoiceSet {
-	piano.connect(master);
-	piano.connect(reverb);
+	// Per-generation trim keeps the shared piano's connections isolated:
+	// disposing one generation disconnects only its own trim.
+	const trim = new Tone.Gain(Tone.dbToGain(0));
+	piano.connect(trim);
+	trim.connect(master);
+	trim.connect(reverb);
 	const bassMono = monoVoice("bass");
 	return {
 		dispose: () => {
-			piano.disconnect(master);
-			piano.disconnect(reverb);
+			piano.disconnect(trim);
+			trim.dispose();
 		},
 		trigger: (event, time) => {
 			if (event.kind !== "tone") {

@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { ensureSampler, resetSamplerCache } from "./samplerCache";
+import {
+	ensureAllSamplers,
+	ensureSampler,
+	resetSamplerCache,
+} from "./samplerCache";
 import { basePath, SAMPLE_MAPS, type SampleInstrument } from "./samples";
 
 const constructed = vi.hoisted<
@@ -109,5 +113,43 @@ describe("sampler cache", () => {
 		settleAll();
 		const samplers = await Promise.all(pending);
 		expect(new Set(samplers).size).toBe(INSTRUMENTS.length);
+	});
+});
+
+describe("ensureAllSamplers", () => {
+	test("constructs each instrument once", async () => {
+		const pending = ensureAllSamplers();
+		expect(constructed).toHaveLength(4);
+		settleAll();
+		const samplers = await pending;
+		expect(samplers).toHaveLength(4);
+		expect(new Set(samplers).size).toBe(4);
+	});
+
+	test("shares the load across concurrent callers", async () => {
+		const first = ensureAllSamplers();
+		const second = ensureAllSamplers();
+		expect(constructed).toHaveLength(4);
+		settleAll();
+		const [firstSamplers, secondSamplers] = await Promise.all([first, second]);
+		expect(firstSamplers).toHaveLength(4);
+		expect(secondSamplers).toHaveLength(4);
+		expect(new Set([...firstSamplers, ...secondSamplers]).size).toBe(4);
+		expect(constructed).toHaveLength(4);
+	});
+
+	test("resolves from cache afterwards", async () => {
+		const first = ensureAllSamplers();
+		settleAll();
+		await first;
+		expect(constructed).toHaveLength(4);
+		const second = ensureAllSamplers();
+		const samplers = await second;
+		expect(samplers).toHaveLength(4);
+		expect(constructed).toHaveLength(4);
+		for (const instrument of INSTRUMENTS) {
+			await expect(ensureSampler(instrument)).resolves.toBeDefined();
+		}
+		expect(constructed).toHaveLength(4);
 	});
 });

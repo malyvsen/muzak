@@ -104,6 +104,7 @@ vi.mock("tone", async (importOriginal) => {
 });
 
 const samplerMocks = vi.hoisted(() => ({
+	ensureAllSamplers: vi.fn(),
 	ensureSampler: vi.fn(),
 }));
 
@@ -155,6 +156,13 @@ beforeEach(() => {
 	samplerMocks.ensureSampler.mockImplementation(
 		(instrument: SampleInstrument) =>
 			Promise.resolve(toSampler(fakeBank[instrument])),
+	);
+	samplerMocks.ensureAllSamplers.mockImplementation(() =>
+		Promise.all(
+			(["piano", "bass", "trumpet", "violin"] as SampleInstrument[]).map(
+				(instrument) => samplerMocks.ensureSampler(instrument),
+			),
+		),
 	);
 });
 
@@ -243,6 +251,7 @@ describe("Engine", () => {
 		await engine.setGenre("techno");
 		expect(engine.getAnalyser()).toBeNull();
 		expect(samplerMocks.ensureSampler).not.toHaveBeenCalled();
+		expect(samplerMocks.ensureAllSamplers).not.toHaveBeenCalled();
 	});
 
 	test("logs failures instead of throwing", async () => {
@@ -256,22 +265,22 @@ describe("Engine", () => {
 		}
 	});
 
-	test("start waits for the sampler load before starting the transport", async () => {
-		let resolveLoad: (sampler: unknown) => void = () => {
-			throw new Error("loader not armed");
-		};
-		samplerMocks.ensureSampler.mockReturnValueOnce(
-			new Promise((resolve) => {
-				resolveLoad = resolve;
-			}),
-		);
+	test("start preloads all samplers before starting the transport", async () => {
+		const releaseLoad = deferSamplerLoads();
 		const engine = new Engine();
 		await engine.setGenre("invention");
 		const pending = engine.start();
 		expect(toneFakes.transport.start).not.toHaveBeenCalled();
-		resolveLoad(pianoSampler);
+		// Let start reach the warmup so all four loads are requested.
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(samplerMocks.ensureAllSamplers).toHaveBeenCalledTimes(1);
+		for (const instrument of ["piano", "bass", "trumpet", "violin"] as const) {
+			expect(samplerMocks.ensureSampler).toHaveBeenCalledWith(instrument);
+		}
+		expect(toneFakes.transport.start).not.toHaveBeenCalled();
+		releaseLoad();
 		await pending;
-		expect(samplerMocks.ensureSampler).toHaveBeenCalledWith("piano");
 		expect(toneFakes.transport.start).toHaveBeenCalledTimes(1);
 		expect(engine.getAnalyser()).not.toBeNull();
 	});
@@ -307,43 +316,28 @@ describe("Engine", () => {
 		engine.stop();
 	});
 
-	test.each(["invention", "nocturne"] as GenreId[])(
-		"%s start loads only the piano sampler",
-		async (id) => {
-			await startEngine(id);
-			expect(samplerMocks.ensureSampler).toHaveBeenCalledTimes(1);
-			expect(samplerMocks.ensureSampler).toHaveBeenCalledWith("piano");
-		},
-	);
-
-	test("sonatina start loads piano and violin", async () => {
-		await startEngine("sonatina");
-		expect(samplerMocks.ensureSampler).toHaveBeenCalledTimes(2);
-		expect(samplerMocks.ensureSampler).toHaveBeenCalledWith("piano");
-		expect(samplerMocks.ensureSampler).toHaveBeenCalledWith("violin");
+	test.each([
+		"invention",
+		"sonatina",
+		"nocturne",
+		"jazz",
+		"ambient",
+		"techno",
+	] as GenreId[])("%s start preloads all four samplers", async (id) => {
+		await startEngine(id);
+		expect(samplerMocks.ensureAllSamplers).toHaveBeenCalledTimes(1);
+		for (const instrument of ["piano", "bass", "trumpet", "violin"] as const) {
+			expect(samplerMocks.ensureSampler).toHaveBeenCalledWith(instrument);
+		}
+		expect(toneFakes.transport.start).toHaveBeenCalledTimes(1);
 	});
-
-	test("jazz start loads piano, bass, and trumpet", async () => {
-		await startEngine("jazz");
-		expect(samplerMocks.ensureSampler).toHaveBeenCalledTimes(3);
-		expect(samplerMocks.ensureSampler).toHaveBeenCalledWith("piano");
-		expect(samplerMocks.ensureSampler).toHaveBeenCalledWith("bass");
-		expect(samplerMocks.ensureSampler).toHaveBeenCalledWith("trumpet");
-	});
-
-	test.each(["ambient", "techno"] as GenreId[])(
-		"%s start needs no samplers",
-		async (id) => {
-			await startEngine(id);
-			expect(samplerMocks.ensureSampler).not.toHaveBeenCalled();
-			expect(toneFakes.transport.start).toHaveBeenCalledTimes(1);
-		},
-	);
 
 	test("start failure propagates after logging", async () => {
 		const error = vi.spyOn(console, "error").mockImplementation(() => {});
 		try {
-			samplerMocks.ensureSampler.mockRejectedValueOnce(new Error("offline"));
+			samplerMocks.ensureAllSamplers.mockRejectedValueOnce(
+				new Error("offline"),
+			);
 			const engine = new Engine();
 			await engine.setGenre("invention");
 			await expect(engine.start()).rejects.toThrow("offline");
@@ -377,16 +371,18 @@ describe("Engine", () => {
 		}
 	});
 
-	test("switching genre mid-load starts the latest genre", async () => {
+	test("switching genre mid-preload starts the latest genre", async () => {
 		const releaseLoad = deferSamplerLoads();
 		const engine = new Engine();
 		await engine.setGenre("invention");
 		const pending = engine.start();
 		// Let start resume past Tone.start so the switch below races the
-		// pending sampler load rather than the stopped retune path.
+		// pending preload rather than the stopped retune path.
+		await Promise.resolve();
 		await Promise.resolve();
 		await engine.setGenre("techno");
-		expect(toneFakes.transport.bpm.value).toBe(128);
+		// The preload still gates the single pending start: nothing installed yet.
+		expect(toneFakes.transport.start).not.toHaveBeenCalled();
 		releaseLoad();
 		await pending;
 		expect(toneFakes.transport.bpm.value).toBe(128);
@@ -487,9 +483,15 @@ describe("voices", () => {
 		);
 		voices.trigger({ kind: "hat", time: 1, velocity: 0.6 }, 2);
 		expect(pianoSampler.triggerAttackRelease).toHaveBeenCalledTimes(1);
+		const trims = nodesOf("Gain");
+		expect(trims).toHaveLength(1);
 		voices.dispose();
-		expect(pianoSampler.disconnect).toHaveBeenCalledTimes(2);
+		expect(pianoSampler.disconnect).toHaveBeenCalledTimes(1);
+		expect(pianoSampler.disconnect).toHaveBeenCalledWith(trims[0]);
 		expect(pianoSampler.dispose).not.toHaveBeenCalled();
+		for (const node of trims) {
+			expect(node.dispose).toHaveBeenCalled();
+		}
 	});
 
 	test("piano voices play both registers through the shared sampler", () => {
@@ -497,9 +499,38 @@ describe("voices", () => {
 		voices.trigger(toneEvent(60, "lead"), 12.5);
 		voices.trigger(toneEvent(48, "bass"), 12.5);
 		expect(pianoSampler.triggerAttackRelease).toHaveBeenCalledTimes(2);
+		const trims = nodesOf("Gain");
+		expect(trims).toHaveLength(1);
 		voices.dispose();
-		expect(pianoSampler.disconnect).toHaveBeenCalledTimes(2);
+		expect(pianoSampler.disconnect).toHaveBeenCalledTimes(1);
+		expect(pianoSampler.disconnect).toHaveBeenCalledWith(trims[0]);
 		expect(pianoSampler.dispose).not.toHaveBeenCalled();
+	});
+
+	test("each piano generation owns a distinct trim", () => {
+		const first = buildPiano(master, reverb, spb, toSampler(pianoSampler));
+		const second = buildPiano(master, reverb, spb, toSampler(pianoSampler));
+		const trims = nodesOf("Gain");
+		expect(trims).toHaveLength(2);
+		expect(trims[0]).not.toBe(trims[1]);
+		const firstTrim = trims[0];
+		const secondTrim = trims[1];
+		first.dispose();
+		expect(pianoSampler.disconnect).toHaveBeenCalledTimes(1);
+		expect(pianoSampler.disconnect).toHaveBeenCalledWith(firstTrim);
+		expect(firstTrim?.dispose).toHaveBeenCalledTimes(1);
+		expect(secondTrim?.dispose).not.toHaveBeenCalled();
+		// The live generation stays connected through its own trim.
+		expect(pianoSampler.connect).toHaveBeenCalledWith(secondTrim);
+		second.dispose();
+		expect(pianoSampler.disconnect).toHaveBeenCalledWith(secondTrim);
+		expect(secondTrim?.dispose).toHaveBeenCalledTimes(1);
+	});
+
+	test("piano trim runs at unity gain", () => {
+		buildPiano(master, reverb, spb, toSampler(pianoSampler));
+		const trims = nodesOf("Gain").map((node) => node.gain.value);
+		expect(trims).toContainEqual(expect.closeTo(1, 5));
 	});
 
 	test("sonatina bass and lead reach piano and violin", () => {
