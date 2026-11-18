@@ -517,6 +517,60 @@ describe("nocturne character", () => {
 			}
 		}
 	});
+
+	test("lead sits on the quarter-beat grid", () => {
+		for (let seed = 1; seed <= 50; seed += 1) {
+			for (const tone of leadLine("nocturne", seed)) {
+				expect(
+					Math.abs(tone.time * 4 - Math.round(tone.time * 4)),
+				).toBeLessThan(1e-9);
+				expectInLoop("nocturne", tone);
+			}
+		}
+	});
+
+	test("lead varies with eighths while keeping its character", () => {
+		let heardFast = false;
+		for (let seed = 1; seed <= 50; seed += 1) {
+			const lead = leadLine("nocturne", seed);
+			const diatonic = lead.filter((tone) =>
+				(SCALE as readonly number[]).includes(((tone.midi % 12) + 12) % 12),
+			);
+			for (let index = 1; index < diatonic.length; index += 1) {
+				const previous = diatonic[index - 1];
+				const current = diatonic[index];
+				if (previous === undefined || current === undefined) {
+					throw new Error("Missing diatonic lead tone");
+				}
+				if (current.time - previous.time <= 0.5 + 1e-9) {
+					heardFast = true;
+				}
+			}
+			for (let index = 0; index < lead.length; index += 1) {
+				const tone = lead[index];
+				if (tone === undefined) {
+					throw new Error("Missing lead tone");
+				}
+				const pc = ((tone.midi % 12) + 12) % 12;
+				if (!(SCALE as readonly number[]).includes(pc)) {
+					const next = lead[index + 1];
+					if (next === undefined) {
+						throw new Error("Ornament has no resolution");
+					}
+					expect(next.midi - tone.midi).toBe(1);
+					expect(next.time - tone.time).toBeLessThanOrEqual(0.3);
+				}
+			}
+			const last = lead[lead.length - 1];
+			if (last === undefined) {
+				throw new Error("Missing final lead tone");
+			}
+			for (const tone of lead.slice(0, -1)) {
+				expect(last.duration).toBeGreaterThan(tone.duration);
+			}
+		}
+		expect(heardFast).toBe(true);
+	});
 });
 
 describe("ambient character", () => {

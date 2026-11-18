@@ -560,6 +560,27 @@ const NOCTURNE_SHAPES: readonly (readonly ShapeNote[])[] = [
 		{ duration: 2, offset: 1 },
 		{ duration: 1, offset: 3 },
 	],
+	[
+		{ duration: 1, offset: 0 },
+		{ duration: 0.5, offset: 1 },
+		{ duration: 0.5, offset: 1.5 },
+		{ duration: 2, offset: 2 },
+	],
+	[
+		{ duration: 1, offset: 0 },
+		{ duration: 1, offset: 1 },
+		{ duration: 1, offset: 2 },
+		{ duration: 0.5, offset: 3 },
+		{ duration: 0.5, offset: 3.5 },
+	],
+	[
+		{ duration: 2, offset: 0 },
+		{ duration: 1, offset: 2 },
+		{ duration: 0.25, offset: 3 },
+		{ duration: 0.25, offset: 3.25 },
+		{ duration: 0.25, offset: 3.5 },
+		{ duration: 0.25, offset: 3.75 },
+	],
 ];
 
 export function pickPianoProgression(rng: Rng, bars: number): PianoFunction[] {
