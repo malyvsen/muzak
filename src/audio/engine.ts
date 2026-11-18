@@ -7,6 +7,7 @@ import {
 	patternForGenre,
 	type Rng,
 } from "./patterns";
+import { ensurePiano } from "./samplers";
 
 export class Engine {
 	private analysers: {
@@ -27,11 +28,13 @@ export class Engine {
 			await Tone.start();
 			this.genreId = genreById(id).id;
 			this.ensureGraph();
+			const piano = await ensurePiano();
 			this.playing = true;
-			this.rebuild();
+			this.rebuild(piano);
 			Tone.getTransport().start();
 		} catch (error) {
 			console.error("Failed to start playback", error);
+			throw error;
 		}
 	}
 
@@ -47,10 +50,11 @@ export class Engine {
 		}
 	}
 
-	setGenre(id: GenreId): void {
+	async setGenre(id: GenreId): Promise<void> {
 		try {
 			this.genreId = genreById(id).id;
-			this.rebuild();
+			const piano = await ensurePiano();
+			this.rebuild(piano);
 		} catch (error) {
 			console.error("Failed to switch genre", error);
 		}
@@ -82,7 +86,7 @@ export class Engine {
 		this.analysers = { fft, waveform };
 	}
 
-	private rebuild(): void {
+	private rebuild(piano: Tone.Sampler): void {
 		const genre = genreById(this.genreId);
 		this.clearLoop();
 		const master = this.master;
@@ -92,7 +96,7 @@ export class Engine {
 		}
 		Tone.getTransport().bpm.value = genre.bpm;
 		const spb = 60 / genre.bpm;
-		const voices = buildVoices(genre.id, master, reverb, spb);
+		const voices = buildVoices(genre.id, master, reverb, spb, piano);
 		this.voices = voices;
 		this.loop = new Tone.Loop((time) => {
 			const pattern = patternForGenre(genre.id)(this.rng);
@@ -119,22 +123,23 @@ export function volumeToDb(value: number): number {
 	return clamped <= 0 ? -Infinity : Tone.gainToDb(clamped / 100);
 }
 
-interface VoiceSet {
+export interface VoiceSet {
 	dispose(): void;
 	trigger(event: MusicEvent, time: number): void;
 }
 
-function buildVoices(
+export function buildVoices(
 	id: GenreId,
 	master: Tone.Gain,
 	reverb: Tone.Reverb,
 	spb: number,
+	piano: Tone.Sampler,
 ): VoiceSet {
 	switch (id) {
 		case "classical":
-			return buildClassical(master, reverb, spb);
+			return buildClassical(master, reverb, spb, piano);
 		case "jazz":
-			return buildJazz(master, reverb, spb);
+			return buildJazz(master, reverb, spb, piano);
 		case "ambient":
 			return buildAmbient(master, reverb, spb);
 		case "techno":
@@ -175,23 +180,20 @@ function buildClassical(
 	master: Tone.Gain,
 	reverb: Tone.Reverb,
 	spb: number,
+	piano: Tone.Sampler,
 ): VoiceSet {
-	const lead = new Tone.PolySynth(Tone.Synth, {
-		envelope: { attack: 0.02, decay: 0.3, sustain: 0.4, release: 1.2 },
-		oscillator: { type: "triangle" },
-		volume: -10,
-	});
-	lead.connect(master);
-	lead.connect(reverb);
+	piano.connect(master);
+	piano.connect(reverb);
 	return {
 		dispose: () => {
-			lead.dispose();
+			piano.disconnect(master);
+			piano.disconnect(reverb);
 		},
 		trigger: (event, time) => {
 			if (event.kind !== "tone") {
 				return;
 			}
-			triggerTone(lead, event.midi, event.duration, spb, time, event.velocity);
+			triggerTone(piano, event.midi, event.duration, spb, time, event.velocity);
 		},
 	};
 }
@@ -200,30 +202,31 @@ function buildJazz(
 	master: Tone.Gain,
 	reverb: Tone.Reverb,
 	spb: number,
+	piano: Tone.Sampler,
 ): VoiceSet {
-	const lead = new Tone.PolySynth(Tone.Synth, {
-		envelope: { attack: 0.01, decay: 0.2, sustain: 0.3, release: 0.8 },
-		oscillator: { type: "triangle" },
-		volume: -12,
-	});
 	const bass = new Tone.MonoSynth({
 		envelope: { attack: 0.01, decay: 0.25, sustain: 0.5, release: 0.3 },
 		oscillator: { type: "sine" },
 		volume: -8,
 	});
-	lead.connect(master);
-	lead.connect(reverb);
+	// The shared sampler sits at the classical lead level (-10 dB);
+	// trim the comp back to its previous -12 dB without touching velocity.
+	const trim = new Tone.Gain(Tone.dbToGain(-2));
+	piano.connect(trim);
+	trim.connect(master);
+	trim.connect(reverb);
 	bass.connect(master);
 	return {
 		dispose: () => {
-			lead.dispose();
+			piano.disconnect(trim);
+			trim.dispose();
 			bass.dispose();
 		},
 		trigger: (event, time) => {
 			if (event.kind !== "tone") {
 				return;
 			}
-			const synth = event.voice === "bass" ? bass : lead;
+			const synth = event.voice === "bass" ? bass : piano;
 			triggerTone(synth, event.midi, event.duration, spb, time, event.velocity);
 		},
 	};

@@ -20,6 +20,8 @@ export function App() {
 	const [playing, setPlaying] = useState(false);
 	const [volume, setVolumeState] = useState(70);
 	const [elapsed, setElapsed] = useState(0);
+	const [loading, setLoading] = useState(false);
+	const [loadError, setLoadError] = useState<string | null>(null);
 
 	const genre = genreById(genreId);
 
@@ -73,7 +75,7 @@ export function App() {
 		const next = genreAt(index + delta);
 		setGenreId(next.id);
 		if (playing) {
-			engine.setGenre(next.id);
+			void engine.setGenre(next.id);
 		}
 	};
 
@@ -81,10 +83,22 @@ export function App() {
 		if (playing) {
 			engine.stop();
 			setPlaying(false);
-		} else {
-			setPlaying(true);
-			void engine.start(genre.id);
+			return;
 		}
+		setLoading(true);
+		setLoadError(null);
+		void engine.start(genre.id).then(
+			() => {
+				setLoading(false);
+				setPlaying(true);
+			},
+			(error: unknown) => {
+				setLoading(false);
+				setLoadError(
+					error instanceof Error ? error.message : "Failed to load samples",
+				);
+			},
+		);
 	};
 
 	const changeVolume = (value: number) => {
@@ -172,12 +186,18 @@ export function App() {
 					<div className="master-readout">{toSuzhou(volume)}</div>
 					<button
 						className="play"
+						disabled={loading}
 						onClick={togglePlay}
 						title={playing ? "Stop" : "Play"}
 						type="button"
 					>
-						{playing ? "❚❚" : "▶"}
+						{loading ? "…" : playing ? "❚❚" : "▶"}
 					</button>
+					{loadError !== null && (
+						<small className="load-error" role="alert">
+							Samples failed to load: {loadError}
+						</small>
+					)}
 					<button
 						aria-label="Close"
 						className="close"
