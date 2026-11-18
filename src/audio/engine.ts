@@ -192,6 +192,8 @@ export class Engine {
 		this.loop = prepared.loop;
 		transport.bpm.value = prepared.bpm;
 		if (this.transportRunning) {
+			// Join the running transport instead of a stale 0 so switches
+			// neither gap nor overlap the previous loop's tail.
 			this.loop.start();
 		} else {
 			this.loop.start(0);
@@ -214,6 +216,8 @@ export function volumeToDb(value: number): number {
 	return clamped <= 0 ? -Infinity : Tone.gainToDb(clamped / 100);
 }
 
+// Musical time keeps the loop period across BPM switches: a seconds-based
+// interval would freeze the period of whatever BPM was active at build time.
 function loopInterval(beats: number): string {
 	return `${beats / 4}m`;
 }
@@ -252,23 +256,6 @@ interface Triggerable {
 	): void;
 }
 
-interface MonoGuard {
-	lastTime: number;
-}
-
-function monoGuard(): MonoGuard {
-	return { lastTime: -Infinity };
-}
-
-function assertMono(guard: MonoGuard, time: number, voice: string): void {
-	if (!(time > guard.lastTime)) {
-		throw new Error(
-			`Mono voice ${voice} received non-increasing time (${String(time)} <= ${String(guard.lastTime)})`,
-		);
-	}
-	guard.lastTime = time;
-}
-
 function triggerTone(
 	source: Triggerable,
 	midi: number,
@@ -285,18 +272,19 @@ function triggerTone(
 	);
 }
 
-function triggerMonoTone(
-	source: Triggerable,
-	midi: number,
-	beats: number,
-	spb: number,
-	time: number,
-	velocity: number,
-	guard: MonoGuard,
-	voice: string,
-): void {
-	assertMono(guard, time, voice);
-	triggerTone(source, midi, beats, spb, time, velocity);
+// Monophonic Tone voices throw on shared start times; track the last time
+// here so a chord routed to one fails fast with the voice name attached.
+function monoVoice(voice: string): (time: number, play: () => void) => void {
+	let last = -Infinity;
+	return (time, play) => {
+		if (!(time > last)) {
+			throw new Error(
+				`Mono voice ${voice} received non-increasing time (${String(time)} <= ${String(last)})`,
+			);
+		}
+		last = time;
+		play();
+	};
 }
 
 export function buildPiano(
@@ -307,7 +295,7 @@ export function buildPiano(
 ): VoiceSet {
 	piano.connect(master);
 	piano.connect(reverb);
-	const bassGuard = monoGuard();
+	const bassMono = monoVoice("bass");
 	return {
 		dispose: () => {
 			piano.disconnect(master);
@@ -318,15 +306,15 @@ export function buildPiano(
 				return;
 			}
 			if (event.voice === "bass") {
-				triggerMonoTone(
-					piano,
-					event.midi,
-					event.duration,
-					spb,
-					time,
-					event.velocity,
-					bassGuard,
-					"bass",
+				bassMono(time, () =>
+					triggerTone(
+						piano,
+						event.midi,
+						event.duration,
+						spb,
+						time,
+						event.velocity,
+					),
 				);
 				return;
 			}
@@ -350,7 +338,7 @@ export function buildSonatina(
 	trim.connect(reverb);
 	violin.connect(master);
 	violin.connect(reverb);
-	const bassGuard = monoGuard();
+	const bassMono = monoVoice("bass");
 	return {
 		dispose: () => {
 			piano.disconnect(trim);
@@ -363,15 +351,15 @@ export function buildSonatina(
 				return;
 			}
 			if (event.voice === "bass") {
-				triggerMonoTone(
-					piano,
-					event.midi,
-					event.duration,
-					spb,
-					time,
-					event.velocity,
-					bassGuard,
-					"bass",
+				bassMono(time, () =>
+					triggerTone(
+						piano,
+						event.midi,
+						event.duration,
+						spb,
+						time,
+						event.velocity,
+					),
 				);
 				return;
 			}
@@ -403,8 +391,8 @@ export function buildJazz(
 	bass.connect(master);
 	trumpet.connect(master);
 	trumpet.connect(reverb);
-	const bassGuard = monoGuard();
-	const trumpetGuard = monoGuard();
+	const bassMono = monoVoice("bass");
+	const trumpetMono = monoVoice("trumpet");
 	return {
 		dispose: () => {
 			piano.disconnect(trim);
@@ -418,28 +406,28 @@ export function buildJazz(
 				return;
 			}
 			if (event.voice === "bass") {
-				triggerMonoTone(
-					bass,
-					event.midi,
-					event.duration,
-					spb,
-					time,
-					event.velocity,
-					bassGuard,
-					"bass",
+				bassMono(time, () =>
+					triggerTone(
+						bass,
+						event.midi,
+						event.duration,
+						spb,
+						time,
+						event.velocity,
+					),
 				);
 				return;
 			}
 			if (event.voice === "trumpet") {
-				triggerMonoTone(
-					trumpet,
-					event.midi,
-					event.duration,
-					spb,
-					time,
-					event.velocity,
-					trumpetGuard,
-					"trumpet",
+				trumpetMono(time, () =>
+					triggerTone(
+						trumpet,
+						event.midi,
+						event.duration,
+						spb,
+						time,
+						event.velocity,
+					),
 				);
 				return;
 			}
@@ -494,6 +482,8 @@ export function buildTechno(
 		oscillator: { type: "sawtooth" },
 		volume: -12,
 	});
+	// Stabs are three-note chords sharing one time; a monophonic Synth would
+	// throw its strictly-greater start-time assert on the second note.
 	const stab = new Tone.PolySynth(Tone.Synth, {
 		envelope: { attack: 0.005, decay: 0.12, sustain: 0, release: 0.1 },
 		oscillator: { type: "square" },
@@ -524,10 +514,10 @@ export function buildTechno(
 	clap.connect(clapFilter);
 	clapFilter.connect(master);
 	clapFilter.connect(reverb);
-	const bassGuard = monoGuard();
-	const kickGuard = monoGuard();
-	const hatGuard = monoGuard();
-	const clapGuard = monoGuard();
+	const bassMono = monoVoice("bass");
+	const kickMono = monoVoice("kick");
+	const hatMono = monoVoice("hat");
+	const clapMono = monoVoice("clap");
 	return {
 		dispose: () => {
 			bass.dispose();
@@ -540,15 +530,15 @@ export function buildTechno(
 		trigger: (event, time) => {
 			if (event.kind === "tone") {
 				if (event.voice === "bass") {
-					triggerMonoTone(
-						bass,
-						event.midi,
-						event.duration,
-						spb,
-						time,
-						event.velocity,
-						bassGuard,
-						"bass",
+					bassMono(time, () =>
+						triggerTone(
+							bass,
+							event.midi,
+							event.duration,
+							spb,
+							time,
+							event.velocity,
+						),
 					);
 					return;
 				}
@@ -563,17 +553,20 @@ export function buildTechno(
 				return;
 			}
 			if (event.kind === "kick") {
-				assertMono(kickGuard, time, "kick");
-				kick.triggerAttackRelease("C1", 0.4, time, event.velocity);
+				kickMono(time, () =>
+					kick.triggerAttackRelease("C1", 0.4, time, event.velocity),
+				);
 				return;
 			}
 			if (event.kind === "hat") {
-				assertMono(hatGuard, time, "hat");
-				hat.triggerAttackRelease("16n", time, event.velocity);
+				hatMono(time, () =>
+					hat.triggerAttackRelease("16n", time, event.velocity),
+				);
 				return;
 			}
-			assertMono(clapGuard, time, "clap");
-			clap.triggerAttackRelease("16n", time, event.velocity);
+			clapMono(time, () =>
+				clap.triggerAttackRelease("16n", time, event.velocity),
+			);
 		},
 	};
 }

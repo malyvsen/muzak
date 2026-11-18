@@ -22,27 +22,21 @@ export function resetSamplerCache(): void {
 	}
 }
 
-async function loadSampler(
-	instrument: SampleInstrument,
-): Promise<Tone.Sampler> {
+// Tone's `loaded` is a plain boolean, so awaiting it resolves before any
+// download finishes; resolve on the `onload` callback instead.
+function loadSampler(instrument: SampleInstrument): Promise<Tone.Sampler> {
 	const config = SAMPLER_CONFIGS[instrument];
-	const sampler = await new Promise<Tone.Sampler>((resolve, reject) => {
-		let created!: Tone.Sampler;
-		created = new Tone.Sampler({
+	return new Promise<Tone.Sampler>((resolve, reject) => {
+		const sampler = new Tone.Sampler({
 			attack: config.attack,
 			baseUrl: basePath(instrument),
-			onerror: (error: Error) => {
-				reject(error);
-			},
-			onload: () => {
-				resolve(created);
-			},
+			onerror: reject,
+			onload: () => resolve(sampler),
 			release: config.release,
 			urls: SAMPLE_MAPS[instrument],
 			volume: config.volume,
 		});
 	});
-	return sampler;
 }
 
 const SAMPLER_CONFIGS: Record<

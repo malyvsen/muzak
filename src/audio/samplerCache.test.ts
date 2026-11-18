@@ -58,7 +58,7 @@ const INSTRUMENTS = Object.keys(SAMPLE_MAPS) as SampleInstrument[];
 
 for (const instrument of INSTRUMENTS) {
 	describe(`ensureSampler("${instrument}")`, () => {
-		test("loads the manifest from the bundled samples folder", async () => {
+		test("waits for onload with the bundled manifest", async () => {
 			const pending = ensureSampler(instrument);
 			expect(constructed).toHaveLength(1);
 			expect(constructed[0]?.opts).toMatchObject({
@@ -66,13 +66,6 @@ for (const instrument of INSTRUMENTS) {
 				baseUrl: basePath(instrument),
 				urls: SAMPLE_MAPS[instrument],
 			});
-			settleAll();
-			await expect(pending).resolves.toBeDefined();
-		});
-
-		test("does not resolve before onload fires", async () => {
-			const pending = ensureSampler(instrument);
-			expect(constructed).toHaveLength(1);
 			expect(typeof constructed[0]?.opts.onload).toBe("function");
 			expect(typeof constructed[0]?.opts.onerror).toBe("function");
 			let settled = false;

@@ -34,6 +34,7 @@ interface FakeNode {
 }
 
 const toneFakes = vi.hoisted(() => ({
+	monoKinds: new Set(["MonoSynth", "MembraneSynth", "NoiseSynth"]),
 	nodes: [] as { args: unknown[]; instance: FakeNode; kind: string }[],
 	start: vi.fn(),
 	transport: {
@@ -46,12 +47,6 @@ const toneFakes = vi.hoisted(() => ({
 
 vi.mock("tone", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("tone")>();
-	const MONO_KINDS = new Set([
-		"Synth",
-		"MonoSynth",
-		"MembraneSynth",
-		"NoiseSynth",
-	]);
 	const node = (kind: string) => {
 		return class {
 			readonly connect = vi.fn();
@@ -62,7 +57,8 @@ vi.mock("tone", async (importOriginal) => {
 			readonly stop = vi.fn();
 			lastTime = -Infinity;
 			readonly triggerAttackRelease = vi.fn((...args: unknown[]) => {
-				if (MONO_KINDS.has(kind)) {
+				if (toneFakes.monoKinds.has(kind)) {
+					// NoiseSynth omits duration: (note, time, velocity).
 					const timeIndex = kind === "NoiseSynth" ? 1 : 2;
 					const time = args[timeIndex];
 					if (typeof time === "number") {
@@ -187,6 +183,22 @@ function loops(): { dispose: Mock; start: Mock }[] {
 		.map((node) => node.instance);
 }
 
+function loopIntervals(): unknown[] {
+	return toneFakes.nodes
+		.filter((node) => node.kind === "Loop")
+		.map((node) => node.args[1]);
+}
+
+// Per-node trigger times in dispatch order; NoiseSynth omits duration.
+function scheduledTimes(kind: string): number[][] {
+	const timeIndex = kind === "NoiseSynth" ? 1 : 2;
+	return nodesOf(kind).map((node) =>
+		node.triggerAttackRelease.mock.calls.map(
+			(call) => call[timeIndex] as number,
+		),
+	);
+}
+
 function deferSamplerLoads(): () => void {
 	let release!: () => void;
 	const gate = new Promise<void>((resolve) => {
@@ -264,49 +276,32 @@ describe("Engine", () => {
 		expect(engine.getAnalyser()).not.toBeNull();
 	});
 
-	test("loop interval is BPM-independent", async () => {
+	test("loop interval stays in musical time across genres", async () => {
 		const engine = await startEngine("invention");
-		const inventionLoops = toneFakes.nodes.filter(
-			(node) => node.kind === "Loop",
-		);
-		expect(inventionLoops).toHaveLength(1);
-		expect(inventionLoops[0]?.args[1]).toBe("4m");
+		expect(loopIntervals()).toEqual(["4m"]);
 		await engine.setGenre("techno");
-		const allLoops = toneFakes.nodes.filter((node) => node.kind === "Loop");
-		expect(allLoops).toHaveLength(2);
-		// Both loops span 16 beats despite 100 BPM -> 128 BPM.
-		expect(allLoops[1]?.args[1]).toBe("4m");
-		expect(allLoops[1]?.args[1]).toBe(inventionLoops[0]?.args[1]);
-		engine.stop();
-	});
-
-	test("loop interval follows the genre loop length", async () => {
-		const engine = await startEngine("sonatina");
-		expect(
-			toneFakes.nodes.filter((node) => node.kind === "Loop")[0]?.args[1],
-		).toBe("8m");
+		// Same 16 beats despite 100 BPM -> 128 BPM.
+		expect(loopIntervals()).toEqual(["4m", "4m"]);
+		await engine.setGenre("sonatina");
 		await engine.setGenre("jazz");
-		const allLoops = toneFakes.nodes.filter((node) => node.kind === "Loop");
-		expect(allLoops[allLoops.length - 1]?.args[1]).toBe("4m");
+		expect(loopIntervals()).toEqual(["4m", "4m", "8m", "4m"]);
 		engine.stop();
 	});
 
 	test("genre switches keep one running loop started at the transport position", async () => {
 		const engine = await startEngine("invention");
-		const firstLoop = toneFakes.nodes.filter((node) => node.kind === "Loop");
-		expect(firstLoop).toHaveLength(1);
-		expect(firstLoop[0]?.instance.start.mock.calls[0]).toEqual([0]);
+		expect(loops()).toHaveLength(1);
+		expect(loops()[0]?.start.mock.calls[0]).toEqual([0]);
 		await engine.setGenre("techno");
-		const allLoops = toneFakes.nodes.filter((node) => node.kind === "Loop");
-		expect(allLoops).toHaveLength(2);
-		const running = allLoops.filter(
+		expect(loops()).toHaveLength(2);
+		const running = loops().filter(
 			(loop) =>
-				loop.instance.start.mock.calls.length === 1 &&
-				loop.instance.dispose.mock.calls.length === 0,
+				loop.start.mock.calls.length === 1 &&
+				loop.dispose.mock.calls.length === 0,
 		);
 		expect(running).toHaveLength(1);
 		// Replacement starts at the running transport position, not a stale 0.
-		expect(running[0]?.instance.start.mock.calls[0]).toEqual([]);
+		expect(running[0]?.start.mock.calls[0]).toEqual([]);
 		expect(toneFakes.transport.bpm.value).toBe(128);
 		expect(toneFakes.transport.start).toHaveBeenCalledTimes(1);
 		engine.stop();
@@ -745,17 +740,8 @@ describe("voices", () => {
 				for (let index = 0; index < 60; index += 1) {
 					tick(index * loopLength);
 				}
-				for (const kind of [
-					"Synth",
-					"MonoSynth",
-					"MembraneSynth",
-					"NoiseSynth",
-				]) {
-					for (const node of nodesOf(kind)) {
-						const timeIndex = kind === "NoiseSynth" ? 1 : 2;
-						const times = node.triggerAttackRelease.mock.calls.map(
-							(call) => call[timeIndex] as number,
-						);
+				for (const kind of toneFakes.monoKinds) {
+					for (const times of scheduledTimes(kind)) {
 						expect(times).toEqual([...times].sort((a, b) => a - b));
 					}
 				}
@@ -838,12 +824,8 @@ describe("voices", () => {
 			const techno = buildTechno(master, reverb, spb);
 			const events = patternForGenre("techno")(mulberry32(seed));
 			expect(() => dispatchEvents(techno, events, 100, spb)).not.toThrow();
-			for (const kind of ["MonoSynth", "MembraneSynth", "NoiseSynth"]) {
-				for (const node of nodesOf(kind)) {
-					const timeIndex = kind === "NoiseSynth" ? 1 : 2;
-					const times = node.triggerAttackRelease.mock.calls.map(
-						(call) => call[timeIndex] as number,
-					);
+			for (const kind of toneFakes.monoKinds) {
+				for (const times of scheduledTimes(kind)) {
 					expect(times).toEqual([...times].sort((a, b) => a - b));
 				}
 			}
