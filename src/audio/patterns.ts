@@ -2,9 +2,10 @@ import type { GenreId } from "./genres";
 
 export type Rng = () => number;
 
-// "lead" is the upper keyboard line in every genre: the piano lines, the
-// jazz comp chords, ambient pings, techno stabs. "trumpet" never leaves a
-// pattern; the jazz voice derives it from the comp via trumpetDoubling.
+// "lead" is the upper melodic line in every genre: the piano lines, the
+// sonatina violin, the jazz comp chords, ambient pings, techno stabs.
+// "trumpet" never leaves a pattern; the jazz voice derives it from the
+// comp via trumpetDoubling.
 export type Voice = "bass" | "lead" | "pad" | "trumpet";
 
 export type MusicEvent =

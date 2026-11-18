@@ -109,10 +109,11 @@ function makeSampler(): FakeSampler {
 	};
 }
 
-let piano: FakeSampler;
 let bassSampler: FakeSampler;
+let pianoSampler: FakeSampler;
 let trumpetSampler: FakeSampler;
 let violinSampler: FakeSampler;
+let fakeBank: Record<SampleInstrument, FakeSampler>;
 
 function toneEvent(midi: number, voice: Voice): MusicEvent {
 	return { duration: 0.45, kind: "tone", midi, time: 0, velocity: 0.6, voice };
@@ -125,18 +126,19 @@ function toSampler(fake: FakeSampler): Tone.Sampler {
 beforeEach(() => {
 	vi.clearAllMocks();
 	toneFakes.nodes.length = 0;
-	piano = makeSampler();
 	bassSampler = makeSampler();
+	pianoSampler = makeSampler();
 	trumpetSampler = makeSampler();
 	violinSampler = makeSampler();
-	const bank: Record<SampleInstrument, Tone.Sampler> = {
-		bass: toSampler(bassSampler),
-		piano: toSampler(piano),
-		trumpet: toSampler(trumpetSampler),
-		violin: toSampler(violinSampler),
+	fakeBank = {
+		bass: bassSampler,
+		piano: pianoSampler,
+		trumpet: trumpetSampler,
+		violin: violinSampler,
 	};
 	samplerMocks.ensureSampler.mockImplementation(
-		(instrument: SampleInstrument) => Promise.resolve(bank[instrument]),
+		(instrument: SampleInstrument) =>
+			Promise.resolve(toSampler(fakeBank[instrument])),
 	);
 });
 
@@ -170,15 +172,9 @@ function deferSamplerLoads(): () => void {
 	const gate = new Promise<void>((resolve) => {
 		release = resolve;
 	});
-	const bank = {
-		bass: bassSampler,
-		piano,
-		trumpet: trumpetSampler,
-		violin: violinSampler,
-	};
 	samplerMocks.ensureSampler.mockImplementation(
 		(instrument: SampleInstrument) =>
-			gate.then(() => toSampler(bank[instrument])),
+			gate.then(() => toSampler(fakeBank[instrument])),
 	);
 	return release;
 }
@@ -241,7 +237,7 @@ describe("Engine", () => {
 		await engine.setGenre("invention");
 		const pending = engine.start();
 		expect(toneFakes.transport.start).not.toHaveBeenCalled();
-		resolveLoad(piano);
+		resolveLoad(pianoSampler);
 		await pending;
 		expect(samplerMocks.ensureSampler).toHaveBeenCalledWith("piano");
 		expect(toneFakes.transport.start).toHaveBeenCalledTimes(1);
@@ -298,10 +294,10 @@ describe("Engine", () => {
 	test("switching genre keeps the shared samplers alive", async () => {
 		const engine = await startEngine("invention");
 		await engine.setGenre("jazz");
-		expect(piano.dispose).not.toHaveBeenCalled();
+		expect(pianoSampler.dispose).not.toHaveBeenCalled();
 		expect(bassSampler.dispose).not.toHaveBeenCalled();
 		expect(trumpetSampler.dispose).not.toHaveBeenCalled();
-		expect(piano.disconnect).toHaveBeenCalled();
+		expect(pianoSampler.disconnect).toHaveBeenCalled();
 	});
 
 	test("setGenre failure keeps the old genre playing", async () => {
@@ -311,7 +307,7 @@ describe("Engine", () => {
 			samplerMocks.ensureSampler.mockRejectedValueOnce(new Error("offline"));
 			await engine.setGenre("jazz");
 			expect(error).toHaveBeenCalled();
-			expect(piano.dispose).not.toHaveBeenCalled();
+			expect(pianoSampler.dispose).not.toHaveBeenCalled();
 			expect(toneFakes.transport.bpm.value).toBe(100);
 		} finally {
 			error.mockRestore();
@@ -417,36 +413,81 @@ describe("voices", () => {
 	const reverb = {} as Tone.Reverb;
 
 	test("piano lead plays through the piano sampler", () => {
-		const voices = buildPiano(master, reverb, spb, toSampler(piano));
+		const voices = buildPiano(master, reverb, spb, toSampler(pianoSampler));
 		voices.trigger(toneEvent(60, "lead"), 12.5);
-		expect(piano.triggerAttackRelease).toHaveBeenCalledTimes(1);
-		expect(piano.triggerAttackRelease).toHaveBeenCalledWith(
+		expect(pianoSampler.triggerAttackRelease).toHaveBeenCalledTimes(1);
+		expect(pianoSampler.triggerAttackRelease).toHaveBeenCalledWith(
 			"note-60",
 			0.45 * spb,
 			12.5,
 			0.6,
 		);
 		voices.trigger({ kind: "hat", time: 1, velocity: 0.6 }, 2);
-		expect(piano.triggerAttackRelease).toHaveBeenCalledTimes(1);
+		expect(pianoSampler.triggerAttackRelease).toHaveBeenCalledTimes(1);
 		voices.dispose();
-		expect(piano.disconnect).toHaveBeenCalledTimes(2);
-		expect(piano.dispose).not.toHaveBeenCalled();
+		expect(pianoSampler.disconnect).toHaveBeenCalledTimes(2);
+		expect(pianoSampler.dispose).not.toHaveBeenCalled();
 	});
 
 	test("piano voices play both registers through the shared sampler", () => {
-		const voices = buildPiano(master, reverb, spb, toSampler(piano));
+		const voices = buildPiano(master, reverb, spb, toSampler(pianoSampler));
 		voices.trigger(toneEvent(60, "lead"), 12.5);
 		voices.trigger(toneEvent(48, "bass"), 12.5);
-		expect(piano.triggerAttackRelease).toHaveBeenCalledTimes(2);
+		expect(pianoSampler.triggerAttackRelease).toHaveBeenCalledTimes(2);
 		voices.dispose();
-		expect(piano.disconnect).toHaveBeenCalledTimes(2);
-		expect(piano.dispose).not.toHaveBeenCalled();
+		expect(pianoSampler.disconnect).toHaveBeenCalledTimes(2);
+		expect(pianoSampler.dispose).not.toHaveBeenCalled();
+	});
+
+	test("sonatina bass and lead reach piano and violin", () => {
+		const voices = buildSonatina(master, reverb, spb, {
+			piano: toSampler(pianoSampler),
+			violin: toSampler(violinSampler),
+		});
+		voices.trigger(toneEvent(48, "bass"), 4);
+		expect(pianoSampler.triggerAttackRelease).toHaveBeenCalledWith(
+			"note-48",
+			0.45 * spb,
+			4,
+			0.6,
+		);
+		expect(violinSampler.triggerAttackRelease).not.toHaveBeenCalled();
+		voices.trigger(toneEvent(72, "lead"), 4.5);
+		expect(violinSampler.triggerAttackRelease).toHaveBeenCalledWith(
+			"note-72",
+			0.45 * spb,
+			4.5,
+			0.6,
+		);
+		expect(pianoSampler.triggerAttackRelease).toHaveBeenCalledTimes(1);
+		voices.trigger({ kind: "hat", time: 1, velocity: 0.6 }, 2);
+		expect(pianoSampler.triggerAttackRelease).toHaveBeenCalledTimes(1);
+		expect(violinSampler.triggerAttackRelease).toHaveBeenCalledTimes(1);
+		voices.dispose();
+		expect(pianoSampler.dispose).not.toHaveBeenCalled();
+		expect(violinSampler.dispose).not.toHaveBeenCalled();
+		expect(pianoSampler.disconnect).toHaveBeenCalledTimes(1);
+		expect(violinSampler.disconnect).toHaveBeenCalledTimes(2);
+		const trims = nodesOf("Gain");
+		expect(trims).toHaveLength(1);
+		for (const node of trims) {
+			expect(node.dispose).toHaveBeenCalled();
+		}
+	});
+
+	test("sonatina accompaniment plays 3 dB under the violin lead", () => {
+		buildSonatina(master, reverb, spb, {
+			piano: toSampler(pianoSampler),
+			violin: toSampler(violinSampler),
+		});
+		const trims = nodesOf("Gain").map((node) => node.gain.value);
+		expect(trims).toContainEqual(expect.closeTo(10 ** (-3 / 20), 5));
 	});
 
 	test("jazz bass, comp, and horn each reach their own sampler", () => {
 		const voices = buildJazz(master, reverb, spb, {
 			bass: toSampler(bassSampler),
-			piano: toSampler(piano),
+			piano: toSampler(pianoSampler),
 			trumpet: toSampler(trumpetSampler),
 		});
 		voices.trigger(
@@ -466,10 +507,10 @@ describe("voices", () => {
 			4,
 			0.6,
 		);
-		expect(piano.triggerAttackRelease).not.toHaveBeenCalled();
+		expect(pianoSampler.triggerAttackRelease).not.toHaveBeenCalled();
 		expect(trumpetSampler.triggerAttackRelease).not.toHaveBeenCalled();
 		voices.trigger(toneEvent(83, "lead"), 4.5);
-		expect(piano.triggerAttackRelease).toHaveBeenCalledWith(
+		expect(pianoSampler.triggerAttackRelease).toHaveBeenCalledWith(
 			"note-83",
 			0.45 * spb,
 			4.5,
@@ -493,10 +534,10 @@ describe("voices", () => {
 			0.45 * 0.9,
 		);
 		voices.dispose();
-		expect(piano.dispose).not.toHaveBeenCalled();
+		expect(pianoSampler.dispose).not.toHaveBeenCalled();
 		expect(bassSampler.dispose).not.toHaveBeenCalled();
 		expect(trumpetSampler.dispose).not.toHaveBeenCalled();
-		expect(piano.disconnect).toHaveBeenCalledTimes(1);
+		expect(pianoSampler.disconnect).toHaveBeenCalledTimes(1);
 		expect(bassSampler.disconnect).toHaveBeenCalledTimes(1);
 		expect(trumpetSampler.disconnect).toHaveBeenCalledTimes(2);
 		const trims = nodesOf("Gain");
@@ -509,56 +550,11 @@ describe("voices", () => {
 	test("jazz comp plays 2 dB under the piano lead", () => {
 		buildJazz(master, reverb, spb, {
 			bass: toSampler(bassSampler),
-			piano: toSampler(piano),
+			piano: toSampler(pianoSampler),
 			trumpet: toSampler(trumpetSampler),
 		});
 		const trims = nodesOf("Gain").map((node) => node.gain.value);
 		expect(trims).toContainEqual(expect.closeTo(10 ** (-2 / 20), 5));
-	});
-
-	test("sonatina bass and lead reach piano and violin", () => {
-		const voices = buildSonatina(master, reverb, spb, {
-			piano: toSampler(piano),
-			violin: toSampler(violinSampler),
-		});
-		voices.trigger(toneEvent(48, "bass"), 4);
-		expect(piano.triggerAttackRelease).toHaveBeenCalledWith(
-			"note-48",
-			0.45 * spb,
-			4,
-			0.6,
-		);
-		expect(violinSampler.triggerAttackRelease).not.toHaveBeenCalled();
-		voices.trigger(toneEvent(72, "lead"), 4.5);
-		expect(violinSampler.triggerAttackRelease).toHaveBeenCalledWith(
-			"note-72",
-			0.45 * spb,
-			4.5,
-			0.6,
-		);
-		expect(piano.triggerAttackRelease).toHaveBeenCalledTimes(1);
-		voices.trigger({ kind: "hat", time: 1, velocity: 0.6 }, 2);
-		expect(piano.triggerAttackRelease).toHaveBeenCalledTimes(1);
-		expect(violinSampler.triggerAttackRelease).toHaveBeenCalledTimes(1);
-		voices.dispose();
-		expect(piano.dispose).not.toHaveBeenCalled();
-		expect(violinSampler.dispose).not.toHaveBeenCalled();
-		expect(piano.disconnect).toHaveBeenCalledTimes(1);
-		expect(violinSampler.disconnect).toHaveBeenCalledTimes(2);
-		const trims = nodesOf("Gain");
-		expect(trims).toHaveLength(1);
-		for (const node of trims) {
-			expect(node.dispose).toHaveBeenCalled();
-		}
-	});
-
-	test("sonatina accompaniment plays 3 dB under the violin lead", () => {
-		buildSonatina(master, reverb, spb, {
-			piano: toSampler(piano),
-			violin: toSampler(violinSampler),
-		});
-		const trims = nodesOf("Gain").map((node) => node.gain.value);
-		expect(trims).toContainEqual(expect.closeTo(10 ** (-3 / 20), 5));
 	});
 
 	describe("ordered scheduling", () => {
@@ -674,7 +670,7 @@ describe("voices", () => {
 	test("ambient and techno keep their synthesized voices", () => {
 		const ambient = buildAmbient(master, reverb, spb);
 		ambient.trigger(toneEvent(72, "pad"), 0);
-		expect(piano.triggerAttackRelease).not.toHaveBeenCalled();
+		expect(pianoSampler.triggerAttackRelease).not.toHaveBeenCalled();
 		expect(
 			nodesOf("PolySynth").some(
 				(node) => node.triggerAttackRelease.mock.calls.length > 0,
@@ -685,7 +681,7 @@ describe("voices", () => {
 		const techno = buildTechno(master, reverb, spb);
 		techno.trigger(toneEvent(33, "bass"), 0);
 		techno.trigger({ kind: "kick", time: 0, velocity: 0.9 }, 0);
-		expect(piano.triggerAttackRelease).not.toHaveBeenCalled();
+		expect(pianoSampler.triggerAttackRelease).not.toHaveBeenCalled();
 		expect(
 			nodesOf("MonoSynth").some(
 				(node) => node.triggerAttackRelease.mock.calls.length > 0,

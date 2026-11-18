@@ -17,10 +17,9 @@ export function ensureSampler(
 }
 
 export function resetSamplerCache(): void {
-	cache.piano = null;
-	cache.bass = null;
-	cache.trumpet = null;
-	cache.violin = null;
+	for (const instrument of Object.keys(cache) as SampleInstrument[]) {
+		cache[instrument] = null;
+	}
 }
 
 async function loadSampler(
@@ -42,15 +41,15 @@ const SAMPLER_CONFIGS: Record<
 	SampleInstrument,
 	{ attack: number; release: number; volume: number }
 > = {
-	piano: { attack: 0, release: 1, volume: -10 },
 	bass: { attack: 0, release: 0.5, volume: -8 },
+	piano: { attack: 0, release: 1, volume: -10 },
 	trumpet: { attack: 0, release: 1, volume: -12 },
 	violin: { attack: 0, release: 1, volume: -10 },
 };
 
 const cache: Record<SampleInstrument, Promise<Tone.Sampler> | null> = {
-	piano: null,
 	bass: null,
+	piano: null,
 	trumpet: null,
 	violin: null,
 };
