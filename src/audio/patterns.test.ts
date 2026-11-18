@@ -557,24 +557,49 @@ describe("sonatina character", () => {
 		}
 		expect(meanVelocity(lead)).toBeGreaterThan(meanVelocity(bass));
 	});
-	test("reuses one rhythmic motif per four-bar half", () => {
+	test("phrases statement, motion, and cadence bars by role", () => {
 		for (let seed = 1; seed <= 50; seed += 1) {
 			const lead = leadLine("sonatina", seed);
-			for (const half of [0, 1]) {
-				const bars: number[][] = [];
-				for (let bar = half * 4; bar < half * 4 + 4; bar += 1) {
-					const offsets = lead
-						.filter((tone) => tone.time >= bar * 4 && tone.time < bar * 4 + 4)
-						.map((tone) => tone.time - bar * 4)
-						.sort((a, b) => a - b);
-					expect(offsets.length).toBeGreaterThan(0);
-					bars.push(offsets);
-				}
-				const first = bars[0];
-				for (const later of bars.slice(1)) {
-					expect(later).toEqual(first);
+			for (let bar = 0; bar < 8; bar += 1) {
+				const inBar = lead
+					.filter((tone) => tone.time >= bar * 4 && tone.time < bar * 4 + 4)
+					.sort((a, b) => a.time - b.time);
+				expect(inBar.length).toBeGreaterThan(0);
+				const isStatement = bar === 0 || bar === 4;
+				const isCadential = bar === 3 || bar === 7;
+				if (isStatement) {
+					for (const tone of inBar) {
+						expect(
+							Math.abs(tone.duration - 0.9) < 1e-9 ||
+								Math.abs(tone.duration - 1.8) < 1e-9,
+						).toBe(true);
+					}
+				} else if (isCadential) {
+					const last = inBar[inBar.length - 1];
+					if (last === undefined) {
+						throw new Error("Missing cadential final note");
+					}
+					expect(last.duration).toBeGreaterThanOrEqual(1.8);
+				} else {
+					const eighths = inBar.filter(
+						(tone) => Math.abs(tone.duration - 0.45) < 1e-9,
+					);
+					expect(eighths.length).toBeGreaterThanOrEqual(2);
 				}
 			}
+		}
+	});
+
+	test("varies lead durations with eighths in every loop", () => {
+		for (let seed = 1; seed <= 50; seed += 1) {
+			const lead = leadLine("sonatina", seed);
+			const distinct = new Set(
+				lead.map((tone) => Math.round(tone.duration * 100) / 100),
+			);
+			expect(distinct.size).toBeGreaterThanOrEqual(3);
+			expect(lead.some((tone) => Math.abs(tone.duration - 0.45) < 1e-9)).toBe(
+				true,
+			);
 		}
 	});
 

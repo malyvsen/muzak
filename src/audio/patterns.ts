@@ -124,12 +124,9 @@ function sonatinaLeadDegrees(
 	rng: Rng,
 	progression: readonly PianoFunction[],
 ): SonatinaLeadNote[] {
-	const firstHalf = pick(rng, SONATINA_SHAPES);
-	const secondHalf = pick(rng, SONATINA_SHAPES);
 	const slots: SonatinaSlot[] = [];
 	for (let bar = 0; bar < 8; bar += 1) {
-		const shape = bar < 4 ? firstHalf : secondHalf;
-		for (const note of shape) {
+		for (const note of sonatinaShapeForBar(bar, rng)) {
 			slots.push({
 				bar,
 				duration: note.duration,
@@ -138,6 +135,41 @@ function sonatinaLeadDegrees(
 			});
 		}
 	}
+	// Denser rhythms corner the greedy fill more often, so redraw the
+	// pitches (never the rhythm) until the guards all pass.
+	let lastError: unknown;
+	for (let attempt = 0; attempt < 20; attempt += 1) {
+		try {
+			const degrees = assignSonatinaDegrees(rng, slots, progression);
+			return slots.map((slot, index) => ({
+				bar: slot.bar,
+				duration: slot.duration,
+				degree: sonatinaDegreeAt(degrees, index),
+				offset: slot.offset,
+			}));
+		} catch (error) {
+			if (!isSonatinaDeadEnd(error)) {
+				throw error;
+			}
+			lastError = error;
+		}
+	}
+	throw lastError;
+}
+
+function isSonatinaDeadEnd(error: unknown): boolean {
+	return (
+		error instanceof Error &&
+		(error.message.startsWith("No sonatina") ||
+			error.message.startsWith("Sonatina neighbor"))
+	);
+}
+
+function assignSonatinaDegrees(
+	rng: Rng,
+	slots: readonly SonatinaSlot[],
+	progression: readonly PianoFunction[],
+): Map<number, number> {
 	const degrees = new Map<number, number>();
 	const finalIndex = slots.length - 1;
 	// Anchors first: every strong beat lands on the closest triad tone,
@@ -158,11 +190,13 @@ function sonatinaLeadDegrees(
 		prevAnchor = anchor;
 	}
 	// Then fill the weak beats that do not touch the final resolve.
+	// Slots within two of the final stay for after the resolve so the
+	// triple guard sees the resolve itself.
 	for (const [index, slot] of slots.entries()) {
 		if (index === finalIndex || slot.strong || degrees.has(index)) {
 			continue;
 		}
-		if (index + 1 === finalIndex) {
+		if (index + 1 === finalIndex || index + 2 === finalIndex) {
 			continue;
 		}
 		fillSonatinaWeak(rng, slots, degrees, progression, index);
@@ -186,12 +220,7 @@ function sonatinaLeadDegrees(
 		}
 		fillSonatinaWeak(rng, slots, degrees, progression, index);
 	}
-	return slots.map((slot, index) => ({
-		bar: slot.bar,
-		duration: slot.duration,
-		degree: sonatinaDegreeAt(degrees, index),
-		offset: slot.offset,
-	}));
+	return degrees;
 }
 
 function pickSonatinaAnchor(
@@ -223,11 +252,66 @@ function fillSonatinaWeak(
 	index: number,
 ): void {
 	const prev = sonatinaDegreeAt(degrees, index - 1);
-	const next = sonatinaDegreeAt(degrees, index + 1);
+	let nextPos: number | undefined;
+	let next: number | undefined;
+	for (let j = index + 1; j < slots.length; j += 1) {
+		const candidate = degrees.get(j);
+		if (candidate !== undefined) {
+			nextPos = j;
+			next = candidate;
+			break;
+		}
+	}
+	if (nextPos === undefined || next === undefined) {
+		throw new Error(`Sonatina weak at slot ${index} has no resolution target`);
+	}
+	if (nextPos === index + 1) {
+		degrees.set(
+			index,
+			sonatinaFillDegree(rng, slots, degrees, progression, index, prev, next),
+		);
+		return;
+	}
 	degrees.set(
 		index,
-		sonatinaFillDegree(rng, slots, degrees, progression, index, prev, next),
+		sonatinaGapDegree(rng, degrees, index, prev, next, nextPos),
 	);
+}
+
+function sonatinaGapDegree(
+	rng: Rng,
+	degrees: ReadonlyMap<number, number>,
+	index: number,
+	prev: number,
+	next: number,
+	nextPos: number,
+): number {
+	const remainingAfter = nextPos - index - 1;
+	if (prev === next) {
+		const valid = sonatinaNeighborOptions(prev).filter(
+			(candidate) =>
+				Math.abs(next - candidate) <= remainingAfter &&
+				!sonatinaMakesTriple(degrees, index, candidate),
+		);
+		if (valid.length === 0) {
+			throw new Error("No sonatina gap neighbor without triple");
+		}
+		return pick(rng, valid);
+	}
+	const step = Math.sign(next - prev);
+	for (const candidate of [prev + step, prev, prev - step]) {
+		if (candidate < MELODY_MIN || candidate > MELODY_MAX) {
+			continue;
+		}
+		if (Math.abs(next - candidate) > remainingAfter) {
+			continue;
+		}
+		if (sonatinaMakesTriple(degrees, index, candidate)) {
+			continue;
+		}
+		return candidate;
+	}
+	throw new Error("No sonatina gap without triple or leap");
 }
 
 function pickClosestDegree(
@@ -647,28 +731,39 @@ interface ShapeNote {
 	offset: number;
 }
 
-const SONATINA_SHAPES: readonly (readonly ShapeNote[])[] = [
-	[
-		{ duration: 1, offset: 0 },
-		{ duration: 1, offset: 1 },
-		{ duration: 1, offset: 2 },
-		{ duration: 1, offset: 3 },
-	],
-	[
-		{ duration: 2, offset: 0 },
-		{ duration: 2, offset: 2 },
-	],
-	[
-		{ duration: 2, offset: 0 },
-		{ duration: 1, offset: 2 },
-		{ duration: 1, offset: 3 },
-	],
-	[
-		{ duration: 1, offset: 0 },
-		{ duration: 1, offset: 1 },
-		{ duration: 2, offset: 2 },
-	],
+const SONATINA_STATEMENT: readonly (readonly number[])[] = [
+	[1, 1, 1, 1],
+	[2, 1, 1],
+	[1, 1, 2],
 ];
+
+const SONATINA_MOTION: readonly (readonly number[])[] = [
+	[1, 0.5, 0.5, 1, 1],
+	[0.5, 0.5, 0.5, 0.5, 1, 1],
+	[0.5, 0.5, 0.5, 0.5, 2],
+	[1, 1, 0.5, 0.5, 1],
+];
+
+const SONATINA_CADENTIAL: readonly (readonly number[])[] = [
+	[1, 1, 2],
+	[1, 3],
+	[1.5, 0.5, 2],
+];
+
+function sonatinaShapeForBar(bar: number, rng: Rng): readonly ShapeNote[] {
+	const durations =
+		bar === 0 || bar === 4
+			? pick(rng, SONATINA_STATEMENT)
+			: bar === 3 || bar === 7
+				? pick(rng, SONATINA_CADENTIAL)
+				: pick(rng, SONATINA_MOTION);
+	let offset = 0;
+	return durations.map((duration) => {
+		const note = { duration, offset };
+		offset += duration;
+		return note;
+	});
+}
 
 const NOCTURNE_SHAPES: readonly (readonly ShapeNote[])[] = [
 	[
