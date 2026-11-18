@@ -50,8 +50,8 @@ const EXPECTED_OPTS: Record<
 > = {
 	bass: { attack: 0, release: 0.5, volume: -8 },
 	piano: { attack: 0, release: 1, volume: -10 },
-	trumpet: { attack: 0, release: 1, volume: -12 },
-	violin: { attack: 0, release: 1, volume: -10 },
+	trumpet: { attack: 0, release: 1, volume: -5 },
+	violin: { attack: 0, release: 1, volume: -6 },
 };
 
 const INSTRUMENTS = Object.keys(SAMPLE_MAPS) as SampleInstrument[];
