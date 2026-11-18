@@ -175,6 +175,13 @@ function deferSamplerLoads(): () => void {
 	return release;
 }
 
+async function startEngine(id: GenreId): Promise<Engine> {
+	const engine = new Engine();
+	await engine.setGenre(id);
+	await engine.start();
+	return engine;
+}
+
 describe("volumeToDb", () => {
 	test("maps slider 0–100 to decibels", () => {
 		expect(volumeToDb(100)).toBe(0);
@@ -223,7 +230,8 @@ describe("Engine", () => {
 			}),
 		);
 		const engine = new Engine();
-		const pending = engine.start("invention");
+		await engine.setGenre("invention");
+		const pending = engine.start();
 		expect(toneFakes.transport.start).not.toHaveBeenCalled();
 		resolveLoad(piano);
 		await pending;
@@ -235,14 +243,14 @@ describe("Engine", () => {
 	test.each(["invention", "sonatina", "nocturne"] as GenreId[])(
 		"%s start loads only the piano sampler",
 		async (id) => {
-			await new Engine().start(id);
+			await startEngine(id);
 			expect(samplerMocks.ensureSampler).toHaveBeenCalledTimes(1);
 			expect(samplerMocks.ensureSampler).toHaveBeenCalledWith("piano");
 		},
 	);
 
 	test("jazz start loads piano, bass, and trumpet", async () => {
-		await new Engine().start("jazz");
+		await startEngine("jazz");
 		expect(samplerMocks.ensureSampler).toHaveBeenCalledTimes(3);
 		expect(samplerMocks.ensureSampler).toHaveBeenCalledWith("piano");
 		expect(samplerMocks.ensureSampler).toHaveBeenCalledWith("bass");
@@ -252,7 +260,7 @@ describe("Engine", () => {
 	test.each(["ambient", "techno"] as GenreId[])(
 		"%s start needs no samplers",
 		async (id) => {
-			await new Engine().start(id);
+			await startEngine(id);
 			expect(samplerMocks.ensureSampler).not.toHaveBeenCalled();
 			expect(toneFakes.transport.start).toHaveBeenCalledTimes(1);
 		},
@@ -263,7 +271,8 @@ describe("Engine", () => {
 		try {
 			samplerMocks.ensureSampler.mockRejectedValueOnce(new Error("offline"));
 			const engine = new Engine();
-			await expect(engine.start("invention")).rejects.toThrow("offline");
+			await engine.setGenre("invention");
+			await expect(engine.start()).rejects.toThrow("offline");
 			expect(error).toHaveBeenCalled();
 			expect(toneFakes.transport.start).not.toHaveBeenCalled();
 		} finally {
@@ -272,8 +281,7 @@ describe("Engine", () => {
 	});
 
 	test("switching genre keeps the shared samplers alive", async () => {
-		const engine = new Engine();
-		await engine.start("invention");
+		const engine = await startEngine("invention");
 		await engine.setGenre("jazz");
 		expect(piano.dispose).not.toHaveBeenCalled();
 		expect(bassSampler.dispose).not.toHaveBeenCalled();
@@ -284,8 +292,7 @@ describe("Engine", () => {
 	test("setGenre failure keeps the old genre playing", async () => {
 		const error = vi.spyOn(console, "error").mockImplementation(() => {});
 		try {
-			const engine = new Engine();
-			await engine.start("invention");
+			const engine = await startEngine("invention");
 			samplerMocks.ensureSampler.mockRejectedValueOnce(new Error("offline"));
 			await engine.setGenre("jazz");
 			expect(error).toHaveBeenCalled();
@@ -296,9 +303,24 @@ describe("Engine", () => {
 		}
 	});
 
-	test("overlapping genre switches install only the latest request", async () => {
+	test("switching genre mid-load starts the latest genre", async () => {
+		const releaseLoad = deferSamplerLoads();
 		const engine = new Engine();
-		await engine.start("invention");
+		await engine.setGenre("invention");
+		const pending = engine.start();
+		// Let start resume past Tone.start so the switch below races the
+		// pending sampler load rather than the stopped retune path.
+		await Promise.resolve();
+		await engine.setGenre("techno");
+		expect(toneFakes.transport.bpm.value).toBe(128);
+		releaseLoad();
+		await pending;
+		expect(toneFakes.transport.bpm.value).toBe(128);
+		expect(toneFakes.transport.start).toHaveBeenCalledTimes(1);
+	});
+
+	test("overlapping genre switches install only the latest request", async () => {
+		const engine = await startEngine("invention");
 		expect(toneFakes.transport.bpm.value).toBe(100);
 
 		const releaseLoad = deferSamplerLoads();
@@ -332,8 +354,7 @@ describe("Engine", () => {
 	});
 
 	test("stopping during a genre load discards the pending rebuild", async () => {
-		const engine = new Engine();
-		await engine.start("invention");
+		const engine = await startEngine("invention");
 		const releaseLoad = deferSamplerLoads();
 		const pending = engine.setGenre("jazz");
 		engine.stop();
@@ -354,20 +375,23 @@ describe("Engine", () => {
 	});
 
 	test("overlapping starts install only the latest genre", async () => {
-		const releaseLoad = deferSamplerLoads();
 		const engine = new Engine();
-		const first = engine.start("invention");
-		const second = engine.start("techno");
+		await engine.setGenre("invention");
+		const first = engine.start();
+		// Landing before start resumes retunes the pending start instead
+		// of racing it, so both starts build the latest genre.
+		await engine.setGenre("techno");
+		const second = engine.start();
 		await second;
-		expect(toneFakes.transport.bpm.value).toBe(128);
-		expect(toneFakes.transport.start).toHaveBeenCalledTimes(1);
-
-		releaseLoad();
 		await first;
 		expect(toneFakes.transport.bpm.value).toBe(128);
 		expect(toneFakes.transport.start).toHaveBeenCalledTimes(1);
+		expect(loops()).toHaveLength(2);
+		for (const loop of loops()) {
+			expect(loop.start).toHaveBeenCalledTimes(1);
+		}
 		expect(
-			loops().filter((loop) => loop.start.mock.calls.length === 0),
+			loops().filter((loop) => loop.dispose.mock.calls.length === 0),
 		).toHaveLength(1);
 	});
 });
@@ -564,7 +588,8 @@ describe("voices", () => {
 			for (const genre of genres) {
 				toneFakes.nodes.length = 0;
 				const engine = new Engine();
-				await engine.start(genre.id);
+				await engine.setGenre(genre.id);
+				await engine.start();
 				const tick = loopCallback();
 				const rate = 60 / genre.bpm;
 				const loopLength = LOOP_BEATS[genre.id] * rate;

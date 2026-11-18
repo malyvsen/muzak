@@ -74,9 +74,7 @@ export function App() {
 		const index = genres.findIndex((candidate) => candidate.id === genreId);
 		const next = genreAt(index + delta);
 		setGenreId(next.id);
-		if (playing) {
-			void engine.setGenre(next.id);
-		}
+		void engine.setGenre(next.id);
 	};
 
 	const togglePlay = () => {
@@ -92,7 +90,7 @@ export function App() {
 		setLoading(true);
 		setLoadError(null);
 		try {
-			await engine.start(genre.id);
+			await engine.start();
 			setPlaying(true);
 		} catch (error: unknown) {
 			setLoadError(

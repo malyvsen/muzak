@@ -26,10 +26,11 @@ export class Engine {
 	private voices: VoiceSet | null = null;
 	private volume = 70;
 
-	async start(id: GenreId): Promise<void> {
+	async start(): Promise<void> {
 		try {
 			await Tone.start();
-			this.genreId = genreById(id).id;
+			// The engine's current genre is the single source of truth:
+			// selections made while stopped (or mid-load) are already here.
 			this.ensureGraph();
 			this.playing = true;
 			this.generation += 1;
