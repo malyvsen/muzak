@@ -188,6 +188,15 @@ export class Engine {
 				voices = buildTechno(master, reverb, spb);
 				break;
 			}
+			case "pop": {
+				const [cello, piano, violin] = await Promise.all([
+					ensureSampler("cello"),
+					ensureSampler("piano"),
+					ensureSampler("violin"),
+				]);
+				voices = buildPop(master, reverb, spb, { cello, piano, violin });
+				break;
+			}
 			default: {
 				const exhaustive: never = genre.id;
 				throw new Error(`Unknown genre: ${String(exhaustive)}`);
@@ -502,6 +511,116 @@ export function buildJazz(
 				return;
 			}
 			triggerTone(piano, event.midi, event.duration, spb, time, event.velocity);
+		},
+	};
+}
+
+export function buildPop(
+	master: Tone.Gain,
+	reverb: Tone.Reverb,
+	spb: number,
+	samplers: { cello: Tone.Sampler; piano: Tone.Sampler; violin: Tone.Sampler },
+): VoiceSet {
+	const { cello, piano, violin } = samplers;
+	// Comp stabs would mask the violin, so the shared piano runs through
+	// a trim; cello and violin stay direct on their own samplers.
+	const trim = new Tone.Gain(Tone.dbToGain(-5));
+	piano.connect(trim);
+	trim.connect(master);
+	trim.connect(reverb);
+	cello.connect(master);
+	violin.connect(master);
+	violin.connect(reverb);
+	// Soft electronic groove under the classical voices, quieter than techno.
+	const kick = new Tone.MembraneSynth({
+		envelope: { attack: 0.001, decay: 0.3, sustain: 0.1, release: 0.4 },
+		octaves: 6,
+		pitchDecay: 0.02,
+		volume: -12,
+	});
+	const hat = new Tone.NoiseSynth({
+		envelope: { attack: 0.001, decay: 0.03, sustain: 0 },
+		noise: { type: "white" },
+		volume: -24,
+	});
+	const clap = new Tone.NoiseSynth({
+		envelope: { attack: 0.001, decay: 0.15, sustain: 0 },
+		noise: { type: "white" },
+		volume: -18,
+	});
+	const clapFilter = new Tone.Filter(1800, "bandpass");
+	kick.connect(master);
+	hat.connect(master);
+	clap.connect(clapFilter);
+	clapFilter.connect(master);
+	clapFilter.connect(reverb);
+	const bassMono = monoVoice("bass");
+	const kickMono = monoVoice("kick");
+	const hatMono = monoVoice("hat");
+	const clapMono = monoVoice("clap");
+	return {
+		dispose: () => {
+			piano.disconnect(trim);
+			trim.dispose();
+			cello.disconnect(master);
+			violin.disconnect(master);
+			violin.disconnect(reverb);
+			kick.dispose();
+			hat.dispose();
+			clap.dispose();
+			clapFilter.dispose();
+		},
+		trigger: (event, time) => {
+			if (event.kind === "tone") {
+				if (event.voice === "bass") {
+					bassMono(time, () =>
+						triggerTone(
+							cello,
+							event.midi,
+							event.duration,
+							spb,
+							time,
+							event.velocity,
+						),
+					);
+					return;
+				}
+				if (event.voice === "pad") {
+					triggerTone(
+						piano,
+						event.midi,
+						event.duration,
+						spb,
+						time,
+						event.velocity,
+					);
+					return;
+				}
+				triggerTone(
+					violin,
+					event.midi,
+					event.duration,
+					spb,
+					time,
+					event.velocity,
+				);
+				return;
+			}
+			if (event.kind === "kick") {
+				kickMono(time, () =>
+					kick.triggerAttackRelease("C1", 0.4, time, event.velocity),
+				);
+				return;
+			}
+			if (event.kind === "hat") {
+				hatMono(time, () =>
+					hat.triggerAttackRelease("16n", time, event.velocity),
+				);
+				return;
+			}
+			clapMono(time, () =>
+				clap.triggerAttackRelease("16n", time, event.velocity),
+			);
 		},
 	};
 }

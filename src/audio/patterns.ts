@@ -43,6 +43,7 @@ export const LOOP_BEATS: Record<GenreId, number> = {
 	jazz: 16,
 	ambient: 16,
 	techno: 16,
+	pop: 16,
 };
 
 export function patternForGenre(id: GenreId): (rng: Rng) => MusicEvent[] {
@@ -57,6 +58,8 @@ export function patternForGenre(id: GenreId): (rng: Rng) => MusicEvent[] {
 			return ambientPattern;
 		case "techno":
 			return technoPattern;
+		case "pop":
+			return popPattern;
 		default: {
 			const exhaustive: never = id;
 			throw new Error(`Unknown genre: ${String(exhaustive)}`);
@@ -679,6 +682,127 @@ function technoStabs(rng: Rng): MusicEvent[] {
 	}
 	return stabs;
 }
+
+export function popPattern(rng: Rng): MusicEvent[] {
+	const progression = pickPianoProgression(rng, 4);
+	return [
+		...popDrums(),
+		...popCello(progression),
+		...popPianoStabs(rng, progression),
+		...popViolinLine(rng, progression),
+	];
+}
+
+function popDrums(): MusicEvent[] {
+	const drums: MusicEvent[] = [];
+	for (let bar = 0; bar < 4; bar += 1) {
+		drums.push({ kind: "kick", time: bar * 4, velocity: 0.7 });
+		drums.push({ kind: "kick", time: bar * 4 + 2, velocity: 0.6 });
+		drums.push({ kind: "clap", time: bar * 4 + 1, velocity: 0.5 });
+		drums.push({ kind: "clap", time: bar * 4 + 3, velocity: 0.5 });
+	}
+	for (let beat = 0; beat < 16; beat += 1) {
+		drums.push({
+			kind: "hat",
+			time: beat + 0.5,
+			velocity: beat % 2 === 1 ? 0.45 : 0.35,
+		});
+	}
+	return drums;
+}
+
+// Plucked-cello eighth ostinato around the bar root (up an octave into
+// the cello C2–C4 range): root–fifth–octave shapes, accented downbeats.
+function popCello(progression: readonly PianoFunction[]): MusicEvent[] {
+	const bass: MusicEvent[] = [];
+	for (let bar = 0; bar < 4; bar += 1) {
+		const root = FUNCTION_ROOTS[at(progression, bar)] + 12;
+		const shape = [root, root + 7, root + 12, root + 7];
+		for (let step = 0; step < 8; step += 1) {
+			const midi = at(shape, step % shape.length);
+			bass.push({
+				duration: 0.35,
+				kind: "tone",
+				midi,
+				time: bar * 4 + step * 0.5,
+				velocity: step === 0 ? 0.62 : 0.48,
+				voice: "bass",
+			});
+		}
+	}
+	return bass;
+}
+
+function popPianoStabs(
+	rng: Rng,
+	progression: readonly PianoFunction[],
+): MusicEvent[] {
+	const stabs: MusicEvent[] = [];
+	for (let bar = 0; bar < 4; bar += 1) {
+		const chord = FUNCTION_CHORDS[at(progression, bar)].slice(0, 3);
+		const rhythm = pick(rng, POP_STAB_RHYTHMS);
+		for (const offset of rhythm) {
+			const time = bar * 4 + offset;
+			for (const semis of chord) {
+				stabs.push({
+					duration: 0.35,
+					kind: "tone",
+					midi: ROOT_MIDI + semis,
+					time,
+					velocity: 0.43,
+					voice: "pad",
+				});
+			}
+		}
+	}
+	return stabs;
+}
+
+// Stepwise violin line: strong-beat chord tones, long resolve in the bar.
+function popViolinLine(
+	rng: Rng,
+	progression: readonly PianoFunction[],
+): MusicEvent[] {
+	const line: MusicEvent[] = [];
+	let degree = pickStartDegree(
+		rng,
+		[9, 10, 11],
+		triadTones(at(progression, 0)),
+	);
+	for (let bar = 0; bar < 4; bar += 1) {
+		const func = at(progression, bar);
+		if (bar === 3) {
+			degree = pick(rng, RESOLVE_DEGREES);
+			line.push({
+				duration: 3.5,
+				kind: "tone",
+				midi: degreeToMidi(degree, ROOT_MIDI),
+				time: bar * 4,
+				velocity: 0.62,
+				voice: "lead",
+			});
+			continue;
+		}
+		for (const offset of [0, 2]) {
+			degree = stepPianoMelody(rng, degree, func, true);
+			line.push({
+				duration: 1.7,
+				kind: "tone",
+				midi: degreeToMidi(degree, ROOT_MIDI),
+				time: bar * 4 + offset,
+				velocity: 0.58,
+				voice: "lead",
+			});
+		}
+	}
+	return line;
+}
+
+const POP_STAB_RHYTHMS: readonly (readonly number[])[] = [
+	[0.5, 2.5],
+	[1.5, 2.5],
+	[0.5, 1.5, 3],
+];
 
 export type PianoFunction = "I" | "IV" | "V" | "vi";
 

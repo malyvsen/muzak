@@ -4,6 +4,7 @@ import {
 	buildAmbient,
 	buildJazz,
 	buildPiano,
+	buildPop,
 	buildSonatina,
 	buildTechno,
 	dispatchEvents,
@@ -19,6 +20,7 @@ import {
 	type MusicEvent,
 	mulberry32,
 	patternForGenre,
+	popPattern,
 	type Voice,
 } from "./patterns";
 import type { SampleInstrument } from "./samples";
@@ -291,7 +293,7 @@ describe("Engine", () => {
 		await engine.setGenre("sonatina");
 		const pending = engine.start();
 		expect(toneFakes.transport.start).not.toHaveBeenCalled();
-		// Let start reach the warmup so all four loads are requested.
+		// Let start reach the warmup so every sampler load is requested.
 		await Promise.resolve();
 		await Promise.resolve();
 		expect(samplerMocks.ensureAllSamplers).toHaveBeenCalledTimes(1);
@@ -333,7 +335,7 @@ describe("Engine", () => {
 	});
 
 	test.each(genres.map((genre) => genre.id))(
-		"%s start preloads all four samplers",
+		"%s start preloads every sampler",
 		async (id: GenreId) => {
 			await startEngine(id);
 			expect(samplerMocks.ensureAllSamplers).toHaveBeenCalledTimes(1);
@@ -770,6 +772,49 @@ describe("voices", () => {
 		});
 		const trims = nodesOf("Gain").map((node) => node.gain.value);
 		expect(trims).toContainEqual(expect.closeTo(10 ** (-2 / 20), 5));
+	});
+
+	test("a real pop loop routes cello, piano, and violin to its sampler", () => {
+		const voices = buildPop(master, reverb, spb, {
+			cello: toSampler(celloSampler),
+			piano: toSampler(pianoSampler),
+			violin: toSampler(violinSampler),
+		});
+		const events = popPattern(mulberry32(7));
+		expect(() => dispatchEvents(voices, events, 0, spb)).not.toThrow();
+		const bass = events.filter(
+			(event) => event.kind === "tone" && event.voice === "bass",
+		);
+		const comp = events.filter(
+			(event) => event.kind === "tone" && event.voice === "pad",
+		);
+		const lead = events.filter(
+			(event) => event.kind === "tone" && event.voice === "lead",
+		);
+		expect(bass.length).toBeGreaterThan(0);
+		expect(comp.length).toBeGreaterThan(0);
+		expect(lead.length).toBeGreaterThan(0);
+		expect(celloSampler.triggerAttackRelease).toHaveBeenCalledTimes(
+			bass.length,
+		);
+		expect(pianoSampler.triggerAttackRelease).toHaveBeenCalledTimes(
+			comp.length,
+		);
+		expect(violinSampler.triggerAttackRelease).toHaveBeenCalledTimes(
+			lead.length,
+		);
+		voices.dispose();
+		expect(celloSampler.dispose).not.toHaveBeenCalled();
+		expect(pianoSampler.dispose).not.toHaveBeenCalled();
+		expect(violinSampler.dispose).not.toHaveBeenCalled();
+		expect(pianoSampler.disconnect).toHaveBeenCalledTimes(1);
+		expect(celloSampler.disconnect).toHaveBeenCalledTimes(1);
+		expect(violinSampler.disconnect).toHaveBeenCalledTimes(2);
+		const trims = nodesOf("Gain");
+		expect(trims).toHaveLength(1);
+		for (const node of trims) {
+			expect(node.dispose).toHaveBeenCalled();
+		}
 	});
 
 	describe("ordered scheduling", () => {

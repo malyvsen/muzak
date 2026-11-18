@@ -1,4 +1,10 @@
-export type GenreId = "ambient" | "jazz" | "nocturne" | "sonatina" | "techno";
+export type GenreId =
+	| "ambient"
+	| "jazz"
+	| "nocturne"
+	| "pop"
+	| "sonatina"
+	| "techno";
 
 export interface Genre {
 	bpm: number;
@@ -49,6 +55,14 @@ export const genres: Genre[] = [
 		name: "テクノ",
 		palette: { a: "#3dff9e", b: "#4d6bff", c: "#ff5da2" },
 		sub: "TECHNO · 128 BPM",
+	},
+	{
+		bpm: 104,
+		catalog: "005",
+		id: "pop",
+		name: "ポップ",
+		palette: { a: "#ff7ab8", b: "#6d5bff", c: "#ffd166" },
+		sub: "POP · 104 BPM",
 	},
 ];
 

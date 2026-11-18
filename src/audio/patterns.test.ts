@@ -18,6 +18,7 @@ import {
 	patternForGenre,
 	pickJazzProgression,
 	pickPianoProgression,
+	popPattern,
 	SCALE,
 	SEVENTH_TONES,
 	sonatinaPattern,
@@ -34,6 +35,7 @@ const patternIds: GenreId[] = [
 	"jazz",
 	"ambient",
 	"techno",
+	"pop",
 ];
 
 function tones(id: GenreId, seed: number): Tone[] {
@@ -180,7 +182,7 @@ function sonatinaDegree(midi: number): number {
 
 describe("generative patterns", () => {
 	test("diatonic patterns stay in-scale", () => {
-		for (const id of ["sonatina", "ambient", "techno"] as const) {
+		for (const id of ["sonatina", "ambient", "techno", "pop"] as const) {
 			for (const seed of [1, 7, 42]) {
 				const emitted = tones(id, seed);
 				expect(emitted.length).toBeGreaterThan(0);
@@ -229,6 +231,7 @@ describe("generative patterns", () => {
 			jazz: ["bass", "lead", "trumpet"],
 			ambient: ["lead", "pad"],
 			techno: ["bass", "lead"],
+			pop: ["bass", "lead", "pad"],
 		};
 		for (const id of patternIds) {
 			const voices = new Set(tones(id, 3).map((tone) => tone.voice));
@@ -259,6 +262,7 @@ describe("generative patterns", () => {
 			{ fn: jazzPattern, id: "jazz" as GenreId },
 			{ fn: ambientPattern, id: "ambient" as GenreId },
 			{ fn: technoPattern, id: "techno" as GenreId },
+			{ fn: popPattern, id: "pop" as GenreId },
 		];
 		for (const { fn, id } of cases) {
 			expect(patternForGenre(id)(mulberry32(5))).toEqual(fn(mulberry32(5)));
