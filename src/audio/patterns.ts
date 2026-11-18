@@ -2,7 +2,7 @@ import type { GenreId } from "./genres";
 
 export type Rng = () => number;
 
-// "lead" is the upper melodic line in every genre: the piano lines, the
+// "lead" is the upper melodic line in every genre: the nocturne piano, the
 // sonatina violin, the jazz comp chords, ambient pings, techno stabs.
 // "trumpet" is the independent jazz lead, emitted by the pattern itself.
 export type Voice = "bass" | "lead" | "pad" | "trumpet";

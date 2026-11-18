@@ -154,17 +154,17 @@ export class Engine {
 		const spb = 60 / genre.bpm;
 		let voices: VoiceSet;
 		switch (genre.id) {
-			case "nocturne": {
-				const piano = await ensureSampler("piano");
-				voices = buildPiano(master, reverb, spb, piano);
-				break;
-			}
 			case "sonatina": {
 				const [piano, violin] = await Promise.all([
 					ensureSampler("piano"),
 					ensureSampler("violin"),
 				]);
 				voices = buildSonatina(master, reverb, spb, { piano, violin });
+				break;
+			}
+			case "nocturne": {
+				const piano = await ensureSampler("piano");
+				voices = buildPiano(master, reverb, spb, piano);
 				break;
 			}
 			case "jazz": {

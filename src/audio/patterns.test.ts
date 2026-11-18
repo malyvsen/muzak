@@ -224,10 +224,10 @@ describe("generative patterns", () => {
 
 	test("each genre exercises its own voices", () => {
 		const expected: Record<GenreId, Voice[]> = {
-			ambient: ["lead", "pad"],
-			jazz: ["bass", "lead", "trumpet"],
-			nocturne: ["bass", "lead"],
 			sonatina: ["bass", "lead"],
+			nocturne: ["bass", "lead"],
+			jazz: ["bass", "lead", "trumpet"],
+			ambient: ["lead", "pad"],
 			techno: ["bass", "lead"],
 		};
 		for (const id of patternIds) {
