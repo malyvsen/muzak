@@ -3,29 +3,28 @@ import { ensureSampler, resetSamplerCache } from "./samplerCache";
 import { basePath, SAMPLE_MAPS, type SampleInstrument } from "./samples";
 
 const constructed = vi.hoisted<
-	{ fail: (error: unknown) => void; opts: unknown; settle: () => void }[]
+	{
+		fail: (error: Error) => void;
+		opts: Record<string, unknown>;
+		settle: () => void;
+	}[]
 >(() => []);
 
 vi.mock("tone", () => {
 	class Sampler {
-		readonly loaded: Promise<void>;
+		loaded = false;
 		readonly opts: unknown;
 		readonly triggerAttackRelease = vi.fn();
-		private rejectLoaded: (error: unknown) => void = () => {};
-		private resolveLoaded: () => void = () => {};
-		constructor(opts: unknown) {
+		constructor(opts: Record<string, unknown>) {
 			this.opts = opts;
-			this.loaded = new Promise<void>((resolve, reject) => {
-				this.resolveLoaded = resolve;
-				this.rejectLoaded = reject;
-			});
 			constructed.push({
-				fail: (error: unknown) => {
-					this.rejectLoaded(error);
+				fail: (error: Error) => {
+					(opts["onerror"] as (error: Error) => void)(error);
 				},
 				opts,
 				settle: () => {
-					this.resolveLoaded();
+					this.loaded = true;
+					(opts["onload"] as () => void)();
 				},
 			});
 		}
@@ -69,6 +68,23 @@ for (const instrument of INSTRUMENTS) {
 			});
 			settleAll();
 			await expect(pending).resolves.toBeDefined();
+		});
+
+		test("does not resolve before onload fires", async () => {
+			const pending = ensureSampler(instrument);
+			expect(constructed).toHaveLength(1);
+			expect(typeof constructed[0]?.opts["onload"]).toBe("function");
+			expect(typeof constructed[0]?.opts["onerror"]).toBe("function");
+			let settled = false;
+			void pending.then(() => {
+				settled = true;
+			});
+			await Promise.resolve();
+			await new Promise((resolve) => setTimeout(resolve, 0));
+			expect(settled).toBe(false);
+			settleAll();
+			await expect(pending).resolves.toBeDefined();
+			expect(settled).toBe(true);
 		});
 
 		test("shares one load across concurrent callers and rebuilds", async () => {

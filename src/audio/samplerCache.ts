@@ -26,14 +26,22 @@ async function loadSampler(
 	instrument: SampleInstrument,
 ): Promise<Tone.Sampler> {
 	const config = SAMPLER_CONFIGS[instrument];
-	const sampler = new Tone.Sampler({
-		attack: config.attack,
-		baseUrl: basePath(instrument),
-		release: config.release,
-		urls: SAMPLE_MAPS[instrument],
-		volume: config.volume,
+	const sampler = await new Promise<Tone.Sampler>((resolve, reject) => {
+		let created!: Tone.Sampler;
+		created = new Tone.Sampler({
+			attack: config.attack,
+			baseUrl: basePath(instrument),
+			onerror: (error: Error) => {
+				reject(error);
+			},
+			onload: () => {
+				resolve(created);
+			},
+			release: config.release,
+			urls: SAMPLE_MAPS[instrument],
+			volume: config.volume,
+		});
 	});
-	await sampler.loaded;
 	return sampler;
 }
 
