@@ -111,9 +111,9 @@ export class Engine {
 				this.voices = buildSonatina(master, reverb, spb, piano);
 				break;
 			}
-			case "classical": {
+			case "nocturne": {
 				const piano = await ensureSampler("piano");
-				this.voices = buildClassical(master, reverb, spb, piano);
+				this.voices = buildNocturne(master, reverb, spb, piano);
 				break;
 			}
 			case "jazz": {
@@ -220,7 +220,7 @@ export function buildInvention(
 	};
 }
 
-export function buildClassical(
+export function buildNocturne(
 	master: Tone.Gain,
 	reverb: Tone.Reverb,
 	spb: number,
@@ -249,7 +249,7 @@ export function buildJazz(
 	samplers: { bass: Tone.Sampler; piano: Tone.Sampler; trumpet: Tone.Sampler },
 ): VoiceSet {
 	const { bass, piano, trumpet } = samplers;
-	// Comp sits 2 dB under the classical lead; trim the shared piano so both
+	// Comp sits 2 dB under the piano lead; trim the shared piano so both
 	// levels hold without touching velocity.
 	const trim = new Tone.Gain(Tone.dbToGain(-2));
 	piano.connect(trim);

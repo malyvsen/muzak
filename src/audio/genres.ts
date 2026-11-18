@@ -1,8 +1,8 @@
 export type GenreId =
 	| "ambient"
-	| "classical"
 	| "invention"
 	| "jazz"
+	| "nocturne"
 	| "sonatina"
 	| "techno";
 
@@ -33,12 +33,12 @@ export const genres: Genre[] = [
 		sub: "SONATINA · 116 BPM",
 	},
 	{
-		bpm: 60,
+		bpm: 58,
 		catalog: "002",
-		id: "classical",
-		name: "クラシック",
-		palette: { a: "#9db8ff", b: "#ffd9e8", c: "#fff7c2" },
-		sub: "CLASSICAL PIANO · 60 BPM",
+		id: "nocturne",
+		name: "ノクターン",
+		palette: { a: "#2b4bff", b: "#8f9bff", c: "#c7d0ff" },
+		sub: "NOCTURNE · 58 BPM",
 	},
 	{
 		bpm: 92,

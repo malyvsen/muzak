@@ -2,9 +2,9 @@ import type * as Tone from "tone";
 import { beforeEach, describe, expect, type Mock, test, vi } from "vitest";
 import {
 	buildAmbient,
-	buildClassical,
 	buildInvention,
 	buildJazz,
+	buildNocturne,
 	buildSonatina,
 	buildTechno,
 	Engine,
@@ -182,7 +182,7 @@ describe("Engine", () => {
 			}),
 		);
 		const engine = new Engine();
-		const pending = engine.start("classical");
+		const pending = engine.start("invention");
 		expect(toneFakes.transport.start).not.toHaveBeenCalled();
 		resolveLoad(piano);
 		await pending;
@@ -191,8 +191,8 @@ describe("Engine", () => {
 		expect(engine.getAnalyser()).not.toBeNull();
 	});
 
-	test("classical start loads only the piano sampler", async () => {
-		await new Engine().start("classical");
+	test("nocturne start loads only the piano sampler", async () => {
+		await new Engine().start("nocturne");
 		expect(samplerMocks.ensureSampler).toHaveBeenCalledTimes(1);
 		expect(samplerMocks.ensureSampler).toHaveBeenCalledWith("piano");
 	});
@@ -231,7 +231,7 @@ describe("Engine", () => {
 		try {
 			samplerMocks.ensureSampler.mockRejectedValueOnce(new Error("offline"));
 			const engine = new Engine();
-			await expect(engine.start("classical")).rejects.toThrow("offline");
+			await expect(engine.start("invention")).rejects.toThrow("offline");
 			expect(error).toHaveBeenCalled();
 			expect(toneFakes.transport.start).not.toHaveBeenCalled();
 		} finally {
@@ -241,7 +241,7 @@ describe("Engine", () => {
 
 	test("switching genre keeps the shared samplers alive", async () => {
 		const engine = new Engine();
-		await engine.start("classical");
+		await engine.start("invention");
 		await engine.setGenre("jazz");
 		expect(piano.dispose).not.toHaveBeenCalled();
 		expect(bassSampler.dispose).not.toHaveBeenCalled();
@@ -253,7 +253,7 @@ describe("Engine", () => {
 		const error = vi.spyOn(console, "error").mockImplementation(() => {});
 		try {
 			const engine = new Engine();
-			await engine.start("classical");
+			await engine.start("invention");
 			samplerMocks.ensureSampler.mockRejectedValueOnce(new Error("offline"));
 			await engine.setGenre("jazz");
 			expect(error).toHaveBeenCalled();
@@ -269,8 +269,8 @@ describe("voices", () => {
 	const master = {} as Tone.Gain;
 	const reverb = {} as Tone.Reverb;
 
-	test("classical lead plays through the piano sampler", () => {
-		const voices = buildClassical(master, reverb, spb, toSampler(piano));
+	test("nocturne lead plays through the piano sampler", () => {
+		const voices = buildNocturne(master, reverb, spb, toSampler(piano));
 		voices.trigger(toneEvent(60, "lead"), 12.5);
 		expect(piano.triggerAttackRelease).toHaveBeenCalledTimes(1);
 		expect(piano.triggerAttackRelease).toHaveBeenCalledWith(
@@ -369,7 +369,7 @@ describe("voices", () => {
 		}
 	});
 
-	test("jazz comp plays 2 dB under the classical lead", () => {
+	test("jazz comp plays 2 dB under the piano lead", () => {
 		buildJazz(master, reverb, spb, {
 			bass: toSampler(bassSampler),
 			piano: toSampler(piano),

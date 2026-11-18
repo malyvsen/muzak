@@ -2,12 +2,12 @@ import { describe, expect, test } from "vitest";
 import type { GenreId } from "./genres";
 import {
 	ambientPattern,
-	classicalPattern,
 	inventionPattern,
 	jazzPattern,
 	LOOP_BEATS,
 	type MusicEvent,
 	mulberry32,
+	nocturnePattern,
 	patternForGenre,
 	pickPianoProgression,
 	playbackEvents,
@@ -22,7 +22,7 @@ import {
 const patternIds: GenreId[] = [
 	"invention",
 	"sonatina",
-	"classical",
+	"nocturne",
 	"jazz",
 	"ambient",
 	"techno",
@@ -37,7 +37,16 @@ describe("generative patterns", () => {
 				const tones = events.filter((event) => event.kind === "tone");
 				expect(tones.length).toBeGreaterThan(0);
 				for (const tone of tones) {
-					expect(SCALE).toContain(((tone.midi % 12) + 12) % 12);
+					const pc = ((tone.midi % 12) + 12) % 12;
+					if (id === "nocturne" && tone.voice === "lead") {
+						const inScale = (SCALE as readonly number[]).includes(pc);
+						const belowScale = (SCALE as readonly number[]).includes(
+							(pc + 1) % 12,
+						);
+						expect(inScale || belowScale).toBe(true);
+					} else {
+						expect(SCALE).toContain(pc);
+					}
 					expect(tone.time).toBeGreaterThanOrEqual(0);
 					expect(tone.time).toBeLessThan(beats);
 					expect(tone.duration).toBeGreaterThan(0);
@@ -51,9 +60,9 @@ describe("generative patterns", () => {
 	test("each genre exercises its own voices", () => {
 		const expected: Record<GenreId, Voice[]> = {
 			ambient: ["lead", "pad"],
-			classical: ["lead"],
 			invention: ["bass", "lead"],
 			jazz: ["bass", "lead"],
+			nocturne: ["bass", "lead"],
 			sonatina: ["bass", "lead"],
 			techno: ["bass", "lead"],
 		};
@@ -87,7 +96,7 @@ describe("generative patterns", () => {
 		const cases = [
 			{ fn: inventionPattern, id: "invention" as GenreId },
 			{ fn: sonatinaPattern, id: "sonatina" as GenreId },
-			{ fn: classicalPattern, id: "classical" as GenreId },
+			{ fn: nocturnePattern, id: "nocturne" as GenreId },
 			{ fn: jazzPattern, id: "jazz" as GenreId },
 			{ fn: ambientPattern, id: "ambient" as GenreId },
 			{ fn: technoPattern, id: "techno" as GenreId },
@@ -209,7 +218,13 @@ describe("playbackEvents", () => {
 
 	test("other genres play the pattern as-is", () => {
 		const pattern = [toneEvent(91, "lead")];
-		for (const id of ["ambient", "classical", "techno"] as GenreId[]) {
+		for (const id of [
+			"ambient",
+			"invention",
+			"sonatina",
+			"nocturne",
+			"techno",
+		] as GenreId[]) {
 			expect(playbackEvents(id, pattern)).toBe(pattern);
 		}
 	});
@@ -372,6 +387,94 @@ describe("sonatina character", () => {
 			};
 			expect(atBar(3) % 12).toBe(7);
 			expect(atBar(7) % 12).toBe(0);
+		}
+	});
+});
+
+describe("nocturne character", () => {
+	test("bass rolls on triplet offsets", () => {
+		for (const seed of [1, 7, 42]) {
+			const bass = nocturnePattern(mulberry32(seed))
+				.filter((event) => event.kind === "tone")
+				.filter((tone) => tone.voice === "bass");
+			const triplets = bass.filter(
+				(tone) =>
+					Math.abs(tone.time * 3 - Math.round(tone.time * 3)) < 1e-9 &&
+					Math.abs(tone.time * 2 - Math.round(tone.time * 2)) > 1e-9,
+			);
+			expect(triplets.length).toBeGreaterThan(0);
+		}
+	});
+
+	test("chromatic lead tones resolve up by semitone", () => {
+		for (const seed of [1, 7, 42]) {
+			const lead = nocturnePattern(mulberry32(seed))
+				.filter((event) => event.kind === "tone")
+				.filter((tone) => tone.voice === "lead")
+				.sort((a, b) => a.time - b.time);
+			const chromatics: number[] = [];
+			for (let index = 0; index < lead.length; index += 1) {
+				const tone = lead[index];
+				if (tone === undefined) {
+					throw new Error("Missing lead tone");
+				}
+				const pc = ((tone.midi % 12) + 12) % 12;
+				if (!(SCALE as readonly number[]).includes(pc)) {
+					chromatics.push(index);
+					expect((SCALE as readonly number[]).includes((pc + 1) % 12)).toBe(
+						true,
+					);
+					const next = lead[index + 1];
+					if (next === undefined) {
+						throw new Error("Ornament has no resolution");
+					}
+					expect(next.midi - tone.midi).toBe(1);
+				}
+			}
+			expect(chromatics.length).toBeGreaterThan(0);
+		}
+	});
+
+	test("mid-phrase velocity arches above the edges", () => {
+		for (const seed of [1, 7, 42]) {
+			const lead = nocturnePattern(mulberry32(seed))
+				.filter((event) => event.kind === "tone")
+				.filter((tone) => tone.voice === "lead");
+			const inHalf = (time: number, half: number): boolean =>
+				time >= half * 8 && time < half * 8 + 8;
+			for (const half of [0, 1]) {
+				const middle = lead.filter((tone) => {
+					const t = tone.time - half * 8;
+					return inHalf(tone.time, half) && t >= 2 && t < 6;
+				});
+				const edges = lead.filter((tone) => {
+					const t = tone.time - half * 8;
+					return (
+						inHalf(tone.time, half) && ((t >= 0 && t < 2) || (t >= 6 && t < 8))
+					);
+				});
+				const mean = (tones: { velocity: number }[]): number =>
+					tones.reduce((sum, tone) => sum + tone.velocity, 0) / tones.length;
+				expect(middle.length).toBeGreaterThan(0);
+				expect(edges.length).toBeGreaterThan(0);
+				expect(mean(middle)).toBeGreaterThan(mean(edges));
+			}
+		}
+	});
+
+	test("final melody note is the longest", () => {
+		for (const seed of [1, 7, 42]) {
+			const lead = nocturnePattern(mulberry32(seed))
+				.filter((event) => event.kind === "tone")
+				.filter((tone) => tone.voice === "lead")
+				.sort((a, b) => a.time - b.time);
+			const last = lead[lead.length - 1];
+			if (last === undefined) {
+				throw new Error("Missing final lead tone");
+			}
+			for (const tone of lead.slice(0, -1)) {
+				expect(last.duration).toBeGreaterThan(tone.duration);
+			}
 		}
 	});
 });

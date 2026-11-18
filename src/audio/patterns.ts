@@ -2,7 +2,7 @@ import type { GenreId } from "./genres";
 
 export type Rng = () => number;
 
-// "lead" is the upper keyboard line in every genre: the classical melody, the
+// "lead" is the upper keyboard line in every genre: the piano lines, the
 // jazz comp chords, ambient pings, techno stabs. "trumpet" never leaves a
 // pattern; the jazz voice derives it from the comp via trumpetDoubling.
 export type Voice = "bass" | "lead" | "pad" | "trumpet";
@@ -132,9 +132,9 @@ export function stepPianoMelody(
 
 export const LOOP_BEATS: Record<GenreId, number> = {
 	ambient: 16,
-	classical: 8,
 	invention: 16,
 	jazz: 8,
+	nocturne: 16,
 	sonatina: 32,
 	techno: 4,
 };
@@ -145,8 +145,8 @@ export function patternForGenre(id: GenreId): (rng: Rng) => MusicEvent[] {
 			return inventionPattern;
 		case "sonatina":
 			return sonatinaPattern;
-		case "classical":
-			return classicalPattern;
+		case "nocturne":
+			return nocturnePattern;
 		case "jazz":
 			return jazzPattern;
 		case "ambient":
@@ -296,30 +296,167 @@ export function sonatinaPattern(rng: Rng): MusicEvent[] {
 	return events;
 }
 
-export function classicalPattern(rng: Rng): MusicEvent[] {
+export function nocturnePattern(rng: Rng): MusicEvent[] {
 	const events: MusicEvent[] = [];
-	const progression = pickPianoProgression(rng, 2);
-	const firstTones = PIANO_CHORD_TONES[at(progression, 0)];
-	const initials = [7, 8, 9, 10].filter((degree) =>
-		firstTones.includes(((degree % 7) + 7) % 7),
-	);
-	let degree = pick(rng, initials.length > 0 ? initials : [7, 8, 9, 10]);
-	for (let bar = 0; bar < 2; bar += 1) {
+	const progression = pickPianoProgression(rng, 4);
+	for (let bar = 0; bar < 4; bar += 1) {
 		const func = at(progression, bar);
-		for (let step = 0; step < 8; step += 1) {
-			const isStrong = step === 0 || step === 4;
-			if (!(bar === 0 && step === 0)) {
-				degree = stepPianoMelody(rng, degree, func, isStrong);
+		const root = pianoBassRoot(func);
+		const fifth = root + pianoFifthInterval(func);
+		const tenth = root + pianoThirdInterval(func) + 12;
+		const chordTones = [root, fifth, tenth];
+		for (let beat = 0; beat < 4; beat += 1) {
+			for (let sub = 0; sub < 3; sub += 1) {
+				const time = bar * 4 + beat + sub / 3;
+				const half = time >= 8 ? 1 : 0;
+				const inHalf = time - half * 8;
+				const arch = 1 - Math.abs(inHalf - 4) / 4;
+				events.push({
+					duration: 1.5,
+					kind: "tone",
+					midi: at(chordTones, sub),
+					time,
+					velocity: 0.3 + 0.12 * arch + (sub === 0 ? 0.04 : 0),
+					voice: "bass",
+				});
 			}
-			events.push({
-				duration: 0.45,
-				kind: "tone",
+		}
+	}
+	interface Draft {
+		bar: number;
+		duration: number;
+		func: PianoFunction;
+		isStrong: boolean;
+		midi: number;
+		time: number;
+		velocity: number;
+	}
+	const drafts: Draft[] = [];
+	const firstTriad = PIANO_TRIAD_TONES[at(progression, 0)] ?? [];
+	const firstChoices = [10, 11, 12].filter((candidate) =>
+		firstTriad.includes(((candidate % 7) + 7) % 7),
+	);
+	let degree = pick(rng, firstChoices.length > 0 ? firstChoices : [10, 11, 12]);
+	const shapes: readonly (readonly { duration: number; offset: number }[])[] = [
+		[
+			{ duration: 2, offset: 0 },
+			{ duration: 1, offset: 2 },
+			{ duration: 1, offset: 3 },
+		],
+		[
+			{ duration: 1, offset: 0 },
+			{ duration: 1, offset: 1 },
+			{ duration: 2, offset: 2 },
+		],
+		[
+			{ duration: 1, offset: 0 },
+			{ duration: 2, offset: 1 },
+			{ duration: 1, offset: 3 },
+		],
+	];
+	for (let bar = 0; bar < 4; bar += 1) {
+		const func = at(progression, bar);
+		const shape = pick(rng, shapes);
+		const isFinalBar = bar === 3;
+		for (let index = 0; index < shape.length; index += 1) {
+			const note = at(shape, index);
+			const isStrong = note.offset === 0 || note.offset === 2;
+			const isLastOverall = isFinalBar && index === shape.length - 1;
+			let duration = note.duration * 0.95;
+			if (isLastOverall) {
+				degree = pick(rng, [7, 9, 14]);
+				duration = 3;
+			} else if (isStrong) {
+				const triad = PIANO_TRIAD_TONES[func] ?? [];
+				const candidates: number[] = [];
+				for (
+					let candidate = degree - 5;
+					candidate <= degree + 5;
+					candidate += 1
+				) {
+					if (candidate < 7 || candidate > 14) {
+						continue;
+					}
+					if (triad.includes(((candidate % 7) + 7) % 7)) {
+						candidates.push(candidate);
+					}
+				}
+				degree = pick(rng, candidates.length > 0 ? candidates : [degree]);
+			} else {
+				degree = stepPianoMelody(rng, degree, func, false);
+			}
+			const time = bar * 4 + note.offset;
+			const half = time >= 8 ? 1 : 0;
+			const inHalf = time - half * 8;
+			const arch = 1 - Math.abs(inHalf - 4) / 4;
+			drafts.push({
+				bar,
+				duration,
+				func,
+				isStrong,
 				midi: degreeToMidi(degree, ROOT_MIDI),
-				time: bar * 4 + step * 0.5,
-				velocity: step % 2 === 0 ? 0.62 : 0.5,
-				voice: "lead",
+				time,
+				velocity: 0.45 + 0.2 * arch,
 			});
 		}
+	}
+	const suitable = new Set([2, 4, 7, 9, 11]);
+	const candidates: number[] = [];
+	for (let index = 0; index < drafts.length - 1; index += 1) {
+		const current = at(drafts, index);
+		const next = at(drafts, index + 1);
+		const weak = current.time % 4 === 1 || current.time % 4 === 3;
+		if (!weak || current.isStrong) {
+			continue;
+		}
+		if (suitable.has(((next.midi % 12) + 12) % 12)) {
+			candidates.push(index);
+		}
+	}
+	let ornamentIndex: number | undefined;
+	if (candidates.length > 0) {
+		ornamentIndex = pick(rng, candidates);
+	} else {
+		const fallback = drafts.findIndex(
+			(draft, index) =>
+				index < drafts.length - 1 &&
+				!draft.isStrong &&
+				(draft.time % 4 === 1 || draft.time % 4 === 3),
+		);
+		if (fallback >= 0) {
+			const next = at(drafts, fallback + 1);
+			const triad = PIANO_TRIAD_TONES[next.func] ?? [];
+			const triadPcs = new Set(
+				triad.map((step) => SCALE[((step % 7) + 7) % 7]),
+			);
+			const valid: number[] = [];
+			for (let midi = 72; midi <= 84; midi += 1) {
+				const pc = ((midi % 12) + 12) % 12;
+				if (triadPcs.has(pc) && suitable.has(pc)) {
+					valid.push(midi);
+				}
+			}
+			valid.sort((a, b) => Math.abs(a - next.midi) - Math.abs(b - next.midi));
+			const chosen = valid[0];
+			if (chosen !== undefined) {
+				next.midi = chosen;
+				ornamentIndex = fallback;
+			}
+		}
+	}
+	if (ornamentIndex !== undefined) {
+		const target = at(drafts, ornamentIndex + 1);
+		at(drafts, ornamentIndex).midi = target.midi - 1;
+	}
+	for (const draft of drafts) {
+		events.push({
+			duration: draft.duration,
+			kind: "tone",
+			midi: draft.midi,
+			time: draft.time,
+			velocity: draft.velocity,
+			voice: "lead",
+		});
 	}
 	return events;
 }

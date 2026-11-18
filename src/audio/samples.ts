@@ -51,7 +51,7 @@ export const SAMPLE_MAPS: Record<SampleInstrument, SampleMap> = {
 };
 
 // Lowest and highest MIDI each instrument must render. Piano spans the
-// classical climb and the jazz comp; bass spans the walking line with octave
+// piano lines and the jazz comp; bass spans the walking line with octave
 // lifts; trumpet spans the octave-down tops of the jazz comp stabs.
 export const SAMPLE_RANGES: Record<
 	SampleInstrument,
