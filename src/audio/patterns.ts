@@ -4,8 +4,7 @@ export type Rng = () => number;
 
 // "lead" is the upper melodic line in every genre: the piano lines, the
 // sonatina violin, the jazz comp chords, ambient pings, techno stabs.
-// "trumpet" never leaves a pattern; the jazz voice derives it from the
-// comp via trumpetDoubling.
+// "trumpet" is the independent jazz lead, emitted by the pattern itself.
 export type Voice = "bass" | "lead" | "pad" | "trumpet";
 
 export type MusicEvent =
@@ -223,50 +222,21 @@ export function jazzPattern(rng: Rng): MusicEvent[] {
 	const progression = pickJazzProgression(rng);
 	events.push(...walkJazzBass(rng, progression));
 	events.push(...compJazzVoicings(rng, progression));
+	events.push(...leadJazzTrumpet(rng, progression));
 	return events;
 }
 
 export function playbackEvents(
-	id: GenreId,
+	_id: GenreId,
 	pattern: MusicEvent[],
 ): MusicEvent[] {
-	return id === "jazz" ? [...pattern, ...trumpetDoubling(pattern)] : pattern;
+	return pattern;
 }
 
 // Patterns emit in any order, but Tone's monophonic voices assert
 // non-decreasing start times, so the engine dispatches through this sort.
 export function orderEventsByTime(events: readonly MusicEvent[]): MusicEvent[] {
 	return [...events].sort((a, b) => a.time - b.time);
-}
-
-export function trumpetDoubling(events: MusicEvent[]): MusicEvent[] {
-	const tops = new Map<
-		number,
-		{ duration: number; midi: number; time: number; velocity: number }
-	>();
-	for (const event of events) {
-		if (event.kind !== "tone" || event.voice !== "lead") {
-			continue;
-		}
-		const top = tops.get(event.time);
-		if (top === undefined || event.midi > top.midi) {
-			tops.set(event.time, {
-				duration: event.duration,
-				midi: event.midi,
-				time: event.time,
-				velocity: event.velocity,
-			});
-		}
-	}
-	return [...tops.values()].map((top) => ({
-		duration: top.duration,
-		kind: "tone",
-		midi: top.midi - 12,
-		time: top.time,
-		// Sit under the piano instead of covering it.
-		velocity: Math.min(1, top.velocity * 0.9),
-		voice: "trumpet",
-	}));
 }
 
 export function ambientPattern(rng: Rng): MusicEvent[] {
@@ -749,6 +719,179 @@ function compJazzVoicings(
 		}
 	}
 	return events;
+}
+
+const JAZZ_LEAD_LO = 72;
+const JAZZ_LEAD_HI = 84;
+
+const JAZZ_LEAD_SHAPES: readonly (readonly ShapeNote[])[] = [
+	[
+		{ duration: 1.5, offset: 0 },
+		{ duration: 0.5, offset: 2.5 },
+	],
+	[
+		{ duration: 1, offset: 0.5 },
+		{ duration: 0.5, offset: 3 },
+	],
+	[
+		{ duration: 0.5, offset: 0 },
+		{ duration: 2, offset: 1.5 },
+	],
+	[{ duration: 1.5, offset: 2.5 }],
+];
+
+const JAZZ_BLUE_PCS: readonly number[] = [3, 6];
+
+function jazzLeadTonePcs(func: JazzFunction, rng: Rng): number[] {
+	const intervals = JAZZ_CHORD_INTERVALS[func];
+	const rootPc = JAZZ_ROOT_PCS[func];
+	const ninth = func === "V" && rng() < 0.25 ? 13 : at(intervals, 4);
+	return [0, at(intervals, 1), at(intervals, 3), ninth].map(
+		(interval) => (rootPc + interval) % 12,
+	);
+}
+
+function nearbyJazzLeadTone(
+	rng: Rng,
+	prev: number,
+	func: JazzFunction,
+): number {
+	const pcs = new Set(jazzLeadTonePcs(func, rng));
+	const tied: number[] = [];
+	let best = Number.POSITIVE_INFINITY;
+	for (let midi = JAZZ_LEAD_LO; midi <= JAZZ_LEAD_HI; midi += 1) {
+		if (!pcs.has(midi % 12)) {
+			continue;
+		}
+		const distance = Math.abs(midi - prev);
+		if (distance < best) {
+			best = distance;
+			tied.length = 0;
+			tied.push(midi);
+		} else if (distance === best) {
+			tied.push(midi);
+		}
+	}
+	if (tied.length === 0) {
+		throw new Error("No jazz lead tone in range");
+	}
+	return pick(rng, tied);
+}
+
+function nearestJazzBlue(prev: number): number {
+	let best = JAZZ_LEAD_LO;
+	let bestDistance = Number.POSITIVE_INFINITY;
+	for (let midi = JAZZ_LEAD_LO; midi <= JAZZ_LEAD_HI; midi += 1) {
+		if (!JAZZ_BLUE_PCS.includes(midi % 12)) {
+			continue;
+		}
+		const distance = Math.abs(midi - prev);
+		if (distance < bestDistance) {
+			best = midi;
+			bestDistance = distance;
+		}
+	}
+	return best;
+}
+
+function stepJazzLead(prev: number, target: number, rng: Rng): number {
+	let next: number;
+	if (prev < target) {
+		next = prev + 1;
+	} else if (prev > target) {
+		next = prev - 1;
+	} else {
+		next = prev + (rng() < 0.5 ? -1 : 1);
+	}
+	if (next < JAZZ_LEAD_LO || next > JAZZ_LEAD_HI) {
+		next = prev < target || next > JAZZ_LEAD_HI ? prev - 1 : prev + 1;
+	}
+	return next;
+}
+
+interface JazzLeadSlot {
+	bar: number;
+	duration: number;
+	final: boolean;
+	func: JazzFunction;
+	note?: number;
+	offset: number;
+	strong: boolean;
+}
+
+function leadJazzTrumpet(
+	rng: Rng,
+	progression: readonly JazzFunction[],
+): MusicEvent[] {
+	const slots: JazzLeadSlot[] = [];
+	const restBar = Math.floor(rng() * progression.length);
+	for (let bar = 0; bar < progression.length; bar += 1) {
+		if (bar === restBar) {
+			continue;
+		}
+		for (const note of pick(rng, JAZZ_LEAD_SHAPES)) {
+			slots.push({
+				bar,
+				duration: note.duration,
+				final: false,
+				func: at(progression, bar),
+				offset: note.offset,
+				strong: note.offset === 0 || note.offset === 2,
+			});
+		}
+	}
+	if (slots.length === 0) {
+		return [];
+	}
+	at(slots, slots.length - 1).final = true;
+	let prev = 78;
+	for (const slot of slots) {
+		if (slot.strong || slot.final) {
+			slot.note = nearbyJazzLeadTone(rng, prev, slot.func);
+			prev = slot.note;
+		}
+	}
+	prev = 78;
+	for (const [index, slot] of slots.entries()) {
+		if (slot.note !== undefined) {
+			prev = slot.note;
+			continue;
+		}
+		const next = slots
+			.slice(index + 1)
+			.find((later) => later.note !== undefined)?.note;
+		if (next === undefined) {
+			throw new Error("Jazz lead has no resolution target");
+		}
+		const draw = rng();
+		const enclosure = next - 1 >= JAZZ_LEAD_LO ? next - 1 : next + 1;
+		if (draw < 0.25) {
+			slot.note = enclosure;
+		} else if (draw < 0.4) {
+			const blue = nearestJazzBlue(prev);
+			slot.note =
+				Math.abs(blue - next) <= 2 ? blue : stepJazzLead(prev, next, rng);
+		} else {
+			slot.note = stepJazzLead(prev, next, rng);
+		}
+		prev = slot.note;
+	}
+	return slots.map((slot) => {
+		if (slot.note === undefined) {
+			throw new Error("Unfilled jazz lead slot");
+		}
+		return {
+			duration: slot.final ? Math.max(slot.duration, 1.5) : slot.duration,
+			kind: "tone",
+			midi: slot.note,
+			time:
+				slot.bar * 4 +
+				slot.offset +
+				(Math.round(slot.offset * 2) % 2 === 1 ? JAZZ_SWING : 0),
+			velocity: 0.55,
+			voice: "trumpet",
+		} as const;
+	});
 }
 
 function pickJazzDownbeats(progression: readonly JazzFunction[]): number[] {

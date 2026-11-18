@@ -13,6 +13,7 @@ import {
 } from "./engine";
 import { type GenreId, genres } from "./genres";
 import {
+	jazzPattern,
 	LOOP_BEATS,
 	type MusicEvent,
 	mulberry32,
@@ -545,6 +546,38 @@ describe("voices", () => {
 		for (const node of trims) {
 			expect(node.dispose).toHaveBeenCalled();
 		}
+	});
+
+	test("a real jazz loop routes bass, comp, and lead to its sampler", () => {
+		const voices = buildJazz(master, reverb, spb, {
+			bass: toSampler(bassSampler),
+			piano: toSampler(pianoSampler),
+			trumpet: toSampler(trumpetSampler),
+		});
+		const events = jazzPattern(mulberry32(7));
+		for (const event of events) {
+			voices.trigger(event, 0);
+		}
+		const bass = events.filter(
+			(event) => event.kind === "tone" && event.voice === "bass",
+		);
+		const comp = events.filter(
+			(event) => event.kind === "tone" && event.voice === "lead",
+		);
+		const lead = events.filter(
+			(event) => event.kind === "tone" && event.voice === "trumpet",
+		);
+		expect(bass.length).toBeGreaterThan(0);
+		expect(comp.length).toBeGreaterThan(0);
+		expect(lead.length).toBeGreaterThan(0);
+		expect(bassSampler.triggerAttackRelease).toHaveBeenCalledTimes(bass.length);
+		expect(pianoSampler.triggerAttackRelease).toHaveBeenCalledTimes(
+			comp.length,
+		);
+		expect(trumpetSampler.triggerAttackRelease).toHaveBeenCalledTimes(
+			lead.length,
+		);
+		voices.dispose();
 	});
 
 	test("jazz comp plays 2 dB under the piano lead", () => {

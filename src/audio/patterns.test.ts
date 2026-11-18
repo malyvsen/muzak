@@ -21,7 +21,6 @@ import {
 	sonatinaPattern,
 	stepPianoMelody,
 	technoPattern,
-	trumpetDoubling,
 	type Voice,
 } from "./patterns";
 
@@ -114,7 +113,7 @@ describe("generative patterns", () => {
 		const expected: Record<GenreId, Voice[]> = {
 			ambient: ["lead", "pad"],
 			invention: ["bass", "lead"],
-			jazz: ["bass", "lead"],
+			jazz: ["bass", "lead", "trumpet"],
 			nocturne: ["bass", "lead"],
 			sonatina: ["bass", "lead"],
 			techno: ["bass", "lead"],
@@ -155,14 +154,17 @@ describe("generative patterns", () => {
 		}
 	});
 
-	test("patterns never emit the derived trumpet voice", () => {
+	test("only jazz emits the trumpet voice", () => {
 		for (const id of patternIds) {
 			const events = patternForGenre(id)(mulberry32(3));
-			expect(
-				events.filter(
-					(event) => event.kind === "tone" && event.voice === "trumpet",
-				),
-			).toEqual([]);
+			const horns = events.filter(
+				(event) => event.kind === "tone" && event.voice === "trumpet",
+			);
+			if (id === "jazz") {
+				expect(horns.length).toBeGreaterThan(0);
+			} else {
+				expect(horns).toEqual([]);
+			}
 		}
 	});
 });
@@ -171,109 +173,130 @@ function toneEvent(midi: number, voice: Voice, time = 0): MusicEvent {
 	return { duration: 0.45, kind: "tone", midi, time, velocity: 0.6, voice };
 }
 
-describe("trumpetDoubling", () => {
-	test("doubles the top note of each stab an octave down", () => {
-		const stab: MusicEvent[] = [
-			{
-				duration: 0.35,
-				kind: "tone",
-				midi: 83,
-				time: 0.5,
-				velocity: 0.45,
-				voice: "lead",
-			},
-			{
-				duration: 0.35,
-				kind: "tone",
-				midi: 88,
-				time: 0.5,
-				velocity: 0.45,
-				voice: "lead",
-			},
-			{
-				duration: 0.35,
-				kind: "tone",
-				midi: 91,
-				time: 0.5,
-				velocity: 0.45,
-				voice: "lead",
-			},
-		];
-		const doubled = trumpetDoubling(stab);
-		expect(doubled).toHaveLength(1);
-		expect(doubled[0]).toMatchObject({
-			duration: 0.35,
-			kind: "tone",
-			midi: 79,
-			time: 0.5,
-			velocity: 0.45 * 0.9,
-			voice: "trumpet",
-		});
+describe("jazz trumpet lead", () => {
+	const ROOT_PCS: Record<JazzFunction, number> = {
+		I: 0,
+		vi: 9,
+		ii: 2,
+		V: 7,
+	};
+	const THIRDS: Record<JazzFunction, number> = {
+		I: 4,
+		vi: 3,
+		ii: 3,
+		V: 4,
+	};
+	const SEVENTHS: Record<JazzFunction, number> = {
+		I: 11,
+		vi: 10,
+		ii: 10,
+		V: 10,
+	};
+
+	function trumpetLine(seed: number): Tone[] {
+		return byTime(
+			tones("jazz", seed).filter((tone) => tone.voice === "trumpet"),
+		);
+	}
+
+	function chordPcs(func: JazzFunction): Set<number> {
+		const root = ROOT_PCS[func];
+		const pcs = [0, THIRDS[func], SEVENTHS[func], 14].map(
+			(interval) => (((root + interval) % 12) + 12) % 12,
+		);
+		if (func === "V") {
+			pcs.push((((root + 13) % 12) + 12) % 12);
+		}
+		return new Set(pcs);
+	}
+
+	test("sings one monophonic line in range with a rest bar", () => {
+		for (const seed of [1, 7, 42]) {
+			const lead = trumpetLine(seed);
+			expect(lead.length).toBeGreaterThan(0);
+			const times = lead.map((tone) => tone.time);
+			expect(new Set(times).size).toBe(times.length);
+			for (const tone of lead) {
+				expect(tone.midi).toBeGreaterThanOrEqual(72);
+				expect(tone.midi).toBeLessThanOrEqual(84);
+				expectInLoop("jazz", tone);
+			}
+			const emptyBars: number[] = [];
+			for (let bar = 0; bar < 4; bar += 1) {
+				const inBar = lead.filter(
+					(tone) => tone.time >= bar * 4 && tone.time < bar * 4 + 4,
+				);
+				if (inBar.length === 0) {
+					emptyBars.push(bar);
+				}
+			}
+			expect(emptyBars).toHaveLength(1);
+		}
 	});
 
-	test("emits one monophonic note per stab with the same timing", () => {
-		const stabs: MusicEvent[] = [
-			toneEvent(83, "lead"),
-			{ ...toneEvent(91, "lead"), time: 4.5 },
-			{ ...toneEvent(86, "lead"), time: 4.5 },
-		];
-		const doubled = trumpetDoubling(stabs);
-		expect(doubled).toHaveLength(2);
-		const tones = doubled.filter((event) => event.kind === "tone");
-		expect(tones.map((tone) => tone.midi)).toEqual([71, 79]);
-		expect(doubled.map((event) => event.time)).toEqual([0, 4.5]);
+	test("lands chord tones on strong beats", () => {
+		let strongCount = 0;
+		for (const seed of [1, 7, 42, 11, 12, 13]) {
+			const progression = pickJazzProgression(mulberry32(seed));
+			for (const tone of trumpetLine(seed)) {
+				const base = Math.round(tone.time * 2) / 2;
+				const offset = base - Math.floor(base / 4) * 4;
+				const strong = Math.abs(offset) < 1e-9 || Math.abs(offset - 2) < 1e-9;
+				if (!strong) {
+					continue;
+				}
+				strongCount += 1;
+				const bar = Math.floor(tone.time / 4);
+				const allowed = chordPcs(progression[bar] as JazzFunction);
+				expect(allowed.has(((tone.midi % 12) + 12) % 12)).toBe(true);
+			}
+		}
+		expect(strongCount).toBeGreaterThan(0);
 	});
 
-	test("ignores bass and non-tone events", () => {
-		const events: MusicEvent[] = [
-			{
-				duration: 0.9,
-				kind: "tone",
-				midi: 90,
-				time: 0.5,
-				velocity: 0.6,
-				voice: "bass",
-			},
-			{ kind: "hat", time: 0.5, velocity: 0.6 },
-			toneEvent(83, "lead"),
-		];
-		const doubled = trumpetDoubling(events);
-		expect(doubled).toHaveLength(1);
-		expect(doubled[0]).toMatchObject({ midi: 71, voice: "trumpet" });
+	test("resolves the loop with a long chord tone", () => {
+		for (const seed of [1, 7, 42]) {
+			const progression = pickJazzProgression(mulberry32(seed));
+			const lead = trumpetLine(seed);
+			const last = lead[lead.length - 1];
+			if (last === undefined) {
+				throw new Error("Missing final trumpet note");
+			}
+			expect(last.duration).toBeGreaterThanOrEqual(1.5);
+			const bar = Math.floor(last.time / 4);
+			const allowed = chordPcs(progression[bar] as JazzFunction);
+			expect(allowed.has(((last.midi % 12) + 12) % 12)).toBe(true);
+		}
 	});
 
-	test("stays silent when there is no comp", () => {
-		expect(
-			trumpetDoubling([
-				{
-					duration: 0.9,
-					kind: "tone",
-					midi: 36,
-					time: 0,
-					velocity: 0.6,
-					voice: "bass",
-				},
-				{ kind: "hat", time: 1, velocity: 0.6 },
-			]),
-		).toEqual([]);
+	test("swings the upbeats", () => {
+		for (const seed of [1, 7, 42]) {
+			const lead = trumpetLine(seed);
+			let swung = 0;
+			for (const tone of lead) {
+				const base = Math.round(tone.time * 2) / 2;
+				const isOdd8th = Math.round(base * 2) % 2 === 1;
+				expect(
+					Math.abs(tone.time - base - (isOdd8th ? JAZZ_SWING : 0)),
+				).toBeLessThan(1e-9);
+				if (isOdd8th) {
+					swung += 1;
+				}
+			}
+			expect(swung).toBeGreaterThan(0);
+		}
+	});
+
+	test("replays the same lead per seed", () => {
+		expect(trumpetLine(9)).toEqual(trumpetLine(9));
+		expect(trumpetLine(11)).not.toEqual(trumpetLine(12));
 	});
 });
 
 describe("playbackEvents", () => {
-	test("jazz appends the horn doubling to the pattern", () => {
-		const comp = [toneEvent(91, "lead")];
-		expect(playbackEvents("jazz", comp)).toHaveLength(2);
-	});
-
-	test("other genres play the pattern as-is", () => {
+	test("plays every pattern as-is", () => {
 		const pattern = [toneEvent(91, "lead")];
-		for (const id of [
-			"ambient",
-			"invention",
-			"sonatina",
-			"nocturne",
-			"techno",
-		] as GenreId[]) {
+		for (const id of patternIds) {
 			expect(playbackEvents(id, pattern)).toBe(pattern);
 		}
 	});

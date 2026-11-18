@@ -60,16 +60,16 @@ export const SAMPLE_MAPS: Record<SampleInstrument, SampleMap> = {
 };
 
 // Lowest and highest MIDI each instrument must render. Piano spans the
-// piano lines and the jazz comp; bass spans the walking line with octave
-// lifts; trumpet spans the octave-down tops of the jazz comp stabs;
-// violin spans the sonatina lead line (degrees 7–14 over base 60).
+// piano lines and the jazz comp; bass spans the walking line; trumpet
+// spans the independent jazz lead; violin spans the sonatina lead line
+// (degrees 7–14 over base 60).
 export const SAMPLE_RANGES: Record<
 	SampleInstrument,
 	{ low: number; high: number }
 > = {
 	bass: { low: 29, high: 48 },
 	piano: { low: 60, high: 91 },
-	trumpet: { low: 71, high: 79 },
+	trumpet: { low: 69, high: 84 },
 	violin: { low: 72, high: 84 },
 };
 
