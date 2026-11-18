@@ -235,10 +235,10 @@ body {
 	place-items: center;
 }
 
+/* Horizontal slider rotated so the max end lands at the top: up = louder. */
 .master {
 	width: 84px;
 	transform: rotate(-90deg);
-	transform-origin: center;
 	accent-color: var(--accent);
 }
 
