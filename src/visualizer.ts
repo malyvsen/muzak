@@ -1,6 +1,6 @@
-export const RING_BARS = 96;
 export const PITCH_CLASSES = 12;
 export const BARS_PER_SEMITONE = 8;
+export const RING_BARS = PITCH_CLASSES * BARS_PER_SEMITONE;
 
 export interface VisualState {
 	bars: number[];
@@ -31,14 +31,14 @@ export function updateVisuals(
 	if (spectrum !== null && samples !== null) {
 		const levels = barLevels(spectrum, sampleRate);
 		const energy = waveformRms(samples);
-		const center = linearBrightness(spectrum);
+		const tint = spectralTint(spectrum);
 		const focus = pitchFocus(levels);
 		easeBars(viz.bars, levels);
 		viz.scale = approach(viz.scale, 1 + Math.min(energy * 1.2, 0.12));
 		viz.blur = approach(viz.blur, 18 - Math.min(energy * 40, 8));
 		viz.saturate = approach(viz.saturate, 0.7 + focus * 0.6);
 		viz.brightness = approach(viz.brightness, 0.85 + Math.min(energy * 2, 0.2));
-		viz.hue = approach(viz.hue, (center - 0.5) * 30);
+		viz.hue = approach(viz.hue, (tint - 0.5) * 30);
 		return;
 	}
 	easeBars(viz.bars, SILENCE);
@@ -52,7 +52,7 @@ export function updateVisuals(
 export function drawRing(
 	ctx: CanvasRenderingContext2D,
 	size: number,
-	levels: number[],
+	levels: readonly number[],
 ): void {
 	const center = size / 2;
 	ctx.clearRect(0, 0, size, size);
@@ -93,16 +93,16 @@ export function barLevels(
 		if (!Number.isFinite(db)) {
 			continue;
 		}
-		const weightedPower =
-			10 ** (db / 10) * 10 ** (aWeightingDb(frequency) / 10);
+		const weightedPower = 10 ** ((db + aWeightingDb(frequency)) / 10);
 		if (weightedPower <= 0) {
 			continue;
 		}
 		const position =
 			(pitchClassPosition(frequency) / PITCH_CLASSES) * RING_BARS;
-		const base = Math.floor(position) % RING_BARS;
+		const floored = Math.floor(position);
+		const base = floored % RING_BARS;
 		const next = (base + 1) % RING_BARS;
-		const fraction = position - Math.floor(position);
+		const fraction = position - floored;
 		powerBars[base] = (powerBars[base] ?? 0) + weightedPower * (1 - fraction);
 		powerBars[next] = (powerBars[next] ?? 0) + weightedPower * fraction;
 	}
@@ -110,53 +110,31 @@ export function barLevels(
 	for (let bar = 0; bar < RING_BARS; bar += 1) {
 		const power = powerBars[bar] ?? 0;
 		const db = 10 * Math.log10(power + FOLDED_EPSILON);
-		levels[bar] = Math.max(
-			0,
-			Math.min(1, (db - FOLDED_FLOOR_DB) / FOLDED_SPAN_DB),
-		);
+		levels[bar] = clamp01((db - FOLDED_FLOOR_DB) / FOLDED_SPAN_DB);
 	}
 	return levels;
 }
 
-export function waveformRms(samples: Float32Array): number {
-	let sum = 0;
-	for (const sample of samples) {
-		sum += sample * sample;
-	}
-	return Math.sqrt(sum / samples.length);
-}
-
-export function spectralCentroid(levels: number[]): number {
+// Hue driver: where the raw spectrum sits from dark (0) to bright (1).
+// Kept on the linear dB scale so wash reads in the middle; the folded
+// power scale behind barLevels would bunch everything at the top.
+export function spectralTint(spectrum: Float32Array): number {
 	let weighted = 0;
 	let total = 0;
-	for (const [index, level] of levels.entries()) {
-		weighted += index * level;
-		total += level;
-	}
-	return total <= 0 ? 0 : weighted / total / (levels.length - 1);
-}
-
-export function aWeightingDb(frequencyHz: number): number {
-	const reference = aWeightingRa(1000);
-	return (
-		20 * Math.log10(aWeightingRa(frequencyHz)) - 20 * Math.log10(reference)
-	);
-}
-
-export function pitchClassPosition(frequencyHz: number): number {
-	const semitonesFromA = 12 * Math.log2(frequencyHz / 440);
-	return ((semitonesFromA % PITCH_CLASSES) + PITCH_CLASSES) % PITCH_CLASSES;
-}
-
-export function linearBrightness(spectrum: Float32Array): number {
-	const normalized = new Array<number>(spectrum.length);
 	for (let i = 0; i < spectrum.length; i += 1) {
 		const db = spectrum[i] ?? Number.NEGATIVE_INFINITY;
-		normalized[i] = Math.max(0, Math.min(1, (db + 100) / 70));
+		const level = clamp01((db - LINEAR_FLOOR_DB) / LINEAR_SPAN_DB);
+		weighted += i * level;
+		total += level;
 	}
-	return spectralCentroid(normalized);
+	return total <= 0 || spectrum.length < 2
+		? 0
+		: weighted / total / (spectrum.length - 1);
 }
 
+// Saturate driver: how concentrated the folded levels are, as one minus
+// normalized entropy. Silence reads unfocused, wash near zero, a pure
+// tone near one.
 export function pitchFocus(levels: readonly number[]): number {
 	let sum = 0;
 	for (const level of levels) {
@@ -179,15 +157,24 @@ export function pitchFocus(levels: readonly number[]): number {
 	return 1 + entropy / Math.log(levels.length);
 }
 
-function aWeightingRa(frequencyHz: number): number {
-	const f2 = frequencyHz * frequencyHz;
-	const f4 = f2 * f2;
-	const numerator = 12194 * 12194 * f4;
-	const denominator =
-		(f2 + 20.6 * 20.6) *
-		Math.sqrt((f2 + 107.7 * 107.7) * (f2 + 737.9 * 737.9)) *
-		(f2 + 12194 * 12194);
-	return numerator / denominator;
+export function waveformRms(samples: Float32Array): number {
+	let sum = 0;
+	for (const sample of samples) {
+		sum += sample * sample;
+	}
+	return Math.sqrt(sum / samples.length);
+}
+
+export function aWeightingDb(frequencyHz: number): number {
+	return 20 * Math.log10(aWeightingRa(frequencyHz)) - A_WEIGHTING_REF_LOG;
+}
+
+export function pitchClassPosition(frequencyHz: number): number {
+	if (!(frequencyHz > 0)) {
+		throw new RangeError(`frequency must be positive, got ${frequencyHz}`);
+	}
+	const semitonesFromA = 12 * Math.log2(frequencyHz / 440);
+	return ((semitonesFromA % PITCH_CLASSES) + PITCH_CLASSES) % PITCH_CLASSES;
 }
 
 const REST_BAR = 6;
@@ -200,7 +187,29 @@ const FOLDED_FLOOR_DB = -90;
 const FOLDED_SPAN_DB = 60;
 const FOLDED_EPSILON = 1e-12;
 
+const LINEAR_FLOOR_DB = -100;
+const LINEAR_SPAN_DB = 70;
+
 const SILENCE: readonly number[] = new Array<number>(RING_BARS).fill(0);
+
+// Offset of the IEC 61672 curve so 1 kHz reads 0 dB; computed from the
+// same formula instead of a magic constant.
+const A_WEIGHTING_REF_LOG = 20 * Math.log10(aWeightingRa(1000));
+
+function aWeightingRa(frequencyHz: number): number {
+	const f2 = frequencyHz * frequencyHz;
+	const f4 = f2 * f2;
+	const numerator = 12194 * 12194 * f4;
+	const denominator =
+		(f2 + 20.6 * 20.6) *
+		Math.sqrt((f2 + 107.7 * 107.7) * (f2 + 737.9 * 737.9)) *
+		(f2 + 12194 * 12194);
+	return numerator / denominator;
+}
+
+function clamp01(value: number): number {
+	return Math.max(0, Math.min(1, value));
+}
 
 function easeBars(bars: number[], targets: readonly number[]): void {
 	for (let i = 0; i < RING_BARS; i += 1) {

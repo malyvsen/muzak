@@ -4,15 +4,22 @@ import {
 	BARS_PER_SEMITONE,
 	barLevels,
 	createVisualState,
-	linearBrightness,
 	PITCH_CLASSES,
 	pitchClassPosition,
 	pitchFocus,
 	RING_BARS,
-	spectralCentroid,
+	spectralTint,
 	updateVisuals,
 	waveformRms,
 } from "./visualizer";
+
+describe("ring density", () => {
+	test("keeps 96 bars at 8 per semitone", () => {
+		expect(PITCH_CLASSES).toBe(12);
+		expect(BARS_PER_SEMITONE).toBe(8);
+		expect(RING_BARS).toBe(96);
+	});
+});
 
 describe("barLevels", () => {
 	test("maps silence to zero and full scale to one", () => {
@@ -41,23 +48,44 @@ describe("barLevels", () => {
 	});
 
 	test("dims a low tone with A-weighting", () => {
-		const frequency = 110;
-		const db = -30;
-		const levels = barLevels(toneSpectrum(frequency, db), 48000);
-		const weighted = Math.max(...levels);
-		const bin = Math.round((frequency * TONE_BINS * 2) / 48000);
-		const actual = (bin * 48000) / (TONE_BINS * 2);
-		const position = (pitchClassPosition(actual) / 12) * RING_BARS;
-		const fraction = position - Math.floor(position);
-		const share = Math.max(1 - fraction, fraction);
-		const unweightedPower = 10 ** (db / 10) * share;
-		const unweighted = (10 * Math.log10(unweightedPower + 1e-12) + 90) / 60;
-		expect(weighted).toBeLessThan(unweighted);
+		// Both tones land on the same pitch class, so the low one reading
+		// lower is purely the weighting curve.
+		const low = Math.max(...barLevels(toneSpectrum(110, -30), 48000));
+		const mid = Math.max(...barLevels(toneSpectrum(440, -30), 48000));
+		expect(low).toBeLessThan(mid);
 	});
 
 	test("peaks a C4 tone near bar 24", () => {
 		const levels = barLevels(toneSpectrum(261.63, -30), 48000);
 		expect(Math.abs(argmax(levels) - 24)).toBeLessThanOrEqual(2);
+	});
+});
+
+describe("spectralTint", () => {
+	test("is silent-safe and centered for flat spectra", () => {
+		expect(spectralTint(new Float32Array(256).fill(-100))).toBe(0);
+		expect(spectralTint(new Float32Array(256).fill(-40))).toBeCloseTo(0.5, 5);
+	});
+});
+
+describe("pitchFocus", () => {
+	test("is unfocused for silence and wash", () => {
+		expect(pitchFocus(new Array(RING_BARS).fill(0))).toBe(0);
+		expect(pitchFocus(new Array(RING_BARS).fill(1))).toBeCloseTo(0, 5);
+	});
+
+	test("is fully focused for a single hot bar", () => {
+		const levels = new Array(RING_BARS).fill(0);
+		levels[0] = 1;
+		expect(pitchFocus(levels)).toBeCloseTo(1, 5);
+	});
+
+	test("is near one for a pure tone through barLevels", () => {
+		// Triangular splat shares a tone across two bars, so focus sits near
+		// 0.85 instead of 1.
+		expect(
+			pitchFocus(barLevels(toneSpectrum(440, -30), 48000)),
+		).toBeGreaterThan(0.8);
 	});
 });
 
@@ -91,51 +119,9 @@ describe("pitchClassPosition", () => {
 	test("maps C4 near 3 semitones above A", () => {
 		expect(Math.abs(pitchClassPosition(261.63) - 3)).toBeLessThan(0.05);
 	});
-});
 
-describe("ring density", () => {
-	test("keeps 96 bars at 8 per semitone", () => {
-		expect(PITCH_CLASSES).toBe(12);
-		expect(BARS_PER_SEMITONE).toBe(8);
-		expect(RING_BARS).toBe(PITCH_CLASSES * BARS_PER_SEMITONE);
-	});
-});
-
-describe("spectralCentroid", () => {
-	test("is silent-safe and centered for flat spectra", () => {
-		expect(spectralCentroid(new Array(RING_BARS).fill(0))).toBe(0);
-		expect(spectralCentroid(new Array(RING_BARS).fill(1))).toBe(0.5);
-	});
-});
-
-describe("linearBrightness", () => {
-	test("is silent-safe and centered for flat spectra", () => {
-		expect(linearBrightness(new Float32Array(256).fill(-100))).toBe(0);
-		expect(linearBrightness(new Float32Array(256).fill(-40))).toBeCloseTo(
-			0.5,
-			5,
-		);
-	});
-});
-
-describe("pitchFocus", () => {
-	test("is unfocused for silence and wash", () => {
-		expect(pitchFocus(new Array(RING_BARS).fill(0))).toBe(0);
-		expect(pitchFocus(new Array(RING_BARS).fill(1))).toBeCloseTo(0, 5);
-	});
-
-	test("is fully focused for a single hot bar", () => {
-		const levels = new Array(RING_BARS).fill(0);
-		levels[0] = 1;
-		expect(pitchFocus(levels)).toBeCloseTo(1, 5);
-	});
-
-	test("is near one for a pure tone through barLevels", () => {
-		const spectrum = new Float32Array(RING_BARS * 4).fill(-100);
-		spectrum[10] = -30;
-		// Triangular splat shares a tone across two bars, so focus sits near
-		// 0.85 instead of 1.
-		expect(pitchFocus(barLevels(spectrum, 48000))).toBeGreaterThan(0.8);
+	test("rejects non-positive frequencies", () => {
+		expect(() => pitchClassPosition(0)).toThrow(RangeError);
 	});
 });
 
