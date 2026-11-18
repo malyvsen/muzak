@@ -8,6 +8,7 @@ import {
 	type MusicEvent,
 	mulberry32,
 	nocturnePattern,
+	PENTATONIC,
 	patternForGenre,
 	pickPianoProgression,
 	playbackEvents,
@@ -545,6 +546,49 @@ describe("ambient character", () => {
 			).toBe(true);
 			expect(emitted.some((tone) => tone.voice === "trumpet")).toBe(false);
 		}
+	});
+
+	test("lead emits 1-3 sparse pentatonic pings", () => {
+		for (const seed of [1, 7, 42, 11, 12, 13]) {
+			const lead = leadLine("ambient", seed);
+			expect(lead.length).toBeGreaterThanOrEqual(1);
+			expect(lead.length).toBeLessThanOrEqual(3);
+			for (let index = 1; index < lead.length; index += 1) {
+				const previous = lead[index - 1];
+				const current = lead[index];
+				if (previous === undefined || current === undefined) {
+					throw new Error("Missing lead ping");
+				}
+				expect(current.time).toBeGreaterThan(previous.time);
+				expect(current.time - previous.time).toBeGreaterThanOrEqual(3);
+			}
+			for (const tone of lead) {
+				expect(tone.duration).toBeGreaterThanOrEqual(2);
+				expect(PENTATONIC).toContain(((tone.midi % 12) + 12) % 12);
+				expect(SCALE).toContain(((tone.midi % 12) + 12) % 12);
+				expectInLoop("ambient", tone);
+			}
+		}
+	});
+
+	test("lead swells mid-phrase above the edges", () => {
+		const mids: Tone[] = [];
+		const edges: Tone[] = [];
+		for (let seed = 1; seed <= 30; seed += 1) {
+			for (const tone of leadLine("ambient", seed)) {
+				const phase = tone.time % 8;
+				if (phase >= 3 && phase < 6) {
+					mids.push(tone);
+				} else {
+					edges.push(tone);
+				}
+			}
+		}
+		expect(mids.length).toBeGreaterThan(0);
+		expect(edges.length).toBeGreaterThan(0);
+		const mean = (group: Tone[]): number =>
+			group.reduce((sum, tone) => sum + tone.velocity, 0) / group.length;
+		expect(mean(mids)).toBeGreaterThan(mean(edges));
 	});
 });
 

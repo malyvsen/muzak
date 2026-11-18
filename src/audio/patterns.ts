@@ -20,6 +20,8 @@ export type MusicEvent =
 
 export const SCALE: readonly number[] = [0, 2, 4, 5, 7, 9, 11];
 
+export const PENTATONIC: readonly number[] = [0, 2, 4, 7, 9];
+
 const ROOT_MIDI = 60;
 
 const CHORDS: readonly (readonly number[])[] = [
@@ -30,8 +32,6 @@ const CHORDS: readonly (readonly number[])[] = [
 ];
 
 const BASS_ROOTS: readonly number[] = [36, 33, 29, 31];
-
-const MEANDER: readonly number[] = [-2, -1, 1, 2];
 
 export const LOOP_BEATS: Record<GenreId, number> = {
 	invention: 16,
@@ -292,21 +292,7 @@ export function trumpetDoubling(events: MusicEvent[]): MusicEvent[] {
 
 export function ambientPattern(rng: Rng): MusicEvent[] {
 	const harmony = ambientHoverHarmony(rng);
-	const events = ambientPadBed(harmony);
-	let degree = 7 + Math.floor(rng() * 7);
-	const pings = 2 + Math.floor(rng() * 2);
-	for (let i = 0; i < pings; i += 1) {
-		degree += pick(rng, MEANDER);
-		events.push({
-			duration: 2,
-			kind: "tone",
-			midi: degreeToMidi(degree, ROOT_MIDI + 24),
-			time: Math.floor(rng() * 16),
-			velocity: 0.25,
-			voice: "lead",
-		});
-	}
-	return events;
+	return [...ambientPadBed(harmony), ...ambientLead(rng)];
 }
 
 function ambientHoverHarmony(rng: Rng): PianoFunction[] {
@@ -356,6 +342,42 @@ function ambientPadBed(harmony: readonly PianoFunction[]): MusicEvent[] {
 		}
 	}
 	return events;
+}
+
+const PENTA_STEPS: readonly number[] = [-1, 1];
+
+function pentaToMidi(degree: number, base: number): number {
+	const steps = PENTATONIC.length;
+	const octave = Math.floor(degree / steps);
+	const step = ((degree % steps) + steps) % steps;
+	return base + octave * 12 + at(PENTATONIC, step);
+}
+
+function ambientLead(rng: Rng): MusicEvent[] {
+	const count = 1 + Math.floor(rng() * 3);
+	let times: number[];
+	if (count === 1) {
+		times = [Math.floor(rng() * 16)];
+	} else if (count === 2) {
+		const first = Math.floor(rng() * 11);
+		times = [first, first + 3 + Math.floor(rng() * (13 - first))];
+	} else {
+		const first = Math.floor(rng() * 7);
+		const second = first + 3 + Math.floor(rng() * 4);
+		times = [first, second, second + 3 + Math.floor(rng() * (13 - second))];
+	}
+	let degree = 5 + Math.floor(rng() * 3);
+	return times.map((time) => {
+		degree += pick(rng, PENTA_STEPS);
+		return {
+			duration: 2 + Math.floor(rng() * 3),
+			kind: "tone",
+			midi: pentaToMidi(degree, ROOT_MIDI + 24),
+			time,
+			velocity: 0.2 + 0.1 * phraseArch(time),
+			voice: "lead",
+		} as const;
+	});
 }
 
 const TECHNO_BARS: readonly { chord: readonly number[]; root: number }[] = [
