@@ -50,6 +50,9 @@ describe("sample manifest", () => {
 		expect(nearestSampleMidi(SAMPLE_MAPS.trumpet, 71)).toBe(70);
 		expect(nearestSampleMidi(SAMPLE_MAPS.trumpet, 76)).toBe(77);
 		expect(nearestSampleMidi(SAMPLE_MAPS.trumpet, 79)).toBe(77);
+		expect(nearestSampleMidi(SAMPLE_MAPS.violin, 72)).toBe(72);
+		expect(nearestSampleMidi(SAMPLE_MAPS.violin, 78)).toBe(79);
+		expect(nearestSampleMidi(SAMPLE_MAPS.violin, 83)).toBe(84);
 	});
 
 	test("stays under the bundle budget", () => {

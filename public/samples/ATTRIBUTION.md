@@ -66,3 +66,24 @@ file lists live in `SAMPLE_MAPS` (`src/audio/samples.ts`); coverage and the
 - Upstream base:
   `https://raw.githubusercontent.com/sgossner/VSCO-2-CE/master/Brass/Trumpet/susvib/`
   (`#` URL-encoded as `%23`)
+
+## Violin — `samples/violin/`
+
+- Source: VSCO-2-CE, solo violin arco with vibrato (soft `p` layer), via
+  <https://github.com/sgossner/VSCO-2-CE/tree/master/Strings/Solo%20Violin/Arco%20Vib>
+- Recorded by Sam Gossner & Simon Dalzell; sample cutting by
+  Elan Hickler / Soundemote
+- License: CC0 1.0 Universal
+- Source WAVs (soft `p` velocity layer), converted to mono
+  128 kbps MP3 with the same `ffmpeg` invocation as bass:
+
+| MP3      | Source WAV               |
+| -------- | ------------------------ |
+| `C5.mp3` | `LLVln_ArcoVib_C5_p.wav` |
+| `E5.mp3` | `LLVln_ArcoVib_E5_p.wav` |
+| `G5.mp3` | `LLVln_ArcoVib_G5_p.wav` |
+| `A5.mp3` | `LLVln_ArcoVib_A5_p.wav` |
+| `C6.mp3` | `LLVln_ArcoVib_C6_p.wav` |
+
+- Upstream base:
+  `https://raw.githubusercontent.com/sgossner/VSCO-2-CE/master/Strings/Solo%20Violin/Arco%20Vib/`

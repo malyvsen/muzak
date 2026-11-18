@@ -1,4 +1,4 @@
-export type SampleInstrument = "bass" | "piano" | "trumpet";
+export type SampleInstrument = "bass" | "piano" | "trumpet" | "violin";
 
 export type SampleMap = Record<string, string>;
 
@@ -44,15 +44,25 @@ const TRUMPET_MAP: SampleMap = {
 	A5: "A5.mp3",
 };
 
+const VIOLIN_MAP: SampleMap = {
+	C5: "C5.mp3",
+	E5: "E5.mp3",
+	G5: "G5.mp3",
+	A5: "A5.mp3",
+	C6: "C6.mp3",
+};
+
 export const SAMPLE_MAPS: Record<SampleInstrument, SampleMap> = {
 	bass: BASS_MAP,
 	piano: PIANO_MAP,
 	trumpet: TRUMPET_MAP,
+	violin: VIOLIN_MAP,
 };
 
 // Lowest and highest MIDI each instrument must render. Piano spans the
 // piano lines and the jazz comp; bass spans the walking line with octave
-// lifts; trumpet spans the octave-down tops of the jazz comp stabs.
+// lifts; trumpet spans the octave-down tops of the jazz comp stabs;
+// violin spans the sonatina lead line (degrees 7–14 over base 60).
 export const SAMPLE_RANGES: Record<
 	SampleInstrument,
 	{ low: number; high: number }
@@ -60,6 +70,7 @@ export const SAMPLE_RANGES: Record<
 	bass: { low: 29, high: 48 },
 	piano: { low: 60, high: 91 },
 	trumpet: { low: 71, high: 79 },
+	violin: { low: 72, high: 84 },
 };
 
 export const SAMPLE_BUDGET_BYTES = 20 * 1024 * 1024;
