@@ -12,12 +12,15 @@ import {
 	pickPianoProgression,
 	playbackEvents,
 	SCALE,
+	SEVENTH_TONES,
 	sonatinaPattern,
 	stepPianoMelody,
 	technoPattern,
 	trumpetDoubling,
 	type Voice,
 } from "./patterns";
+
+type Tone = Extract<MusicEvent, { kind: "tone" }>;
 
 const patternIds: GenreId[] = [
 	"invention",
@@ -28,31 +31,64 @@ const patternIds: GenreId[] = [
 	"techno",
 ];
 
+function tones(id: GenreId, seed: number): Tone[] {
+	return patternForGenre(id)(mulberry32(seed)).filter(
+		(event): event is Tone => event.kind === "tone",
+	);
+}
+
+function byTime(events: Tone[]): Tone[] {
+	return [...events].sort((a, b) => a.time - b.time);
+}
+
+function leadLine(id: GenreId, seed: number): Tone[] {
+	return byTime(tones(id, seed).filter((tone) => tone.voice === "lead"));
+}
+
+function bassLine(id: GenreId, seed: number): Tone[] {
+	return byTime(tones(id, seed).filter((tone) => tone.voice === "bass"));
+}
+
+function expectInLoop(id: GenreId, tone: Tone): void {
+	expect(tone.time).toBeGreaterThanOrEqual(0);
+	expect(tone.time).toBeLessThan(LOOP_BEATS[id]);
+	expect(tone.duration).toBeGreaterThan(0);
+	expect(tone.velocity).toBeGreaterThan(0);
+	expect(tone.velocity).toBeLessThanOrEqual(1);
+}
+
 describe("generative patterns", () => {
-	test("every emitted pitch stays in-scale", () => {
-		for (const id of patternIds) {
-			const beats = LOOP_BEATS[id];
+	test("diatonic patterns stay in-scale", () => {
+		for (const id of [
+			"invention",
+			"sonatina",
+			"jazz",
+			"ambient",
+			"techno",
+		] as const) {
 			for (const seed of [1, 7, 42]) {
-				const events = patternForGenre(id)(mulberry32(seed));
-				const tones = events.filter((event) => event.kind === "tone");
-				expect(tones.length).toBeGreaterThan(0);
-				for (const tone of tones) {
-					const pc = ((tone.midi % 12) + 12) % 12;
-					if (id === "nocturne" && tone.voice === "lead") {
-						const inScale = (SCALE as readonly number[]).includes(pc);
-						const belowScale = (SCALE as readonly number[]).includes(
-							(pc + 1) % 12,
-						);
-						expect(inScale || belowScale).toBe(true);
-					} else {
-						expect(SCALE).toContain(pc);
-					}
-					expect(tone.time).toBeGreaterThanOrEqual(0);
-					expect(tone.time).toBeLessThan(beats);
-					expect(tone.duration).toBeGreaterThan(0);
-					expect(tone.velocity).toBeGreaterThan(0);
-					expect(tone.velocity).toBeLessThanOrEqual(1);
+				const emitted = tones(id, seed);
+				expect(emitted.length).toBeGreaterThan(0);
+				for (const tone of emitted) {
+					expect(SCALE).toContain(((tone.midi % 12) + 12) % 12);
+					expectInLoop(id, tone);
 				}
+			}
+		}
+	});
+
+	test("nocturne pairs an in-scale bass with an ornamented lead", () => {
+		for (const seed of [1, 7, 42]) {
+			for (const tone of bassLine("nocturne", seed)) {
+				expect(SCALE).toContain(((tone.midi % 12) + 12) % 12);
+				expectInLoop("nocturne", tone);
+			}
+			for (const tone of leadLine("nocturne", seed)) {
+				const pc = ((tone.midi % 12) + 12) % 12;
+				const inScale = (SCALE as readonly number[]).includes(pc);
+				const belowScale = (SCALE as readonly number[]).includes((pc + 1) % 12);
+				expect(inScale || belowScale).toBe(true);
+				expectInLoop("nocturne", tone);
 			}
 		}
 	});
@@ -67,11 +103,7 @@ describe("generative patterns", () => {
 			techno: ["bass", "lead"],
 		};
 		for (const id of patternIds) {
-			const voices = new Set(
-				patternForGenre(id)(mulberry32(3))
-					.filter((event) => event.kind === "tone")
-					.map((tone) => tone.voice),
-			);
+			const voices = new Set(tones(id, 3).map((tone) => tone.voice));
 			expect([...voices].sort()).toEqual(expected[id]);
 		}
 	});
@@ -261,17 +293,11 @@ describe("piano helpers", () => {
 	});
 
 	test("melody stepper lands chord tones on strong beats", () => {
-		const chordTones: Record<string, number[]> = {
-			I: [0, 2, 4, 6],
-			vi: [5, 0, 2, 4],
-			IV: [3, 5, 0, 2],
-			V: [4, 6, 1, 3],
-		};
 		for (const func of ["I", "vi", "IV", "V"] as const) {
 			for (const seed of [1, 7, 42]) {
 				const rng = mulberry32(seed);
 				const next = stepPianoMelody(rng, 10, func, true);
-				expect(chordTones[func]).toContain(((next % 7) + 7) % 7);
+				expect(SEVENTH_TONES[func]).toContain(((next % 7) + 7) % 7);
 			}
 		}
 	});
@@ -292,13 +318,12 @@ describe("piano helpers", () => {
 describe("invention character", () => {
 	test("stays on the eighth-note grid with both voices", () => {
 		for (const seed of [1, 7, 42]) {
-			const events = inventionPattern(mulberry32(seed));
-			const tones = events.filter((event) => event.kind === "tone");
-			expect(tones.length).toBeGreaterThan(0);
-			const voices = new Set(tones.map((tone) => tone.voice));
+			const emitted = tones("invention", seed);
+			expect(emitted.length).toBeGreaterThan(0);
+			const voices = new Set(emitted.map((tone) => tone.voice));
 			expect(voices).toContain("bass");
 			expect(voices).toContain("lead");
-			for (const tone of tones) {
+			for (const tone of emitted) {
 				expect(
 					Math.abs(tone.time * 2 - Math.round(tone.time * 2)),
 				).toBeLessThan(1e-9);
@@ -308,10 +333,7 @@ describe("invention character", () => {
 
 	test("reuses the bar-1 motif transposed in later bars", () => {
 		for (const seed of [1, 7, 42]) {
-			const leads = inventionPattern(mulberry32(seed))
-				.filter((event) => event.kind === "tone")
-				.filter((tone) => tone.voice === "lead")
-				.sort((a, b) => a.time - b.time);
+			const leads = leadLine("invention", seed);
 			const bars: number[][] = [];
 			for (let bar = 0; bar < 4; bar += 1) {
 				const pitches = leads
@@ -340,23 +362,19 @@ describe("sonatina character", () => {
 	test("spans the full 32-beat loop", () => {
 		expect(LOOP_BEATS.sonatina).toBe(32);
 		for (const seed of [1, 7, 42]) {
-			const events = sonatinaPattern(mulberry32(seed));
-			const tones = events.filter((event) => event.kind === "tone");
-			expect(tones.length).toBeGreaterThan(0);
-			const times = tones.map((tone) => tone.time);
+			const emitted = tones("sonatina", seed);
+			expect(emitted.length).toBeGreaterThan(0);
+			const times = emitted.map((tone) => tone.time);
 			expect(Math.max(...times)).toBeLessThan(32);
 			expect(Math.max(...times)).toBeGreaterThanOrEqual(30);
-			const lastBar = tones.filter((tone) => tone.time >= 28);
+			const lastBar = emitted.filter((tone) => tone.time >= 28);
 			expect(lastBar.length).toBeGreaterThan(0);
 		}
 	});
 
 	test("bass runs Alberti groups with lowest-first contour", () => {
 		for (const seed of [1, 7, 42]) {
-			const bass = sonatinaPattern(mulberry32(seed))
-				.filter((event) => event.kind === "tone")
-				.filter((tone) => tone.voice === "bass")
-				.sort((a, b) => a.time - b.time);
+			const bass = bassLine("sonatina", seed);
 			expect(bass.length).toBe(64);
 			for (let bar = 0; bar < 8; bar += 1) {
 				const pitches = bass
@@ -372,10 +390,7 @@ describe("sonatina character", () => {
 
 	test("hits half cadence at bar 4 and authentic cadence at bar 8", () => {
 		for (const seed of [1, 7, 42]) {
-			const bass = sonatinaPattern(mulberry32(seed))
-				.filter((event) => event.kind === "tone")
-				.filter((tone) => tone.voice === "bass")
-				.sort((a, b) => a.time - b.time);
+			const bass = bassLine("sonatina", seed);
 			const atBar = (bar: number): number => {
 				const tone = bass.find(
 					(candidate) => Math.abs(candidate.time - bar * 4) < 1e-9,
@@ -394,9 +409,7 @@ describe("sonatina character", () => {
 describe("nocturne character", () => {
 	test("bass rolls on triplet offsets", () => {
 		for (const seed of [1, 7, 42]) {
-			const bass = nocturnePattern(mulberry32(seed))
-				.filter((event) => event.kind === "tone")
-				.filter((tone) => tone.voice === "bass");
+			const bass = bassLine("nocturne", seed);
 			const triplets = bass.filter(
 				(tone) =>
 					Math.abs(tone.time * 3 - Math.round(tone.time * 3)) < 1e-9 &&
@@ -408,10 +421,7 @@ describe("nocturne character", () => {
 
 	test("chromatic lead tones resolve up by semitone", () => {
 		for (const seed of [1, 7, 42]) {
-			const lead = nocturnePattern(mulberry32(seed))
-				.filter((event) => event.kind === "tone")
-				.filter((tone) => tone.voice === "lead")
-				.sort((a, b) => a.time - b.time);
+			const lead = leadLine("nocturne", seed);
 			const chromatics: number[] = [];
 			for (let index = 0; index < lead.length; index += 1) {
 				const tone = lead[index];
@@ -437,9 +447,7 @@ describe("nocturne character", () => {
 
 	test("mid-phrase velocity arches above the edges", () => {
 		for (const seed of [1, 7, 42]) {
-			const lead = nocturnePattern(mulberry32(seed))
-				.filter((event) => event.kind === "tone")
-				.filter((tone) => tone.voice === "lead");
+			const lead = leadLine("nocturne", seed);
 			const inHalf = (time: number, half: number): boolean =>
 				time >= half * 8 && time < half * 8 + 8;
 			for (const half of [0, 1]) {
@@ -453,8 +461,9 @@ describe("nocturne character", () => {
 						inHalf(tone.time, half) && ((t >= 0 && t < 2) || (t >= 6 && t < 8))
 					);
 				});
-				const mean = (tones: { velocity: number }[]): number =>
-					tones.reduce((sum, tone) => sum + tone.velocity, 0) / tones.length;
+				const mean = (tremolo: { velocity: number }[]): number =>
+					tremolo.reduce((sum, tone) => sum + tone.velocity, 0) /
+					tremolo.length;
 				expect(middle.length).toBeGreaterThan(0);
 				expect(edges.length).toBeGreaterThan(0);
 				expect(mean(middle)).toBeGreaterThan(mean(edges));
@@ -464,10 +473,7 @@ describe("nocturne character", () => {
 
 	test("final melody note is the longest", () => {
 		for (const seed of [1, 7, 42]) {
-			const lead = nocturnePattern(mulberry32(seed))
-				.filter((event) => event.kind === "tone")
-				.filter((tone) => tone.voice === "lead")
-				.sort((a, b) => a.time - b.time);
+			const lead = leadLine("nocturne", seed);
 			const last = lead[lead.length - 1];
 			if (last === undefined) {
 				throw new Error("Missing final lead tone");

@@ -2,10 +2,8 @@ import type * as Tone from "tone";
 import { beforeEach, describe, expect, type Mock, test, vi } from "vitest";
 import {
 	buildAmbient,
-	buildInvention,
 	buildJazz,
-	buildNocturne,
-	buildSonatina,
+	buildPiano,
 	buildTechno,
 	Engine,
 	volumeToDb,
@@ -191,23 +189,14 @@ describe("Engine", () => {
 		expect(engine.getAnalyser()).not.toBeNull();
 	});
 
-	test("nocturne start loads only the piano sampler", async () => {
-		await new Engine().start("nocturne");
-		expect(samplerMocks.ensureSampler).toHaveBeenCalledTimes(1);
-		expect(samplerMocks.ensureSampler).toHaveBeenCalledWith("piano");
-	});
-
-	test("invention start loads only the piano sampler", async () => {
-		await new Engine().start("invention");
-		expect(samplerMocks.ensureSampler).toHaveBeenCalledTimes(1);
-		expect(samplerMocks.ensureSampler).toHaveBeenCalledWith("piano");
-	});
-
-	test("sonatina start loads only the piano sampler", async () => {
-		await new Engine().start("sonatina");
-		expect(samplerMocks.ensureSampler).toHaveBeenCalledTimes(1);
-		expect(samplerMocks.ensureSampler).toHaveBeenCalledWith("piano");
-	});
+	test.each(["invention", "sonatina", "nocturne"] as GenreId[])(
+		"%s start loads only the piano sampler",
+		async (id) => {
+			await new Engine().start(id);
+			expect(samplerMocks.ensureSampler).toHaveBeenCalledTimes(1);
+			expect(samplerMocks.ensureSampler).toHaveBeenCalledWith("piano");
+		},
+	);
 
 	test("jazz start loads piano, bass, and trumpet", async () => {
 		await new Engine().start("jazz");
@@ -269,8 +258,8 @@ describe("voices", () => {
 	const master = {} as Tone.Gain;
 	const reverb = {} as Tone.Reverb;
 
-	test("nocturne lead plays through the piano sampler", () => {
-		const voices = buildNocturne(master, reverb, spb, toSampler(piano));
+	test("piano lead plays through the piano sampler", () => {
+		const voices = buildPiano(master, reverb, spb, toSampler(piano));
 		voices.trigger(toneEvent(60, "lead"), 12.5);
 		expect(piano.triggerAttackRelease).toHaveBeenCalledTimes(1);
 		expect(piano.triggerAttackRelease).toHaveBeenCalledWith(
@@ -286,20 +275,10 @@ describe("voices", () => {
 		expect(piano.dispose).not.toHaveBeenCalled();
 	});
 
-	test("invention voices play through the piano sampler", () => {
-		const voices = buildInvention(master, reverb, spb, toSampler(piano));
+	test("piano voices play both registers through the shared sampler", () => {
+		const voices = buildPiano(master, reverb, spb, toSampler(piano));
 		voices.trigger(toneEvent(60, "lead"), 12.5);
 		voices.trigger(toneEvent(48, "bass"), 12.5);
-		expect(piano.triggerAttackRelease).toHaveBeenCalledTimes(2);
-		voices.dispose();
-		expect(piano.disconnect).toHaveBeenCalledTimes(2);
-		expect(piano.dispose).not.toHaveBeenCalled();
-	});
-
-	test("sonatina voices play through the piano sampler", () => {
-		const voices = buildSonatina(master, reverb, spb, toSampler(piano));
-		voices.trigger(toneEvent(60, "lead"), 12.5);
-		voices.trigger(toneEvent(36, "bass"), 12.5);
 		expect(piano.triggerAttackRelease).toHaveBeenCalledTimes(2);
 		voices.dispose();
 		expect(piano.disconnect).toHaveBeenCalledTimes(2);

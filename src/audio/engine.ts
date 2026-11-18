@@ -101,19 +101,11 @@ export class Engine {
 		Tone.getTransport().bpm.value = genre.bpm;
 		const spb = 60 / genre.bpm;
 		switch (genre.id) {
-			case "invention": {
-				const piano = await ensureSampler("piano");
-				this.voices = buildInvention(master, reverb, spb, piano);
-				break;
-			}
-			case "sonatina": {
-				const piano = await ensureSampler("piano");
-				this.voices = buildSonatina(master, reverb, spb, piano);
-				break;
-			}
+			case "invention":
+			case "sonatina":
 			case "nocturne": {
 				const piano = await ensureSampler("piano");
-				this.voices = buildNocturne(master, reverb, spb, piano);
+				this.voices = buildPiano(master, reverb, spb, piano);
 				break;
 			}
 			case "jazz": {
@@ -198,29 +190,7 @@ function triggerTone(
 	);
 }
 
-export function buildInvention(
-	master: Tone.Gain,
-	reverb: Tone.Reverb,
-	spb: number,
-	piano: Tone.Sampler,
-): VoiceSet {
-	piano.connect(master);
-	piano.connect(reverb);
-	return {
-		dispose: () => {
-			piano.disconnect(master);
-			piano.disconnect(reverb);
-		},
-		trigger: (event, time) => {
-			if (event.kind !== "tone") {
-				return;
-			}
-			triggerTone(piano, event.midi, event.duration, spb, time, event.velocity);
-		},
-	};
-}
-
-export function buildNocturne(
+export function buildPiano(
 	master: Tone.Gain,
 	reverb: Tone.Reverb,
 	spb: number,
@@ -290,28 +260,6 @@ export function buildJazz(
 					time,
 					event.velocity,
 				);
-				return;
-			}
-			triggerTone(piano, event.midi, event.duration, spb, time, event.velocity);
-		},
-	};
-}
-
-export function buildSonatina(
-	master: Tone.Gain,
-	reverb: Tone.Reverb,
-	spb: number,
-	piano: Tone.Sampler,
-): VoiceSet {
-	piano.connect(master);
-	piano.connect(reverb);
-	return {
-		dispose: () => {
-			piano.disconnect(master);
-			piano.disconnect(reverb);
-		},
-		trigger: (event, time) => {
-			if (event.kind !== "tone") {
 				return;
 			}
 			triggerTone(piano, event.midi, event.duration, spb, time, event.velocity);
