@@ -4,6 +4,7 @@ import {
 	LOOP_BEATS,
 	type MusicEvent,
 	mulberry32,
+	orderEventsByTime,
 	patternForGenre,
 	playbackEvents,
 	type Rng,
@@ -27,15 +28,24 @@ export class Engine {
 	private volume = 70;
 
 	async start(): Promise<void> {
+		let generation = 0;
 		try {
 			await Tone.start();
 			// The engine's current genre is the single source of truth:
 			// selections made while stopped (or mid-load) are already here.
 			this.ensureGraph();
 			this.playing = true;
+			// Claim the generation after Tone.start resolves, so a setGenre
+			// landing before that only retunes the pending start.
 			this.generation += 1;
-			await this.rebuild(this.generation);
+			generation = this.generation;
+			await this.rebuild(generation);
 		} catch (error) {
+			// A newer start or genre switch already superseded this one;
+			// only clear the flag when nothing newer is in flight.
+			if (generation === this.generation) {
+				this.playing = false;
+			}
 			console.error("Failed to start playback", error);
 			throw error;
 		}
@@ -79,6 +89,10 @@ export class Engine {
 
 	getAnalyser(): { fft: Tone.Analyser; waveform: Tone.Analyser } | null {
 		return this.analysers;
+	}
+
+	getGenreId(): GenreId {
+		return this.genreId;
 	}
 
 	private ensureGraph(): void {
@@ -150,19 +164,18 @@ export class Engine {
 				throw new Error(`Unknown genre: ${String(exhaustive)}`);
 			}
 		}
-		const built = voices;
 		const loop = new Tone.Loop((time) => {
 			const pattern = patternForGenre(genre.id)(this.rng);
-			dispatchEvents(built, playbackEvents(genre.id, pattern), time, spb);
+			dispatchEvents(voices, playbackEvents(genre.id, pattern), time, spb);
 		}, LOOP_BEATS[genre.id] * spb);
 		return {
 			bpm: genre.bpm,
 			dispose: () => {
 				loop.dispose();
-				built.dispose();
+				voices.dispose();
 			},
 			loop,
-			voices: built,
+			voices,
 		};
 	}
 
@@ -171,12 +184,10 @@ export class Engine {
 		this.voices = prepared.voices;
 		this.loop = prepared.loop;
 		Tone.getTransport().bpm.value = prepared.bpm;
-		if (this.playing) {
-			this.loop.start(0);
-			if (!this.transportRunning) {
-				Tone.getTransport().start();
-				this.transportRunning = true;
-			}
+		this.loop.start(0);
+		if (!this.transportRunning) {
+			Tone.getTransport().start();
+			this.transportRunning = true;
 		}
 	}
 
@@ -194,14 +205,8 @@ export function volumeToDb(value: number): number {
 	return clamped <= 0 ? -Infinity : Tone.gainToDb(clamped / 100);
 }
 
-// The single choke point for note scheduling: the Loop callback is the only
-// caller of VoiceSet.trigger, and it goes through here. Tone's monophonic
-// voices assert non-decreasing start times, so patterns emit in any order
-// and this sort makes out-of-order dispatch unrepresentable.
-export function orderEventsByTime(events: readonly MusicEvent[]): MusicEvent[] {
-	return [...events].sort((a, b) => a.time - b.time);
-}
-
+// The single choke point for note scheduling: the Loop callback is the
+// only caller of VoiceSet.trigger, and it goes through here.
 export function dispatchEvents(
 	voices: VoiceSet,
 	events: readonly MusicEvent[],

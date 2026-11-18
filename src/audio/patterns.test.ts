@@ -8,6 +8,7 @@ import {
 	type MusicEvent,
 	mulberry32,
 	nocturnePattern,
+	orderEventsByTime,
 	PENTATONIC,
 	patternForGenre,
 	pickPianoProgression,
@@ -264,6 +265,19 @@ describe("playbackEvents", () => {
 		] as GenreId[]) {
 			expect(playbackEvents(id, pattern)).toBe(pattern);
 		}
+	});
+});
+
+describe("orderEventsByTime", () => {
+	test("sorts events by time without mutating the input", () => {
+		const late = toneEvent(74, "lead", 14 * 0.25);
+		const early = toneEvent(76, "lead", 3 * 0.25);
+		const events: MusicEvent[] = [late, early];
+		expect(orderEventsByTime(events).map((event) => event.time)).toEqual([
+			3 * 0.25,
+			14 * 0.25,
+		]);
+		expect(events).toEqual([late, early]);
 	});
 });
 

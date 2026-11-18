@@ -7,7 +7,6 @@ import {
 	buildTechno,
 	dispatchEvents,
 	Engine,
-	orderEventsByTime,
 	type VoiceSet,
 	volumeToDb,
 } from "./engine";
@@ -573,10 +572,6 @@ describe("voices", () => {
 					voice: "lead",
 				},
 			];
-			expect(orderEventsByTime(events).map((event) => event.time)).toEqual([
-				3 * 0.25,
-				14 * 0.25,
-			]);
 			const seen = recordDispatch(events);
 			expect(seen.map((entry) => entry.time)).toEqual([
 				100 + 3 * 0.25 * spb,

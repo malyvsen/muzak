@@ -260,6 +260,12 @@ export function playbackEvents(
 	return id === "jazz" ? [...pattern, ...trumpetDoubling(pattern)] : pattern;
 }
 
+// Patterns emit in any order, but Tone's monophonic voices assert
+// non-decreasing start times, so the engine dispatches through this sort.
+export function orderEventsByTime(events: readonly MusicEvent[]): MusicEvent[] {
+	return [...events].sort((a, b) => a.time - b.time);
+}
+
 export function trumpetDoubling(events: MusicEvent[]): MusicEvent[] {
 	const tops = new Map<
 		number,

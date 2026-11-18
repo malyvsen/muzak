@@ -16,7 +16,7 @@ export function App() {
 	const orbRef = useRef<HTMLDivElement | null>(null);
 	const vizRef = useRef<VisualState | null>(null);
 
-	const [genreId, setGenreId] = useState<GenreId>("ambient");
+	const [genreId, setGenreId] = useState<GenreId>(() => engine.getGenreId());
 	const [playing, setPlaying] = useState(false);
 	const [volume, setVolumeState] = useState(70);
 	const [elapsed, setElapsed] = useState(0);
