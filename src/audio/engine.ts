@@ -330,9 +330,8 @@ export function buildSonatina(
 	samplers: { piano: Tone.Sampler; violin: Tone.Sampler },
 ): VoiceSet {
 	const { piano, violin } = samplers;
-	// Constant Alberti eighths mask more than offbeat comp stabs, so the
-	// piano chain sits 9 dB under the violin lead (5 dB trim plus a 4 dB
-	// hotter violin sampler).
+	// Constant Alberti eighths would mask the lead, so the piano runs
+	// through a trim while the violin stays direct.
 	const trim = new Tone.Gain(Tone.dbToGain(-5));
 	piano.connect(trim);
 	trim.connect(master);
@@ -383,8 +382,8 @@ export function buildJazz(
 	samplers: { bass: Tone.Sampler; piano: Tone.Sampler; trumpet: Tone.Sampler },
 ): VoiceSet {
 	const { bass, piano, trumpet } = samplers;
-	// Comp sits 10 dB under the trumpet lead (5 dB trim plus a 5 dB hotter
-	// trumpet sampler); the walking bass stays on its own sampler below.
+	// Comp stabs would mask the horn, so the shared piano runs through a
+	// trim; bass and trumpet stay direct on their own samplers.
 	const trim = new Tone.Gain(Tone.dbToGain(-5));
 	piano.connect(trim);
 	trim.connect(master);

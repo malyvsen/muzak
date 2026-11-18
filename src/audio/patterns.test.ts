@@ -67,6 +67,10 @@ function expectInLoop(id: GenreId, tone: Tone): void {
 	expect(tone.velocity).toBeLessThanOrEqual(1);
 }
 
+function meanVelocity(tones: Tone[]): number {
+	return tones.reduce((sum, tone) => sum + tone.velocity, 0) / tones.length;
+}
+
 function pitchClass(midi: number): number {
 	return ((midi % 12) + 12) % 12;
 }
@@ -322,6 +326,16 @@ describe("jazz trumpet lead", () => {
 		expect(trumpetLine(9)).toEqual(trumpetLine(9));
 		expect(trumpetLine(11)).not.toEqual(trumpetLine(12));
 	});
+
+	test("trumpet averages above the comp stabs", () => {
+		const trumpet: Tone[] = [];
+		const comp: Tone[] = [];
+		for (let seed = 1; seed <= 50; seed += 1) {
+			trumpet.push(...trumpetLine(seed));
+			comp.push(...leadLine("jazz", seed));
+		}
+		expect(meanVelocity(trumpet)).toBeGreaterThan(meanVelocity(comp));
+	});
 });
 
 describe("orderEventsByTime", () => {
@@ -524,6 +538,16 @@ describe("sonatina character", () => {
 			expect(atBar(7) % 12).toBe(0);
 		}
 	});
+
+	test("lead averages above the Alberti bass", () => {
+		const lead: Tone[] = [];
+		const bass: Tone[] = [];
+		for (let seed = 1; seed <= 50; seed += 1) {
+			lead.push(...leadLine("sonatina", seed));
+			bass.push(...bassLine("sonatina", seed));
+		}
+		expect(meanVelocity(lead)).toBeGreaterThan(meanVelocity(bass));
+	});
 });
 
 describe("jazz turnaround form", () => {
@@ -697,34 +721,6 @@ describe("jazz comp", () => {
 				}
 			}
 		}
-	});
-});
-
-describe("lead balance", () => {
-	function meanVelocity(id: GenreId, voice: Voice): number {
-		let sum = 0;
-		let count = 0;
-		for (let seed = 1; seed <= 50; seed += 1) {
-			for (const event of patternForGenre(id)(mulberry32(seed))) {
-				if (event.kind === "tone" && event.voice === voice) {
-					sum += event.velocity;
-					count += 1;
-				}
-			}
-		}
-		return sum / count;
-	}
-
-	test("sonatina lead averages above the Alberti bass", () => {
-		expect(meanVelocity("sonatina", "lead")).toBeGreaterThan(
-			meanVelocity("sonatina", "bass"),
-		);
-	});
-
-	test("jazz trumpet averages above the comp stabs", () => {
-		expect(meanVelocity("jazz", "trumpet")).toBeGreaterThan(
-			meanVelocity("jazz", "lead"),
-		);
 	});
 });
 

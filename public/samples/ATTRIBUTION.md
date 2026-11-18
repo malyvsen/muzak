@@ -52,7 +52,7 @@ file lists live in `SAMPLE_MAPS` (`src/audio/samples.ts`); coverage and the
 - Recorded by Sam Gossner & Simon Dalzell; sample cutting by
   Elan Hickler / Soundemote
 - License: CC0 1.0 Universal
-- Source WAVs (`v2_rr1` louder velocity layer), converted to mono
+- Source WAVs (`v2_rr1` velocity layer), converted to mono
   128 kbps MP3 with the same `ffmpeg` invocation as bass:
 
 | MP3       | Source WAV                            |

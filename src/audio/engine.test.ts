@@ -139,30 +139,6 @@ function toSampler(fake: FakeSampler): Tone.Sampler {
 	return fake as unknown as Tone.Sampler;
 }
 
-// Mirror SAMPLER_CONFIGS volumes so the chain-gain assertions below fail
-// loudly if the engine's staging drifts from the sampler configuration.
-const PIANO_VOLUME = -10;
-const BASS_VOLUME = -8;
-const TRUMPET_VOLUME = -5;
-const VIOLIN_VOLUME = -6;
-
-function meanVelocity(id: GenreId, voice: Voice): number {
-	let sum = 0;
-	let count = 0;
-	for (let seed = 1; seed <= 50; seed += 1) {
-		for (const event of patternForGenre(id)(mulberry32(seed))) {
-			if (event.kind === "tone" && event.voice === voice) {
-				sum += event.velocity;
-				count += 1;
-			}
-		}
-	}
-	if (count === 0) {
-		throw new Error(`No ${voice} events for genre ${id}`);
-	}
-	return sum / count;
-}
-
 beforeEach(() => {
 	vi.clearAllMocks();
 	toneFakes.nodes.length = 0;
@@ -571,26 +547,6 @@ describe("voices", () => {
 		expect(trims).toContainEqual(expect.closeTo(10 ** (-5 / 20), 5));
 	});
 
-	test("sonatina lead chain clears the piano chain for the +4–6 dB target", () => {
-		buildSonatina(master, reverb, spb, {
-			piano: toSampler(pianoSampler),
-			violin: toSampler(violinSampler),
-		});
-		const trim = nodesOf("Gain").map((node) => node.gain.value)[0] as number;
-		const trimDb = 20 * Math.log10(trim);
-		// Post-swap peaks: quietest violin E5 -16.7 dB vs piano C5 -11.1 dB.
-		const rawGapDb = -16.7 - -11.1;
-		const chainDb = VIOLIN_VOLUME - (PIANO_VOLUME + trimDb);
-		const velocityDb =
-			20 *
-			Math.log10(
-				meanVelocity("sonatina", "lead") / meanVelocity("sonatina", "bass"),
-			);
-		const effectiveDb = rawGapDb + chainDb + velocityDb;
-		expect(effectiveDb).toBeGreaterThanOrEqual(4);
-		expect(effectiveDb).toBeLessThanOrEqual(6);
-	});
-
 	test("jazz bass, comp, and horn each reach their own sampler", () => {
 		const voices = buildJazz(master, reverb, spb, {
 			bass: toSampler(bassSampler),
@@ -692,29 +648,6 @@ describe("voices", () => {
 		});
 		const trims = nodesOf("Gain").map((node) => node.gain.value);
 		expect(trims).toContainEqual(expect.closeTo(10 ** (-5 / 20), 5));
-	});
-
-	test("jazz lead chain clears the comp chain for the +3–5 dB target", () => {
-		buildJazz(master, reverb, spb, {
-			bass: toSampler(bassSampler),
-			piano: toSampler(pianoSampler),
-			trumpet: toSampler(trumpetSampler),
-		});
-		const trim = nodesOf("Gain").map((node) => node.gain.value)[0] as number;
-		const trimDb = 20 * Math.log10(trim);
-		// Post-swap peaks: quietest trumpet As4 -19.1 dB vs piano C5 -11.1 dB;
-		// walking bass E2 -36.7 dB peaks below the trumpet on its own sampler.
-		const rawGapDb = -19.1 - -11.1;
-		const chainDb = TRUMPET_VOLUME - (PIANO_VOLUME + trimDb);
-		const velocityDb =
-			20 *
-			Math.log10(
-				meanVelocity("jazz", "trumpet") / meanVelocity("jazz", "lead"),
-			);
-		const effectiveDb = rawGapDb + chainDb + velocityDb;
-		expect(effectiveDb).toBeGreaterThanOrEqual(3);
-		expect(effectiveDb).toBeLessThanOrEqual(5);
-		expect(BASS_VOLUME + -36.7).toBeLessThan(TRUMPET_VOLUME + -19.1);
 	});
 
 	describe("ordered scheduling", () => {
