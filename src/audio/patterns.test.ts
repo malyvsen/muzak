@@ -277,7 +277,7 @@ function toneEvent(midi: number, voice: Voice, time = 0): MusicEvent {
 }
 
 describe("jazz trumpet lead", () => {
-	test("sings one monophonic line in range with a rest bar", () => {
+	test("sings one monophonic line in range with a rest bar outside bar zero", () => {
 		for (const seed of [1, 7, 42]) {
 			const lead = trumpetLine(seed);
 			expect(lead.length).toBeGreaterThan(0);
@@ -288,8 +288,30 @@ describe("jazz trumpet lead", () => {
 				expect(tone.midi).toBeLessThanOrEqual(84);
 				expectInLoop("jazz", tone);
 			}
-			expect(emptyJazzBars(times)).toHaveLength(1);
+			const empty = emptyJazzBars(times);
+			expect(empty).toHaveLength(1);
+			expect(empty[0]).toBeGreaterThanOrEqual(1);
+			expect(empty[0]).toBeLessThanOrEqual(3);
+			const compEmpty = emptyJazzBars(compStabs(seed).map((stab) => stab.time));
+			expect(compEmpty).toHaveLength(1);
+			expect(empty[0]).not.toBe(compEmpty[0]);
 		}
+	});
+
+	test("opens on the bar-zero downbeat", () => {
+		for (let seed = 0; seed < 50; seed += 1) {
+			const lead = trumpetLine(seed);
+			expect(lead.some((tone) => Math.abs(tone.time - 0) < 1e-9)).toBe(true);
+		}
+	});
+
+	test("averages at least two notes per sounded bar", () => {
+		let total = 0;
+		const soundedBars = 3 * 50;
+		for (let seed = 1; seed <= 50; seed += 1) {
+			total += trumpetLine(seed).length;
+		}
+		expect(total / soundedBars).toBeGreaterThanOrEqual(2);
 	});
 
 	test("lands chord tones on strong beats", () => {

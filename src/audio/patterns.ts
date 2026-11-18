@@ -446,8 +446,9 @@ export function jazzPattern(rng: Rng): MusicEvent[] {
 	const events: MusicEvent[] = [];
 	const progression = pickJazzProgression(rng);
 	events.push(...walkJazzBass(rng, progression));
-	events.push(...compJazzVoicings(rng, progression));
-	events.push(...leadJazzTrumpet(rng, progression));
+	const comp = compJazzVoicings(rng, progression);
+	events.push(...comp.events);
+	events.push(...leadJazzTrumpet(rng, progression, comp.restBar));
 	return events;
 }
 
@@ -1024,7 +1025,7 @@ function chooseJazzCompVoicings(
 function compJazzVoicings(
 	rng: Rng,
 	progression: readonly JazzFunction[],
-): MusicEvent[] {
+): { events: MusicEvent[]; restBar: number } {
 	const sounded: {
 		bar: number;
 		func: JazzFunction;
@@ -1067,7 +1068,7 @@ function compJazzVoicings(
 			}
 		}
 	}
-	return events;
+	return { events, restBar };
 }
 
 const JAZZ_LEAD_LO = 72;
@@ -1087,6 +1088,21 @@ const JAZZ_LEAD_SHAPES: readonly (readonly ShapeNote[])[] = [
 		{ duration: 2, offset: 1.5 },
 	],
 	[{ duration: 1.5, offset: 2.5 }],
+	[
+		{ duration: 1, offset: 0 },
+		{ duration: 0.5, offset: 1 },
+		{ duration: 1, offset: 2.5 },
+	],
+	[
+		{ duration: 0.5, offset: 0 },
+		{ duration: 0.5, offset: 1.5 },
+		{ duration: 1, offset: 2 },
+	],
+	[
+		{ duration: 1, offset: 0.5 },
+		{ duration: 0.5, offset: 1.5 },
+		{ duration: 1, offset: 2.5 },
+	],
 ];
 
 const JAZZ_BLUE_PCS: readonly number[] = [3, 6];
@@ -1185,14 +1201,22 @@ function resolveJazzWeakNote(rng: Rng, prev: number, next: number): number {
 function leadJazzTrumpet(
 	rng: Rng,
 	progression: readonly JazzFunction[],
+	compRestBar: number,
 ): MusicEvent[] {
 	const slots: JazzLeadSlot[] = [];
-	const restBar = pickRestBar(rng, progression.length);
+	let restBar = 1 + pickRestBar(rng, progression.length - 1);
+	while (restBar === compRestBar) {
+		restBar = 1 + pickRestBar(rng, progression.length - 1);
+	}
+	const downbeatShapes = JAZZ_LEAD_SHAPES.filter(
+		(shape) => at(shape, 0).offset === 0,
+	);
 	for (let bar = 0; bar < progression.length; bar += 1) {
 		if (bar === restBar) {
 			continue;
 		}
-		for (const note of pick(rng, JAZZ_LEAD_SHAPES)) {
+		const options = bar === 0 ? downbeatShapes : JAZZ_LEAD_SHAPES;
+		for (const note of pick(rng, options)) {
 			slots.push({
 				bar,
 				duration: note.duration,
