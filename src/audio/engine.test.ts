@@ -1,6 +1,13 @@
 import type * as Tone from "tone";
 import { beforeEach, describe, expect, type Mock, test, vi } from "vitest";
-import { buildVoices, Engine, volumeToDb } from "./engine";
+import {
+	buildVoices,
+	Engine,
+	extraEvents,
+	trumpetDoubling,
+	volumeToDb,
+} from "./engine";
+import type { GenreId } from "./genres";
 import type { MusicEvent, Voice } from "./patterns";
 
 interface FakeNode {
@@ -67,9 +74,17 @@ vi.mock("tone", async (importOriginal) => {
 	};
 });
 
-const mockEnsurePiano = vi.hoisted(() => vi.fn());
+const samplerLoads = vi.hoisted(() => ({
+	ensureBass: vi.fn(),
+	ensurePiano: vi.fn(),
+	ensureTrumpet: vi.fn(),
+}));
 
-vi.mock("./samplers", () => ({ ensurePiano: mockEnsurePiano }));
+vi.mock("./samplers", () => samplerLoads);
+
+const mockEnsurePiano = samplerLoads.ensurePiano;
+const mockEnsureBass = samplerLoads.ensureBass;
+const mockEnsureTrumpet = samplerLoads.ensureTrumpet;
 
 interface FakeSampler {
 	connect: Mock;
@@ -88,9 +103,19 @@ function makeSampler(): FakeSampler {
 }
 
 let piano: FakeSampler;
+let bassSampler: FakeSampler;
+let trumpetSampler: FakeSampler;
 
 function toneEvent(midi: number, voice: Voice): MusicEvent {
 	return { duration: 0.45, kind: "tone", midi, time: 0, velocity: 0.6, voice };
+}
+
+function samplers() {
+	return {
+		bass: bassSampler as unknown as Tone.Sampler,
+		piano: piano as unknown as Tone.Sampler,
+		trumpet: trumpetSampler as unknown as Tone.Sampler,
+	};
 }
 
 function nodesOf(kind: string): FakeNode[] {
@@ -103,7 +128,13 @@ beforeEach(() => {
 	vi.clearAllMocks();
 	toneFakes.nodes.length = 0;
 	piano = makeSampler();
+	bassSampler = makeSampler();
+	trumpetSampler = makeSampler();
 	mockEnsurePiano.mockResolvedValue(piano as unknown as Tone.Sampler);
+	mockEnsureBass.mockResolvedValue(bassSampler as unknown as Tone.Sampler);
+	mockEnsureTrumpet.mockResolvedValue(
+		trumpetSampler as unknown as Tone.Sampler,
+	);
 });
 
 describe("volumeToDb", () => {
@@ -162,10 +193,12 @@ describe("Engine", () => {
 		expect(engine.getAnalyser()).not.toBeNull();
 	});
 
-	test("concurrent starts share a single piano load", async () => {
+	test("concurrent starts share the sampler loads", async () => {
 		const engine = new Engine();
 		await Promise.all([engine.start("classical"), engine.start("jazz")]);
 		expect(mockEnsurePiano).toHaveBeenCalledTimes(2);
+		expect(mockEnsureBass).toHaveBeenCalledTimes(2);
+		expect(mockEnsureTrumpet).toHaveBeenCalledTimes(2);
 		expect(toneFakes.transport.start).toHaveBeenCalledTimes(2);
 	});
 
@@ -182,11 +215,13 @@ describe("Engine", () => {
 		}
 	});
 
-	test("switching genre keeps the shared sampler alive", async () => {
+	test("switching genre keeps the shared samplers alive", async () => {
 		const engine = new Engine();
 		await engine.start("classical");
 		await engine.setGenre("jazz");
 		expect(piano.dispose).not.toHaveBeenCalled();
+		expect(bassSampler.dispose).not.toHaveBeenCalled();
+		expect(trumpetSampler.dispose).not.toHaveBeenCalled();
 		expect(piano.disconnect).toHaveBeenCalled();
 	});
 
@@ -205,14 +240,123 @@ describe("Engine", () => {
 	});
 });
 
+describe("trumpetDoubling", () => {
+	test("doubles the top note of each stab an octave down", () => {
+		const stab: MusicEvent[] = [
+			{
+				duration: 0.35,
+				kind: "tone",
+				midi: 83,
+				time: 0.5,
+				velocity: 0.45,
+				voice: "lead",
+			},
+			{
+				duration: 0.35,
+				kind: "tone",
+				midi: 88,
+				time: 0.5,
+				velocity: 0.45,
+				voice: "lead",
+			},
+			{
+				duration: 0.35,
+				kind: "tone",
+				midi: 91,
+				time: 0.5,
+				velocity: 0.45,
+				voice: "lead",
+			},
+		];
+		const doubled = trumpetDoubling(stab);
+		expect(doubled).toHaveLength(1);
+		expect(doubled[0]).toMatchObject({
+			duration: 0.35,
+			kind: "tone",
+			midi: 79,
+			time: 0.5,
+			velocity: 0.45 * 0.9,
+			voice: "trumpet",
+		});
+	});
+
+	test("emits one monophonic note per stab with the same timing", () => {
+		const stabs: MusicEvent[] = [
+			toneEvent(83, "lead"),
+			{ ...toneEvent(91, "lead"), time: 4.5 },
+			{ ...toneEvent(86, "lead"), time: 4.5 },
+		];
+		const doubled = trumpetDoubling(stabs);
+		expect(doubled).toHaveLength(2);
+		expect(doubled.map((event) => event.midi)).toEqual([71, 79]);
+		expect(doubled.map((event) => event.time)).toEqual([0, 4.5]);
+	});
+
+	test("ignores bass and non-tone events", () => {
+		const events: MusicEvent[] = [
+			{
+				duration: 0.9,
+				kind: "tone",
+				midi: 90,
+				time: 0.5,
+				velocity: 0.6,
+				voice: "bass",
+			},
+			{ kind: "hat", time: 0.5 },
+			toneEvent(83, "lead"),
+		];
+		const doubled = trumpetDoubling(events);
+		expect(doubled).toHaveLength(1);
+		expect(doubled[0]).toMatchObject({ midi: 71, voice: "trumpet" });
+	});
+
+	test("stays silent when there is no comp", () => {
+		expect(
+			trumpetDoubling([
+				{
+					duration: 0.9,
+					kind: "tone",
+					midi: 36,
+					time: 0,
+					velocity: 0.6,
+					voice: "bass",
+				},
+				{ kind: "hat", time: 1 },
+			]),
+		).toEqual([]);
+	});
+});
+
+describe("extraEvents", () => {
+	test("derives the horn doubling for jazz only", () => {
+		const comp = [toneEvent(91, "lead")];
+		expect(extraEvents("jazz", comp)).toHaveLength(1);
+		for (const id of ["ambient", "classical", "techno"] as GenreId[]) {
+			expect(extraEvents(id, comp)).toEqual([]);
+		}
+	});
+});
+
 describe("voices", () => {
 	const spb = 0.5;
 	const master = {} as Tone.Gain;
 	const reverb = {} as Tone.Reverb;
-	const sampler = () => piano as unknown as Tone.Sampler;
+
+	function voicesFor(id: GenreId) {
+		const shared = samplers();
+		return buildVoices(
+			id,
+			master,
+			reverb,
+			spb,
+			shared.piano,
+			shared.bass,
+			shared.trumpet,
+		);
+	}
 
 	test("classical lead plays through the shared piano", () => {
-		const voices = buildVoices("classical", master, reverb, spb, sampler());
+		const voices = voicesFor("classical");
 		voices.trigger(toneEvent(60, "lead"), 12.5);
 		expect(piano.triggerAttackRelease).toHaveBeenCalledTimes(1);
 		expect(piano.triggerAttackRelease).toHaveBeenCalledWith(
@@ -228,8 +372,8 @@ describe("voices", () => {
 		expect(piano.dispose).not.toHaveBeenCalled();
 	});
 
-	test("jazz bass stays synthesized while comp plays piano", () => {
-		const voices = buildVoices("jazz", master, reverb, spb, sampler());
+	test("jazz bass, comp, and horn each reach their own sampler", () => {
+		const voices = voicesFor("jazz");
 		voices.trigger(
 			{
 				duration: 0.9,
@@ -241,15 +385,14 @@ describe("voices", () => {
 			},
 			4,
 		);
-		expect(piano.triggerAttackRelease).not.toHaveBeenCalled();
-		const bass = nodesOf("MonoSynth");
-		expect(bass).toHaveLength(1);
-		expect(bass[0]?.triggerAttackRelease).toHaveBeenCalledWith(
+		expect(bassSampler.triggerAttackRelease).toHaveBeenCalledWith(
 			"note-36",
 			0.9 * spb,
 			4,
 			0.6,
 		);
+		expect(piano.triggerAttackRelease).not.toHaveBeenCalled();
+		expect(trumpetSampler.triggerAttackRelease).not.toHaveBeenCalled();
 		voices.trigger(toneEvent(83, "lead"), 4.5);
 		expect(piano.triggerAttackRelease).toHaveBeenCalledWith(
 			"note-83",
@@ -257,27 +400,45 @@ describe("voices", () => {
 			4.5,
 			0.6,
 		);
+		voices.trigger(
+			{
+				duration: 0.35,
+				kind: "tone",
+				midi: 71,
+				time: 4.5,
+				velocity: 0.45 * 0.9,
+				voice: "trumpet",
+			},
+			4.5,
+		);
+		expect(trumpetSampler.triggerAttackRelease).toHaveBeenCalledWith(
+			"note-71",
+			0.35 * spb,
+			4.5,
+			0.45 * 0.9,
+		);
 		voices.dispose();
 		expect(piano.dispose).not.toHaveBeenCalled();
+		expect(bassSampler.dispose).not.toHaveBeenCalled();
+		expect(trumpetSampler.dispose).not.toHaveBeenCalled();
 		expect(piano.disconnect).toHaveBeenCalledTimes(1);
+		expect(bassSampler.disconnect).toHaveBeenCalledTimes(1);
+		expect(trumpetSampler.disconnect).toHaveBeenCalledTimes(2);
 		const trims = nodesOf("Gain");
 		expect(trims).toHaveLength(1);
 		for (const node of trims) {
 			expect(node.dispose).toHaveBeenCalled();
 		}
-		for (const node of bass) {
-			expect(node.dispose).toHaveBeenCalled();
-		}
 	});
 
 	test("jazz comp trims the shared piano back to its old level", () => {
-		buildVoices("jazz", master, reverb, spb, sampler());
+		voicesFor("jazz");
 		const trims = nodesOf("Gain").map((node) => node.gain.value);
 		expect(trims).toContainEqual(expect.closeTo(10 ** (-2 / 20), 5));
 	});
 
 	test("ambient and techno keep their synthesized voices", () => {
-		const ambient = buildVoices("ambient", master, reverb, spb, sampler());
+		const ambient = voicesFor("ambient");
 		ambient.trigger(toneEvent(72, "pad"), 0);
 		expect(piano.triggerAttackRelease).not.toHaveBeenCalled();
 		expect(
@@ -287,7 +448,7 @@ describe("voices", () => {
 		).toBe(true);
 		ambient.dispose();
 
-		const techno = buildVoices("techno", master, reverb, spb, sampler());
+		const techno = voicesFor("techno");
 		techno.trigger(toneEvent(33, "bass"), 0);
 		techno.trigger({ kind: "kick", time: 0 }, 0);
 		expect(piano.triggerAttackRelease).not.toHaveBeenCalled();

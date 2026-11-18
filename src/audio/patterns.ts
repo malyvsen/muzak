@@ -2,7 +2,7 @@ import type { GenreId } from "./genres";
 
 export type Rng = () => number;
 
-export type Voice = "bass" | "lead" | "pad";
+export type Voice = "bass" | "lead" | "pad" | "trumpet";
 
 export type MusicEvent =
 	| {
@@ -14,6 +14,8 @@ export type MusicEvent =
 			voice: Voice;
 	  }
 	| { kind: "hat" | "kick"; time: number };
+
+export type ToneEvent = Extract<MusicEvent, { kind: "tone" }>;
 
 export const SCALE: readonly number[] = [0, 2, 4, 5, 7, 9, 11];
 
