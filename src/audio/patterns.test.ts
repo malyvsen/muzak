@@ -14,6 +14,7 @@ import {
 	nocturnePattern,
 	orderEventsByTime,
 	PENTATONIC,
+	POLYPHONIC_VOICES,
 	patternForGenre,
 	pickJazzProgression,
 	pickPianoProgression,
@@ -333,6 +334,62 @@ describe("orderEventsByTime", () => {
 			14 * 0.25,
 		]);
 		expect(events).toEqual([late, early]);
+	});
+});
+
+describe("polyphony demand", () => {
+	function voiceKey(event: MusicEvent): string {
+		return event.kind === "tone" ? `tone:${event.voice}` : event.kind;
+	}
+
+	test("only polyphonic voices share identical time", () => {
+		for (const id of patternIds) {
+			for (let seed = 0; seed < 100; seed += 1) {
+				const events = patternForGenre(id)(mulberry32(seed));
+				const byVoice = new Map<string, number[]>();
+				for (const event of events) {
+					const key = voiceKey(event);
+					const times = byVoice.get(key) ?? [];
+					times.push(event.time);
+					byVoice.set(key, times);
+				}
+				for (const [key, times] of byVoice) {
+					const seen = new Set<number>();
+					for (const time of times) {
+						if (seen.has(time)) {
+							const voice = key.startsWith("tone:")
+								? (key.slice("tone:".length) as Voice)
+								: null;
+							expect(
+								voice === null ? false : POLYPHONIC_VOICES.has(voice),
+								`${id} seed ${seed} voice ${key} shares time ${time}`,
+							).toBe(true);
+							break;
+						}
+						seen.add(time);
+					}
+				}
+			}
+		}
+	});
+
+	test("ordered dispatch keeps each voice subsequence non-decreasing", () => {
+		for (const id of patternIds) {
+			for (let seed = 0; seed < 100; seed += 1) {
+				const events = patternForGenre(id)(mulberry32(seed));
+				const ordered = orderEventsByTime(events);
+				const byVoice = new Map<string, number[]>();
+				for (const event of ordered) {
+					const key = voiceKey(event);
+					const times = byVoice.get(key) ?? [];
+					times.push(event.time);
+					byVoice.set(key, times);
+				}
+				for (const times of byVoice.values()) {
+					expect(times).toEqual([...times].sort((a, b) => a - b));
+				}
+			}
+		}
 	});
 });
 

@@ -7,6 +7,10 @@ export type Rng = () => number;
 // "trumpet" is the independent jazz lead, emitted by the pattern itself.
 export type Voice = "bass" | "lead" | "pad" | "trumpet";
 
+// Chordal lines resolve to polyphonic instruments; mono lines assert
+// single-note use loudly so a future chord cannot reach a mono voice.
+export const POLYPHONIC_VOICES: ReadonlySet<Voice> = new Set(["lead", "pad"]);
+
 export type MusicEvent =
 	| {
 			duration: number;

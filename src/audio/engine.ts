@@ -252,6 +252,23 @@ interface Triggerable {
 	): void;
 }
 
+interface MonoGuard {
+	lastTime: number;
+}
+
+function monoGuard(): MonoGuard {
+	return { lastTime: -Infinity };
+}
+
+function assertMono(guard: MonoGuard, time: number, voice: string): void {
+	if (!(time > guard.lastTime)) {
+		throw new Error(
+			`Mono voice ${voice} received non-increasing time (${String(time)} <= ${String(guard.lastTime)})`,
+		);
+	}
+	guard.lastTime = time;
+}
+
 function triggerTone(
 	source: Triggerable,
 	midi: number,
@@ -268,6 +285,20 @@ function triggerTone(
 	);
 }
 
+function triggerMonoTone(
+	source: Triggerable,
+	midi: number,
+	beats: number,
+	spb: number,
+	time: number,
+	velocity: number,
+	guard: MonoGuard,
+	voice: string,
+): void {
+	assertMono(guard, time, voice);
+	triggerTone(source, midi, beats, spb, time, velocity);
+}
+
 export function buildPiano(
 	master: Tone.Gain,
 	reverb: Tone.Reverb,
@@ -276,6 +307,7 @@ export function buildPiano(
 ): VoiceSet {
 	piano.connect(master);
 	piano.connect(reverb);
+	const bassGuard = monoGuard();
 	return {
 		dispose: () => {
 			piano.disconnect(master);
@@ -283,6 +315,19 @@ export function buildPiano(
 		},
 		trigger: (event, time) => {
 			if (event.kind !== "tone") {
+				return;
+			}
+			if (event.voice === "bass") {
+				triggerMonoTone(
+					piano,
+					event.midi,
+					event.duration,
+					spb,
+					time,
+					event.velocity,
+					bassGuard,
+					"bass",
+				);
 				return;
 			}
 			triggerTone(piano, event.midi, event.duration, spb, time, event.velocity);
@@ -305,6 +350,7 @@ export function buildSonatina(
 	trim.connect(reverb);
 	violin.connect(master);
 	violin.connect(reverb);
+	const bassGuard = monoGuard();
 	return {
 		dispose: () => {
 			piano.disconnect(trim);
@@ -317,13 +363,15 @@ export function buildSonatina(
 				return;
 			}
 			if (event.voice === "bass") {
-				triggerTone(
+				triggerMonoTone(
 					piano,
 					event.midi,
 					event.duration,
 					spb,
 					time,
 					event.velocity,
+					bassGuard,
+					"bass",
 				);
 				return;
 			}
@@ -355,6 +403,8 @@ export function buildJazz(
 	bass.connect(master);
 	trumpet.connect(master);
 	trumpet.connect(reverb);
+	const bassGuard = monoGuard();
+	const trumpetGuard = monoGuard();
 	return {
 		dispose: () => {
 			piano.disconnect(trim);
@@ -368,24 +418,28 @@ export function buildJazz(
 				return;
 			}
 			if (event.voice === "bass") {
-				triggerTone(
+				triggerMonoTone(
 					bass,
 					event.midi,
 					event.duration,
 					spb,
 					time,
 					event.velocity,
+					bassGuard,
+					"bass",
 				);
 				return;
 			}
 			if (event.voice === "trumpet") {
-				triggerTone(
+				triggerMonoTone(
 					trumpet,
 					event.midi,
 					event.duration,
 					spb,
 					time,
 					event.velocity,
+					trumpetGuard,
+					"trumpet",
 				);
 				return;
 			}
@@ -470,6 +524,10 @@ export function buildTechno(
 	clap.connect(clapFilter);
 	clapFilter.connect(master);
 	clapFilter.connect(reverb);
+	const bassGuard = monoGuard();
+	const kickGuard = monoGuard();
+	const hatGuard = monoGuard();
+	const clapGuard = monoGuard();
 	return {
 		dispose: () => {
 			bass.dispose();
@@ -481,9 +539,21 @@ export function buildTechno(
 		},
 		trigger: (event, time) => {
 			if (event.kind === "tone") {
-				const synth = event.voice === "bass" ? bass : stab;
+				if (event.voice === "bass") {
+					triggerMonoTone(
+						bass,
+						event.midi,
+						event.duration,
+						spb,
+						time,
+						event.velocity,
+						bassGuard,
+						"bass",
+					);
+					return;
+				}
 				triggerTone(
-					synth,
+					stab,
 					event.midi,
 					event.duration,
 					spb,
@@ -493,13 +563,16 @@ export function buildTechno(
 				return;
 			}
 			if (event.kind === "kick") {
+				assertMono(kickGuard, time, "kick");
 				kick.triggerAttackRelease("C1", 0.4, time, event.velocity);
 				return;
 			}
 			if (event.kind === "hat") {
+				assertMono(hatGuard, time, "hat");
 				hat.triggerAttackRelease("16n", time, event.velocity);
 				return;
 			}
+			assertMono(clapGuard, time, "clap");
 			clap.triggerAttackRelease("16n", time, event.velocity);
 		},
 	};

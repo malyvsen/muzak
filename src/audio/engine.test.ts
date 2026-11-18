@@ -622,9 +622,7 @@ describe("voices", () => {
 			trumpet: toSampler(trumpetSampler),
 		});
 		const events = jazzPattern(mulberry32(7));
-		for (const event of events) {
-			voices.trigger(event, 0);
-		}
+		dispatchEvents(voices, events, 0, spb);
 		const bass = events.filter(
 			(event) => event.kind === "tone" && event.voice === "bass",
 		);

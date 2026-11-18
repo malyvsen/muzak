@@ -19,12 +19,12 @@ vi.mock("tone", () => {
 			this.opts = opts;
 			constructed.push({
 				fail: (error: Error) => {
-					(opts["onerror"] as (error: Error) => void)(error);
+					(opts.onerror as (error: Error) => void)(error);
 				},
 				opts,
 				settle: () => {
 					this.loaded = true;
-					(opts["onload"] as () => void)();
+					(opts.onload as () => void)();
 				},
 			});
 		}
@@ -73,8 +73,8 @@ for (const instrument of INSTRUMENTS) {
 		test("does not resolve before onload fires", async () => {
 			const pending = ensureSampler(instrument);
 			expect(constructed).toHaveLength(1);
-			expect(typeof constructed[0]?.opts["onload"]).toBe("function");
-			expect(typeof constructed[0]?.opts["onerror"]).toBe("function");
+			expect(typeof constructed[0]?.opts.onload).toBe("function");
+			expect(typeof constructed[0]?.opts.onerror).toBe("function");
 			let settled = false;
 			void pending.then(() => {
 				settled = true;
