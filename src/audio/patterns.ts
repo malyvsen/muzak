@@ -2,6 +2,9 @@ import type { GenreId } from "./genres";
 
 export type Rng = () => number;
 
+// "lead" is the upper keyboard line in every genre: the classical melody, the
+// jazz comp chords, ambient pings, techno stabs. "trumpet" never leaves a
+// pattern; the jazz voice derives it from the comp via trumpetDoubling.
 export type Voice = "bass" | "lead" | "pad" | "trumpet";
 
 export type MusicEvent =
@@ -14,8 +17,6 @@ export type MusicEvent =
 			voice: Voice;
 	  }
 	| { kind: "hat" | "kick"; time: number };
-
-export type ToneEvent = Extract<MusicEvent, { kind: "tone" }>;
 
 export const SCALE: readonly number[] = [0, 2, 4, 5, 7, 9, 11];
 
@@ -95,6 +96,43 @@ export function jazzPattern(rng: Rng): MusicEvent[] {
 		}
 	}
 	return events;
+}
+
+export function playbackEvents(
+	id: GenreId,
+	pattern: MusicEvent[],
+): MusicEvent[] {
+	return id === "jazz" ? [...pattern, ...trumpetDoubling(pattern)] : pattern;
+}
+
+export function trumpetDoubling(events: MusicEvent[]): MusicEvent[] {
+	const tops = new Map<
+		number,
+		{ duration: number; midi: number; time: number; velocity: number }
+	>();
+	for (const event of events) {
+		if (event.kind !== "tone" || event.voice !== "lead") {
+			continue;
+		}
+		const top = tops.get(event.time);
+		if (top === undefined || event.midi > top.midi) {
+			tops.set(event.time, {
+				duration: event.duration,
+				midi: event.midi,
+				time: event.time,
+				velocity: event.velocity,
+			});
+		}
+	}
+	return [...tops.values()].map((top) => ({
+		duration: top.duration,
+		kind: "tone",
+		midi: top.midi - 12,
+		time: top.time,
+		// Sit under the piano instead of covering it.
+		velocity: Math.min(1, top.velocity * 0.9),
+		voice: "trumpet",
+	}));
 }
 
 export function ambientPattern(rng: Rng): MusicEvent[] {

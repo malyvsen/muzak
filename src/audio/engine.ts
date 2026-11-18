@@ -5,10 +5,10 @@ import {
 	type MusicEvent,
 	mulberry32,
 	patternForGenre,
+	playbackEvents,
 	type Rng,
-	type ToneEvent,
 } from "./patterns";
-import { ensureBass, ensurePiano, ensureTrumpet } from "./samplers";
+import { ensureSampler } from "./samplerCache";
 
 export class Engine {
 	private analysers: {
@@ -29,16 +29,8 @@ export class Engine {
 			await Tone.start();
 			this.genreId = genreById(id).id;
 			this.ensureGraph();
-			// One shared gate for every voice: concurrent start/setGenre calls
-			// await the same per-instrument promises, so the loop can never
-			// start before all samplers it might need are loaded.
-			const [piano, bass, trumpet] = await Promise.all([
-				ensurePiano(),
-				ensureBass(),
-				ensureTrumpet(),
-			]);
 			this.playing = true;
-			this.rebuild(piano, bass, trumpet);
+			await this.rebuild();
 			Tone.getTransport().start();
 		} catch (error) {
 			console.error("Failed to start playback", error);
@@ -61,12 +53,12 @@ export class Engine {
 	async setGenre(id: GenreId): Promise<void> {
 		try {
 			this.genreId = genreById(id).id;
-			const [piano, bass, trumpet] = await Promise.all([
-				ensurePiano(),
-				ensureBass(),
-				ensureTrumpet(),
-			]);
-			this.rebuild(piano, bass, trumpet);
+			// Switching while stopped only retunes the next start; each
+			// genre loads the samplers it needs when it starts playing.
+			if (!this.playing) {
+				return;
+			}
+			await this.rebuild();
 		} catch (error) {
 			console.error("Failed to switch genre", error);
 		}
@@ -98,33 +90,52 @@ export class Engine {
 		this.analysers = { fft, waveform };
 	}
 
-	private rebuild(
-		piano: Tone.Sampler,
-		bass: Tone.Sampler,
-		trumpet: Tone.Sampler,
-	): void {
+	private async rebuild(): Promise<void> {
 		const genre = genreById(this.genreId);
 		this.clearLoop();
 		const master = this.master;
 		const reverb = this.reverb;
 		if (master === null || reverb === null) {
-			return;
+			throw new Error("Audio graph not ready");
 		}
 		Tone.getTransport().bpm.value = genre.bpm;
 		const spb = 60 / genre.bpm;
-		const voices = buildVoices(
-			genre.id,
-			master,
-			reverb,
-			spb,
-			piano,
-			bass,
-			trumpet,
-		);
-		this.voices = voices;
+		switch (genre.id) {
+			case "classical": {
+				const piano = await ensureSampler("piano");
+				this.voices = buildClassical(master, reverb, spb, piano);
+				break;
+			}
+			case "jazz": {
+				const [piano, bass, trumpet] = await Promise.all([
+					ensureSampler("piano"),
+					ensureSampler("bass"),
+					ensureSampler("trumpet"),
+				]);
+				this.voices = buildJazz(master, reverb, spb, {
+					bass,
+					piano,
+					trumpet,
+				});
+				break;
+			}
+			case "ambient": {
+				this.voices = buildAmbient(master, reverb, spb);
+				break;
+			}
+			case "techno": {
+				this.voices = buildTechno(master, reverb, spb);
+				break;
+			}
+			default: {
+				const exhaustive: never = genre.id;
+				throw new Error(`Unknown genre: ${String(exhaustive)}`);
+			}
+		}
+		const voices = this.voices;
 		this.loop = new Tone.Loop((time) => {
 			const pattern = patternForGenre(genre.id)(this.rng);
-			for (const event of [...pattern, ...extraEvents(genre.id, pattern)]) {
+			for (const event of playbackEvents(genre.id, pattern)) {
 				voices.trigger(event, time + event.time * spb);
 			}
 		}, LOOP_BEATS[genre.id] * spb);
@@ -152,31 +163,6 @@ export interface VoiceSet {
 	trigger(event: MusicEvent, time: number): void;
 }
 
-export function buildVoices(
-	id: GenreId,
-	master: Tone.Gain,
-	reverb: Tone.Reverb,
-	spb: number,
-	piano: Tone.Sampler,
-	bass: Tone.Sampler,
-	trumpet: Tone.Sampler,
-): VoiceSet {
-	switch (id) {
-		case "classical":
-			return buildClassical(master, reverb, spb, piano);
-		case "jazz":
-			return buildJazz(master, reverb, spb, piano, bass, trumpet);
-		case "ambient":
-			return buildAmbient(master, reverb, spb);
-		case "techno":
-			return buildTechno(master, reverb, spb);
-		default: {
-			const exhaustive: never = id;
-			throw new Error(`Unknown genre: ${String(exhaustive)}`);
-		}
-	}
-}
-
 interface Triggerable {
 	triggerAttackRelease(
 		note: string,
@@ -187,14 +173,14 @@ interface Triggerable {
 }
 
 function triggerTone(
-	synth: Triggerable,
+	source: Triggerable,
 	midi: number,
 	beats: number,
 	spb: number,
 	time: number,
 	velocity: number,
 ): void {
-	synth.triggerAttackRelease(
+	source.triggerAttackRelease(
 		Tone.Frequency(midi, "midi").toNote(),
 		beats * spb,
 		time,
@@ -202,7 +188,7 @@ function triggerTone(
 	);
 }
 
-function buildClassical(
+export function buildClassical(
 	master: Tone.Gain,
 	reverb: Tone.Reverb,
 	spb: number,
@@ -224,46 +210,15 @@ function buildClassical(
 	};
 }
 
-export function extraEvents(id: GenreId, pattern: MusicEvent[]): ToneEvent[] {
-	return id === "jazz" ? trumpetDoubling(pattern) : [];
-}
-
-export function trumpetDoubling(events: MusicEvent[]): ToneEvent[] {
-	const tops = new Map<number, ToneEvent>();
-	for (const event of events) {
-		if (event.kind !== "tone") {
-			continue;
-		}
-		if (event.voice !== "lead") {
-			continue;
-		}
-		const top = tops.get(event.time);
-		if (top === undefined || event.midi > top.midi) {
-			tops.set(event.time, event);
-		}
-	}
-	return [...tops.values()].map((event) => ({
-		duration: event.duration,
-		kind: "tone",
-		midi: event.midi - 12,
-		time: event.time,
-		// The trumpet sampler sits at the comp level; back the doubling
-		// off so it supports the piano instead of covering it.
-		velocity: Math.min(1, event.velocity * 0.9),
-		voice: "trumpet",
-	}));
-}
-
-function buildJazz(
+export function buildJazz(
 	master: Tone.Gain,
 	reverb: Tone.Reverb,
 	spb: number,
-	piano: Tone.Sampler,
-	bass: Tone.Sampler,
-	trumpet: Tone.Sampler,
+	samplers: { bass: Tone.Sampler; piano: Tone.Sampler; trumpet: Tone.Sampler },
 ): VoiceSet {
-	// The shared sampler sits at the classical lead level (-10 dB);
-	// trim the comp back to its previous -12 dB without touching velocity.
+	const { bass, piano, trumpet } = samplers;
+	// Comp sits 2 dB under the classical lead; trim the shared piano so both
+	// levels hold without touching velocity.
 	const trim = new Tone.Gain(Tone.dbToGain(-2));
 	piano.connect(trim);
 	trim.connect(master);
@@ -310,7 +265,7 @@ function buildJazz(
 	};
 }
 
-function buildAmbient(
+export function buildAmbient(
 	master: Tone.Gain,
 	reverb: Tone.Reverb,
 	spb: number,
@@ -344,7 +299,7 @@ function buildAmbient(
 	};
 }
 
-function buildTechno(
+export function buildTechno(
 	master: Tone.Gain,
 	reverb: Tone.Reverb,
 	spb: number,

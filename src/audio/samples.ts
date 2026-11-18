@@ -2,7 +2,7 @@ export type SampleInstrument = "bass" | "piano" | "trumpet";
 
 export type SampleMap = Record<string, string>;
 
-export const PIANO_MAP: SampleMap = {
+const PIANO_MAP: SampleMap = {
 	C3: "C3.mp3",
 	"D#3": "Ds3.mp3",
 	"F#3": "Fs3.mp3",
@@ -22,7 +22,7 @@ export const PIANO_MAP: SampleMap = {
 	C7: "C7.mp3",
 };
 
-export const BASS_MAP: SampleMap = {
+const BASS_MAP: SampleMap = {
 	E1: "E1.mp3",
 	"F#1": "Fs1.mp3",
 	G1: "G1.mp3",
@@ -36,12 +36,30 @@ export const BASS_MAP: SampleMap = {
 	"C#3": "Cs3.mp3",
 };
 
-export const TRUMPET_MAP: SampleMap = {
+const TRUMPET_MAP: SampleMap = {
 	G4: "G4.mp3",
 	"A#4": "As4.mp3",
 	D5: "D5.mp3",
 	F5: "F5.mp3",
 	A5: "A5.mp3",
+};
+
+export const SAMPLE_MAPS: Record<SampleInstrument, SampleMap> = {
+	bass: BASS_MAP,
+	piano: PIANO_MAP,
+	trumpet: TRUMPET_MAP,
+};
+
+// Lowest and highest MIDI each instrument must render. Piano spans the
+// classical climb and the jazz comp; bass spans the walking line with octave
+// lifts; trumpet spans the octave-down tops of the jazz comp stabs.
+export const SAMPLE_RANGES: Record<
+	SampleInstrument,
+	{ low: number; high: number }
+> = {
+	bass: { low: 29, high: 48 },
+	piano: { low: 60, high: 91 },
+	trumpet: { low: 71, high: 79 },
 };
 
 export const SAMPLE_BUDGET_BYTES = 20 * 1024 * 1024;
@@ -55,13 +73,7 @@ export function nearestSampleMidi(map: SampleMap, midi: number): number {
 	if (midis.length === 0) {
 		throw new Error("Empty sample map");
 	}
-	let best = midis[0] as number;
-	for (const candidate of midis) {
-		if (Math.abs(candidate - midi) < Math.abs(best - midi)) {
-			best = candidate;
-		}
-	}
-	return best;
+	return nearestMidi(midis, midi);
 }
 
 export function coverageGaps(
@@ -75,13 +87,27 @@ export function coverageGaps(
 	if (high < low) {
 		throw new Error(`Invalid range: ${low}–${high}`);
 	}
+	const midis = sampleMidis(map);
+	if (midis.length === 0) {
+		throw new Error("Empty sample map");
+	}
 	const gaps: number[] = [];
 	for (let midi = low; midi <= high; midi += 1) {
-		if (Math.abs(nearestSampleMidi(map, midi) - midi) > 3) {
+		if (Math.abs(nearestMidi(midis, midi) - midi) > 3) {
 			gaps.push(midi);
 		}
 	}
 	return gaps;
+}
+
+function nearestMidi(midis: number[], midi: number): number {
+	let best = midis[0] as number;
+	for (const candidate of midis) {
+		if (Math.abs(candidate - midi) < Math.abs(best - midi)) {
+			best = candidate;
+		}
+	}
+	return best;
 }
 
 function sampleMidis(map: SampleMap): number[] {

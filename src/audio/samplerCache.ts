@@ -1,0 +1,53 @@
+import * as Tone from "tone";
+import { basePath, SAMPLE_MAPS, type SampleInstrument } from "./samples";
+
+export function ensureSampler(
+	instrument: SampleInstrument,
+): Promise<Tone.Sampler> {
+	const cached = cache[instrument];
+	if (cached !== null) {
+		return cached;
+	}
+	const loading = loadSampler(instrument).catch((error: unknown) => {
+		cache[instrument] = null;
+		throw error;
+	});
+	cache[instrument] = loading;
+	return loading;
+}
+
+export function resetSamplerCache(): void {
+	cache.piano = null;
+	cache.bass = null;
+	cache.trumpet = null;
+}
+
+async function loadSampler(
+	instrument: SampleInstrument,
+): Promise<Tone.Sampler> {
+	const config = SAMPLER_CONFIGS[instrument];
+	const sampler = new Tone.Sampler({
+		attack: config.attack,
+		baseUrl: basePath(instrument),
+		release: config.release,
+		urls: SAMPLE_MAPS[instrument],
+		volume: config.volume,
+	});
+	await sampler.loaded;
+	return sampler;
+}
+
+const SAMPLER_CONFIGS: Record<
+	SampleInstrument,
+	{ attack: number; release: number; volume: number }
+> = {
+	piano: { attack: 0, release: 1, volume: -10 },
+	bass: { attack: 0, release: 0.5, volume: -8 },
+	trumpet: { attack: 0, release: 1, volume: -12 },
+};
+
+const cache: Record<SampleInstrument, Promise<Tone.Sampler> | null> = {
+	piano: null,
+	bass: null,
+	trumpet: null,
+};

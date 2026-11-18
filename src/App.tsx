@@ -85,20 +85,22 @@ export function App() {
 			setPlaying(false);
 			return;
 		}
+		void startPlayback();
+	};
+
+	const startPlayback = async () => {
 		setLoading(true);
 		setLoadError(null);
-		void engine.start(genre.id).then(
-			() => {
-				setLoading(false);
-				setPlaying(true);
-			},
-			(error: unknown) => {
-				setLoading(false);
-				setLoadError(
-					error instanceof Error ? error.message : "Failed to load samples",
-				);
-			},
-		);
+		try {
+			await engine.start(genre.id);
+			setPlaying(true);
+		} catch (error: unknown) {
+			setLoadError(
+				error instanceof Error ? error.message : "Failed to load samples",
+			);
+		} finally {
+			setLoading(false);
+		}
 	};
 
 	const changeVolume = (value: number) => {
