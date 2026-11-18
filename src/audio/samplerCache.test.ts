@@ -52,7 +52,7 @@ const EXPECTED_OPTS: Record<
 	SampleInstrument,
 	{ attack: number; release: number; volume: number }
 > = {
-	bass: { attack: 0, release: 0.5, volume: -8 },
+	bass: { attack: 0, release: 0.5, volume: -6 },
 	piano: { attack: 0, release: 1, volume: -10 },
 	trumpet: { attack: 0, release: 1, volume: -5 },
 	violin: { attack: 0, release: 1, volume: -6 },

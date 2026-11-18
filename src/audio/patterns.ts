@@ -1062,7 +1062,7 @@ function compJazzVoicings(
 					kind: "tone",
 					midi,
 					time,
-					velocity: 0.43,
+					velocity: 0.52,
 					voice: "lead",
 				});
 			}

@@ -758,14 +758,14 @@ describe("voices", () => {
 		voices.dispose();
 	});
 
-	test("jazz comp plays 5 dB under the trumpet lead", () => {
+	test("jazz comp plays 2 dB under the trumpet lead", () => {
 		buildJazz(master, reverb, spb, {
 			bass: toSampler(bassSampler),
 			piano: toSampler(pianoSampler),
 			trumpet: toSampler(trumpetSampler),
 		});
 		const trims = nodesOf("Gain").map((node) => node.gain.value);
-		expect(trims).toContainEqual(expect.closeTo(10 ** (-5 / 20), 5));
+		expect(trims).toContainEqual(expect.closeTo(10 ** (-2 / 20), 5));
 	});
 
 	describe("ordered scheduling", () => {

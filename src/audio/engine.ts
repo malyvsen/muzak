@@ -455,7 +455,7 @@ export function buildJazz(
 	const { bass, piano, trumpet } = samplers;
 	// Comp stabs would mask the horn, so the shared piano runs through a
 	// trim; bass and trumpet stay direct on their own samplers.
-	const trim = new Tone.Gain(Tone.dbToGain(-5));
+	const trim = new Tone.Gain(Tone.dbToGain(-2));
 	piano.connect(trim);
 	trim.connect(master);
 	trim.connect(reverb);

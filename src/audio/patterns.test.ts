@@ -379,6 +379,7 @@ describe("jazz trumpet lead", () => {
 			trumpet.push(...trumpetLine(seed));
 			comp.push(...leadLine("jazz", seed));
 		}
+		expect(meanVelocity(comp)).toBeGreaterThanOrEqual(0.5);
 		expect(meanVelocity(trumpet)).toBeGreaterThan(meanVelocity(comp));
 	});
 });
