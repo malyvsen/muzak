@@ -4,6 +4,7 @@ import {
 	buildAmbient,
 	buildJazz,
 	buildPiano,
+	buildSonatina,
 	buildTechno,
 	dispatchEvents,
 	Engine,
@@ -111,6 +112,7 @@ function makeSampler(): FakeSampler {
 let piano: FakeSampler;
 let bassSampler: FakeSampler;
 let trumpetSampler: FakeSampler;
+let violinSampler: FakeSampler;
 
 function toneEvent(midi: number, voice: Voice): MusicEvent {
 	return { duration: 0.45, kind: "tone", midi, time: 0, velocity: 0.6, voice };
@@ -126,10 +128,12 @@ beforeEach(() => {
 	piano = makeSampler();
 	bassSampler = makeSampler();
 	trumpetSampler = makeSampler();
+	violinSampler = makeSampler();
 	const bank: Record<SampleInstrument, Tone.Sampler> = {
 		bass: toSampler(bassSampler),
 		piano: toSampler(piano),
 		trumpet: toSampler(trumpetSampler),
+		violin: toSampler(violinSampler),
 	};
 	samplerMocks.ensureSampler.mockImplementation(
 		(instrument: SampleInstrument) => Promise.resolve(bank[instrument]),
@@ -166,7 +170,12 @@ function deferSamplerLoads(): () => void {
 	const gate = new Promise<void>((resolve) => {
 		release = resolve;
 	});
-	const bank = { bass: bassSampler, piano, trumpet: trumpetSampler };
+	const bank = {
+		bass: bassSampler,
+		piano,
+		trumpet: trumpetSampler,
+		violin: violinSampler,
+	};
 	samplerMocks.ensureSampler.mockImplementation(
 		(instrument: SampleInstrument) =>
 			gate.then(() => toSampler(bank[instrument])),
@@ -239,7 +248,7 @@ describe("Engine", () => {
 		expect(engine.getAnalyser()).not.toBeNull();
 	});
 
-	test.each(["invention", "sonatina", "nocturne"] as GenreId[])(
+	test.each(["invention", "nocturne"] as GenreId[])(
 		"%s start loads only the piano sampler",
 		async (id) => {
 			await startEngine(id);
@@ -247,6 +256,13 @@ describe("Engine", () => {
 			expect(samplerMocks.ensureSampler).toHaveBeenCalledWith("piano");
 		},
 	);
+
+	test("sonatina start loads piano and violin", async () => {
+		await startEngine("sonatina");
+		expect(samplerMocks.ensureSampler).toHaveBeenCalledTimes(2);
+		expect(samplerMocks.ensureSampler).toHaveBeenCalledWith("piano");
+		expect(samplerMocks.ensureSampler).toHaveBeenCalledWith("violin");
+	});
 
 	test("jazz start loads piano, bass, and trumpet", async () => {
 		await startEngine("jazz");
@@ -498,6 +514,51 @@ describe("voices", () => {
 		});
 		const trims = nodesOf("Gain").map((node) => node.gain.value);
 		expect(trims).toContainEqual(expect.closeTo(10 ** (-2 / 20), 5));
+	});
+
+	test("sonatina bass and lead reach piano and violin", () => {
+		const voices = buildSonatina(master, reverb, spb, {
+			piano: toSampler(piano),
+			violin: toSampler(violinSampler),
+		});
+		voices.trigger(toneEvent(48, "bass"), 4);
+		expect(piano.triggerAttackRelease).toHaveBeenCalledWith(
+			"note-48",
+			0.45 * spb,
+			4,
+			0.6,
+		);
+		expect(violinSampler.triggerAttackRelease).not.toHaveBeenCalled();
+		voices.trigger(toneEvent(72, "lead"), 4.5);
+		expect(violinSampler.triggerAttackRelease).toHaveBeenCalledWith(
+			"note-72",
+			0.45 * spb,
+			4.5,
+			0.6,
+		);
+		expect(piano.triggerAttackRelease).toHaveBeenCalledTimes(1);
+		voices.trigger({ kind: "hat", time: 1, velocity: 0.6 }, 2);
+		expect(piano.triggerAttackRelease).toHaveBeenCalledTimes(1);
+		expect(violinSampler.triggerAttackRelease).toHaveBeenCalledTimes(1);
+		voices.dispose();
+		expect(piano.dispose).not.toHaveBeenCalled();
+		expect(violinSampler.dispose).not.toHaveBeenCalled();
+		expect(piano.disconnect).toHaveBeenCalledTimes(1);
+		expect(violinSampler.disconnect).toHaveBeenCalledTimes(2);
+		const trims = nodesOf("Gain");
+		expect(trims).toHaveLength(1);
+		for (const node of trims) {
+			expect(node.dispose).toHaveBeenCalled();
+		}
+	});
+
+	test("sonatina accompaniment plays 3 dB under the violin lead", () => {
+		buildSonatina(master, reverb, spb, {
+			piano: toSampler(piano),
+			violin: toSampler(violinSampler),
+		});
+		const trims = nodesOf("Gain").map((node) => node.gain.value);
+		expect(trims).toContainEqual(expect.closeTo(10 ** (-3 / 20), 5));
 	});
 
 	describe("ordered scheduling", () => {

@@ -52,9 +52,10 @@ const EXPECTED_OPTS: Record<
 	piano: { attack: 0, release: 1, volume: -10 },
 	bass: { attack: 0, release: 0.5, volume: -8 },
 	trumpet: { attack: 0, release: 1, volume: -12 },
+	violin: { attack: 0, release: 1, volume: -10 },
 };
 
-const INSTRUMENTS = ["piano", "bass", "trumpet"] as const;
+const INSTRUMENTS = ["piano", "bass", "trumpet", "violin"] as const;
 
 for (const instrument of INSTRUMENTS) {
 	describe(`ensureSampler("${instrument}")`, () => {
@@ -95,9 +96,9 @@ for (const instrument of INSTRUMENTS) {
 describe("sampler cache", () => {
 	test("each instrument loads independently", async () => {
 		const pending = INSTRUMENTS.map((instrument) => ensureSampler(instrument));
-		expect(constructed).toHaveLength(3);
+		expect(constructed).toHaveLength(4);
 		settleAll();
 		const samplers = await Promise.all(pending);
-		expect(new Set(samplers).size).toBe(3);
+		expect(new Set(samplers).size).toBe(4);
 	});
 });

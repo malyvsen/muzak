@@ -132,10 +132,17 @@ export class Engine {
 		let voices: VoiceSet;
 		switch (genre.id) {
 			case "invention":
-			case "sonatina":
 			case "nocturne": {
 				const piano = await ensureSampler("piano");
 				voices = buildPiano(master, reverb, spb, piano);
+				break;
+			}
+			case "sonatina": {
+				const [piano, violin] = await Promise.all([
+					ensureSampler("piano"),
+					ensureSampler("violin"),
+				]);
+				voices = buildSonatina(master, reverb, spb, { piano, violin });
 				break;
 			}
 			case "jazz": {
@@ -328,6 +335,55 @@ export function buildJazz(
 				return;
 			}
 			triggerTone(piano, event.midi, event.duration, spb, time, event.velocity);
+		},
+	};
+}
+
+export function buildSonatina(
+	master: Tone.Gain,
+	reverb: Tone.Reverb,
+	spb: number,
+	samplers: { piano: Tone.Sampler; violin: Tone.Sampler },
+): VoiceSet {
+	const { piano, violin } = samplers;
+	// Constant Alberti eighths mask more than offbeat comp stabs, so the
+	// piano sits 3 dB under the violin lead.
+	const trim = new Tone.Gain(Tone.dbToGain(-3));
+	piano.connect(trim);
+	trim.connect(master);
+	trim.connect(reverb);
+	violin.connect(master);
+	violin.connect(reverb);
+	return {
+		dispose: () => {
+			piano.disconnect(trim);
+			trim.dispose();
+			violin.disconnect(master);
+			violin.disconnect(reverb);
+		},
+		trigger: (event, time) => {
+			if (event.kind !== "tone") {
+				return;
+			}
+			if (event.voice === "bass") {
+				triggerTone(
+					piano,
+					event.midi,
+					event.duration,
+					spb,
+					time,
+					event.velocity,
+				);
+				return;
+			}
+			triggerTone(
+				violin,
+				event.midi,
+				event.duration,
+				spb,
+				time,
+				event.velocity,
+			);
 		},
 	};
 }
