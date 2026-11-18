@@ -6,7 +6,6 @@ import {
 	mulberry32,
 	orderEventsByTime,
 	patternForGenre,
-	playbackEvents,
 	type Rng,
 } from "./patterns";
 import { ensureSampler } from "./samplerCache";
@@ -173,7 +172,7 @@ export class Engine {
 		}
 		const loop = new Tone.Loop((time) => {
 			const pattern = patternForGenre(genre.id)(this.rng);
-			dispatchEvents(voices, playbackEvents(genre.id, pattern), time, spb);
+			dispatchEvents(voices, pattern, time, spb);
 		}, LOOP_BEATS[genre.id] * spb);
 		return {
 			bpm: genre.bpm,

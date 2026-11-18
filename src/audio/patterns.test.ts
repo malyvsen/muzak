@@ -15,7 +15,6 @@ import {
 	patternForGenre,
 	pickJazzProgression,
 	pickPianoProgression,
-	playbackEvents,
 	SCALE,
 	SEVENTH_TONES,
 	sonatinaPattern,
@@ -290,15 +289,6 @@ describe("jazz trumpet lead", () => {
 	test("replays the same lead per seed", () => {
 		expect(trumpetLine(9)).toEqual(trumpetLine(9));
 		expect(trumpetLine(11)).not.toEqual(trumpetLine(12));
-	});
-});
-
-describe("playbackEvents", () => {
-	test("plays every pattern as-is", () => {
-		const pattern = [toneEvent(91, "lead")];
-		for (const id of patternIds) {
-			expect(playbackEvents(id, pattern)).toBe(pattern);
-		}
 	});
 });
 

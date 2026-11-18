@@ -18,7 +18,6 @@ import {
 	type MusicEvent,
 	mulberry32,
 	patternForGenre,
-	playbackEvents,
 	type Voice,
 } from "./patterns";
 import type { SampleInstrument } from "./samples";
@@ -635,9 +634,8 @@ describe("voices", () => {
 				const rate = 60 / genre.bpm;
 				for (let seed = 0; seed < 300; seed += 1) {
 					const pattern = patternForGenre(genre.id)(mulberry32(seed));
-					const events = playbackEvents(genre.id, pattern);
-					const seen = recordDispatch(events, 10, rate);
-					expect(seen).toHaveLength(events.length);
+					const seen = recordDispatch(pattern, 10, rate);
+					expect(seen).toHaveLength(pattern.length);
 					expectDispatchedInOrder(seen);
 				}
 			}

@@ -226,13 +226,6 @@ export function jazzPattern(rng: Rng): MusicEvent[] {
 	return events;
 }
 
-export function playbackEvents(
-	_id: GenreId,
-	pattern: MusicEvent[],
-): MusicEvent[] {
-	return pattern;
-}
-
 // Patterns emit in any order, but Tone's monophonic voices assert
 // non-decreasing start times, so the engine dispatches through this sort.
 export function orderEventsByTime(events: readonly MusicEvent[]): MusicEvent[] {
