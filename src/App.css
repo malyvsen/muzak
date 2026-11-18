@@ -1,5 +1,4 @@
 :root {
-	--page-bg: #141414;
 	--panel-bg: #9a9893;
 	--panel-edge: #b8b6b0;
 	--display-bg: #050505;
@@ -34,16 +33,16 @@
 	box-sizing: border-box;
 }
 
-body {
-	margin: 0;
-	font-family: ui-monospace, "SF Mono", Menlo, monospace;
-	color: var(--ink);
-}
-
 html,
 body {
+	margin: 0;
 	background: transparent;
 	overflow: hidden;
+}
+
+body {
+	font-family: ui-monospace, "SF Mono", Menlo, monospace;
+	color: var(--ink);
 }
 
 .stage {
@@ -56,6 +55,7 @@ body {
 
 .device {
 	width: 400px;
+	height: 400px;
 	border-radius: 34px;
 	padding: 12px;
 	background: linear-gradient(
@@ -225,7 +225,7 @@ body {
 	transform: scale(0.96);
 }
 
-.close-power {
+.close {
 	width: 40px;
 	height: 40px;
 	border-radius: 50%;
@@ -241,7 +241,7 @@ body {
 	cursor: pointer;
 }
 
-.close-power:hover {
+.close:hover {
 	background: var(--accent);
 	border-color: var(--accent);
 	color: #200a04;
@@ -261,7 +261,7 @@ body {
 	accent-color: var(--accent);
 }
 
-.volread {
+.master-readout {
 	font-size: 13px;
 	letter-spacing: 0.3em;
 	text-indent: 0.3em;

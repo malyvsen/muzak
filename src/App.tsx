@@ -95,20 +95,19 @@ export function App() {
 	const closeWindow = () => {
 		void getCurrentWindow()
 			.close()
-			.catch((error: unknown) => {
-				console.warn("Failed to close window:", error);
-			});
+			.catch((error: unknown) => warnWindow("close window", error));
 	};
 
-	const startDragging = (event: ReactMouseEvent<HTMLDivElement>) => {
-		if ((event.target as HTMLElement).closest("button, input")) {
+	const dragWindow = (event: ReactMouseEvent<HTMLDivElement>) => {
+		if (
+			event.target instanceof HTMLElement &&
+			event.target.closest("button, input") !== null
+		) {
 			return;
 		}
 		void getCurrentWindow()
 			.startDragging()
-			.catch((error: unknown) => {
-				console.warn("Failed to start dragging:", error);
-			});
+			.catch((error: unknown) => warnWindow("start dragging", error));
 	};
 
 	const palette = {
@@ -120,7 +119,7 @@ export function App() {
 	return (
 		<div className={playing ? "stage" : "stage paused"}>
 			{/* biome-ignore lint/a11y/noStaticElementInteractions: window-drag region; controls stay natively interactive */}
-			<div className="device" onMouseDown={startDragging} style={palette}>
+			<div className="device" onMouseDown={dragWindow} style={palette}>
 				<div className="display">
 					<div className="pixels" aria-hidden="true">
 						<i />
@@ -170,7 +169,7 @@ export function App() {
 							value={volume}
 						/>
 					</div>
-					<div className="volread">{toSuzhou(volume)}</div>
+					<div className="master-readout">{toSuzhou(volume)}</div>
 					<button
 						className="play"
 						onClick={togglePlay}
@@ -181,7 +180,7 @@ export function App() {
 					</button>
 					<button
 						aria-label="Close"
-						className="close-power"
+						className="close"
 						onClick={closeWindow}
 						title="Close"
 						type="button"
@@ -195,6 +194,10 @@ export function App() {
 }
 
 const SUZHOU = ["〇", "〡", "〢", "〣", "〤", "〥", "〦", "〧", "〨", "〩"];
+
+function warnWindow(action: string, error: unknown): void {
+	console.warn(`Failed to ${action}:`, error);
+}
 
 function toSuzhou(value: number): string {
 	return String(value)
