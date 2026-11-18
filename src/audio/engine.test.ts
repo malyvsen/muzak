@@ -57,6 +57,7 @@ vi.mock("tone", async (importOriginal) => {
 	return {
 		...actual,
 		Analyser: node("Analyser"),
+		Filter: node("Filter"),
 		Gain: node("Gain"),
 		Loop: node("Loop"),
 		MembraneSynth: node("MembraneSynth"),
@@ -268,7 +269,7 @@ describe("voices", () => {
 			12.5,
 			0.6,
 		);
-		voices.trigger({ kind: "hat", time: 1 }, 2);
+		voices.trigger({ kind: "hat", time: 1, velocity: 0.6 }, 2);
 		expect(piano.triggerAttackRelease).toHaveBeenCalledTimes(1);
 		voices.dispose();
 		expect(piano.disconnect).toHaveBeenCalledTimes(2);
@@ -371,7 +372,7 @@ describe("voices", () => {
 
 		const techno = buildTechno(master, reverb, spb);
 		techno.trigger(toneEvent(33, "bass"), 0);
-		techno.trigger({ kind: "kick", time: 0 }, 0);
+		techno.trigger({ kind: "kick", time: 0, velocity: 0.9 }, 0);
 		expect(piano.triggerAttackRelease).not.toHaveBeenCalled();
 		expect(
 			nodesOf("MonoSynth").some(
@@ -379,5 +380,65 @@ describe("voices", () => {
 			),
 		).toBe(true);
 		techno.dispose();
+	});
+
+	test("techno clap reaches only the clap voice", () => {
+		const techno = buildTechno(master, reverb, spb);
+		techno.trigger({ kind: "clap", time: 1, velocity: 0.8 }, 5);
+		const noises = nodesOf("NoiseSynth");
+		expect(noises).toHaveLength(2);
+		const triggered = noises.filter(
+			(node) => node.triggerAttackRelease.mock.calls.length > 0,
+		);
+		expect(triggered).toHaveLength(1);
+		expect(triggered[0]?.triggerAttackRelease).toHaveBeenCalledWith(
+			"16n",
+			5,
+			0.8,
+		);
+		for (const node of nodesOf("MonoSynth")) {
+			expect(node.triggerAttackRelease).not.toHaveBeenCalled();
+		}
+		for (const node of nodesOf("MembraneSynth")) {
+			expect(node.triggerAttackRelease).not.toHaveBeenCalled();
+		}
+		techno.dispose();
+	});
+
+	test("techno drums pass velocity through", () => {
+		const techno = buildTechno(master, reverb, spb);
+		techno.trigger({ kind: "hat", time: 0.5, velocity: 0.75 }, 7);
+		expect(
+			nodesOf("NoiseSynth").some((node) =>
+				node.triggerAttackRelease.mock.calls.some(
+					(call) => call[0] === "16n" && call[1] === 7 && call[2] === 0.75,
+				),
+			),
+		).toBe(true);
+		techno.trigger({ kind: "kick", time: 0, velocity: 0.9 }, 8);
+		expect(
+			nodesOf("MembraneSynth").some((node) =>
+				node.triggerAttackRelease.mock.calls.some((call) => call[3] === 0.9),
+			),
+		).toBe(true);
+		techno.dispose();
+	});
+
+	test("techno dispose tears down the clap chain", () => {
+		const techno = buildTechno(master, reverb, spb);
+		const noises = nodesOf("NoiseSynth");
+		expect(noises).toHaveLength(2);
+		const filters = nodesOf("Filter");
+		expect(filters).toHaveLength(1);
+		techno.dispose();
+		for (const node of [...noises, ...filters]) {
+			expect(node.dispose).toHaveBeenCalledTimes(1);
+		}
+		for (const node of nodesOf("MembraneSynth")) {
+			expect(node.dispose).toHaveBeenCalledTimes(1);
+		}
+		for (const node of nodesOf("MonoSynth")) {
+			expect(node.dispose).toHaveBeenCalledTimes(1);
+		}
 	});
 });

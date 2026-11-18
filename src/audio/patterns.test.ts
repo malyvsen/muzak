@@ -217,7 +217,7 @@ describe("trumpetDoubling", () => {
 				velocity: 0.6,
 				voice: "bass",
 			},
-			{ kind: "hat", time: 0.5 },
+			{ kind: "hat", time: 0.5, velocity: 0.6 },
 			toneEvent(83, "lead"),
 		];
 		const doubled = trumpetDoubling(events);
@@ -236,7 +236,7 @@ describe("trumpetDoubling", () => {
 					velocity: 0.6,
 					voice: "bass",
 				},
-				{ kind: "hat", time: 1 },
+				{ kind: "hat", time: 1, velocity: 0.6 },
 			]),
 		).toEqual([]);
 	});

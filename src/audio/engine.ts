@@ -308,7 +308,7 @@ export function buildTechno(
 ): VoiceSet {
 	const bass = new Tone.MonoSynth({
 		envelope: { attack: 0.005, decay: 0.15, sustain: 0.4, release: 0.2 },
-		filter: { Q: 2, rolloff: -24, type: "lowpass" },
+		filter: { Q: 4, rolloff: -24, type: "lowpass" },
 		filterEnvelope: { attack: 0.005, decay: 0.1, sustain: 0.3, release: 0.2 },
 		oscillator: { type: "sawtooth" },
 		volume: -12,
@@ -318,12 +318,26 @@ export function buildTechno(
 		oscillator: { type: "square" },
 		volume: -14,
 	});
-	const kick = new Tone.MembraneSynth({ volume: -8 });
+	const kick = new Tone.MembraneSynth({
+		envelope: { attack: 0.001, decay: 0.3, sustain: 0.1, release: 0.4 },
+		octaves: 6,
+		pitchDecay: 0.02,
+		volume: -8,
+	});
 	const hat = new Tone.NoiseSynth({
-		envelope: { attack: 0.001, decay: 0.05, sustain: 0 },
+		envelope: { attack: 0.001, decay: 0.03, sustain: 0 },
 		noise: { type: "white" },
 		volume: -20,
 	});
+	const clap = new Tone.NoiseSynth({
+		envelope: { attack: 0.001, decay: 0.15, sustain: 0 },
+		noise: { type: "white" },
+		volume: -14,
+	});
+	const clapFilter = new Tone.Filter(1800, "bandpass");
+	clap.connect(clapFilter);
+	clapFilter.connect(master);
+	clapFilter.connect(reverb);
 	bass.connect(master);
 	stab.connect(master);
 	stab.connect(reverb);
@@ -335,6 +349,8 @@ export function buildTechno(
 			stab.dispose();
 			kick.dispose();
 			hat.dispose();
+			clap.dispose();
+			clapFilter.dispose();
 		},
 		trigger: (event, time) => {
 			if (event.kind === "tone") {
@@ -350,10 +366,14 @@ export function buildTechno(
 				return;
 			}
 			if (event.kind === "kick") {
-				kick.triggerAttackRelease("C1", 0.4, time);
+				kick.triggerAttackRelease("C1", 0.4, time, event.velocity);
 				return;
 			}
-			hat.triggerAttackRelease("16n", time);
+			if (event.kind === "hat") {
+				hat.triggerAttackRelease("16n", time, event.velocity);
+				return;
+			}
+			clap.triggerAttackRelease("16n", time, event.velocity);
 		},
 	};
 }

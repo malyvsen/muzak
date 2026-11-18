@@ -16,7 +16,7 @@ export type MusicEvent =
 			velocity: number;
 			voice: Voice;
 	  }
-	| { kind: "hat" | "kick"; time: number };
+	| { kind: "clap" | "hat" | "kick"; time: number; velocity: number };
 
 export const SCALE: readonly number[] = [0, 2, 4, 5, 7, 9, 11];
 
@@ -328,8 +328,8 @@ export function ambientPattern(rng: Rng): MusicEvent[] {
 export function technoPattern(rng: Rng): MusicEvent[] {
 	const events: MusicEvent[] = [];
 	for (let beat = 0; beat < 4; beat += 1) {
-		events.push({ kind: "kick", time: beat });
-		events.push({ kind: "hat", time: beat + 0.5 });
+		events.push({ kind: "kick", time: beat, velocity: 0.9 });
+		events.push({ kind: "hat", time: beat + 0.5, velocity: 0.6 });
 	}
 	for (let step = 0; step < 16; step += 1) {
 		const holdsRoot = step % 4 === 0 || rng() >= 0.25;
