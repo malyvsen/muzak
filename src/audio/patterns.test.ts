@@ -548,6 +548,121 @@ describe("sonatina character", () => {
 		}
 		expect(meanVelocity(lead)).toBeGreaterThan(meanVelocity(bass));
 	});
+	test("reuses one rhythmic motif per four-bar half", () => {
+		for (let seed = 1; seed <= 50; seed += 1) {
+			const lead = leadLine("sonatina", seed);
+			for (const half of [0, 1]) {
+				const bars: number[][] = [];
+				for (let bar = half * 4; bar < half * 4 + 4; bar += 1) {
+					const offsets = lead
+						.filter((tone) => tone.time >= bar * 4 && tone.time < bar * 4 + 4)
+						.map((tone) => tone.time - bar * 4)
+						.sort((a, b) => a - b);
+					expect(offsets.length).toBeGreaterThan(0);
+					bars.push(offsets);
+				}
+				const first = bars[0];
+				for (const later of bars.slice(1)) {
+					expect(later).toEqual(first);
+				}
+			}
+		}
+	});
+
+	test("lands triad chord tones on strong beats", () => {
+		let strongCount = 0;
+		for (let seed = 1; seed <= 50; seed += 1) {
+			const progression = pickPianoProgression(mulberry32(seed), 8);
+			for (const tone of leadLine("sonatina", seed)) {
+				const bar = Math.floor(tone.time / 4);
+				const offset = tone.time - bar * 4;
+				const strong = Math.abs(offset) < 1e-9 || Math.abs(offset - 2) < 1e-9;
+				if (!strong) {
+					continue;
+				}
+				strongCount += 1;
+				const func = progression[bar];
+				if (func === undefined) {
+					throw new Error("Missing sonatina bar function");
+				}
+				const triad = SEVENTH_TONES[func].slice(0, 3);
+				const allowed = new Set(triad.map((t) => SCALE[t % SCALE.length]));
+				expect(allowed.has(pitchClass(tone.midi))).toBe(true);
+			}
+		}
+		expect(strongCount).toBeGreaterThan(0);
+	});
+
+	test("fills weak beats stepwise between anchors", () => {
+		const midiToDegree = (midi: number): number => {
+			for (let degree = 7; degree <= 14; degree += 1) {
+				const octave = Math.floor(degree / SCALE.length);
+				const expected =
+					60 + octave * 12 + (SCALE[degree % SCALE.length] as number);
+				if (expected === midi) {
+					return degree;
+				}
+			}
+			throw new Error(`Sonatina lead midi ${midi} outside violin degrees`);
+		};
+		for (let seed = 1; seed <= 50; seed += 1) {
+			const progression = pickPianoProgression(mulberry32(seed), 8);
+			const lead = leadLine("sonatina", seed);
+			const degrees = lead.map((tone) => midiToDegree(tone.midi));
+			for (const [index, tone] of lead.entries()) {
+				const bar = Math.floor(tone.time / 4);
+				const offset = tone.time - bar * 4;
+				const strong = Math.abs(offset) < 1e-9 || Math.abs(offset - 2) < 1e-9;
+				if (strong) {
+					continue;
+				}
+				const func = progression[bar];
+				if (func === undefined) {
+					throw new Error("Missing sonatina bar function");
+				}
+				const triad = SEVENTH_TONES[func].slice(0, 3);
+				const degree = degrees[index];
+				if (degree === undefined) {
+					throw new Error("Missing sonatina weak degree");
+				}
+				if (triad.includes(((degree % 7) + 7) % 7)) {
+					continue;
+				}
+				const prev = degrees[index - 1];
+				const next = degrees[index + 1];
+				if (prev === undefined || next === undefined) {
+					throw new Error("Sonatina weak has no surrounding anchors");
+				}
+				expect(Math.abs(degree - prev)).toBeLessThanOrEqual(1);
+				expect(Math.abs(degree - next)).toBeLessThanOrEqual(1);
+			}
+		}
+	});
+
+	test("bounds melodic leaps to a fourth", () => {
+		for (let seed = 1; seed <= 50; seed += 1) {
+			const lead = leadLine("sonatina", seed);
+			expect(lead.length).toBeGreaterThan(1);
+			for (let index = 1; index < lead.length; index += 1) {
+				const prev = lead[index - 1]?.midi ?? 0;
+				const next = lead[index]?.midi ?? 0;
+				expect(Math.abs(next - prev)).toBeLessThanOrEqual(5);
+			}
+		}
+	});
+
+	test("never repeats the same pitch three times in a row", () => {
+		for (let seed = 1; seed <= 50; seed += 1) {
+			const lead = leadLine("sonatina", seed);
+			expect(lead.length).toBeGreaterThan(2);
+			for (let index = 2; index < lead.length; index += 1) {
+				const a = lead[index - 2]?.midi;
+				const b = lead[index - 1]?.midi;
+				const c = lead[index]?.midi;
+				expect(a === b && b === c).toBe(false);
+			}
+		}
+	});
 });
 
 describe("jazz turnaround form", () => {

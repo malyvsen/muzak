@@ -105,11 +105,6 @@ export function inventionPattern(rng: Rng): MusicEvent[] {
 export function sonatinaPattern(rng: Rng): MusicEvent[] {
 	const events: MusicEvent[] = [];
 	const progression = pickPianoProgression(rng, 8);
-	let degree = pickStartDegree(
-		rng,
-		[9, 10, 11],
-		triadTones(at(progression, 0)),
-	);
 	for (let bar = 0; bar < 8; bar += 1) {
 		const func = at(progression, bar);
 		const root = FUNCTION_ROOTS[func];
@@ -127,30 +122,280 @@ export function sonatinaPattern(rng: Rng): MusicEvent[] {
 				voice: "bass",
 			});
 		}
-		const shape = pick(rng, SONATINA_SHAPES);
-		const isFinalBar = bar === 7;
-		for (let index = 0; index < shape.length; index += 1) {
-			const note = at(shape, index);
-			const isStrong = note.offset === 0 || note.offset === 2;
-			if (isFinalBar && index === shape.length - 1) {
-				degree = pick(rng, RESOLVE_DEGREES);
-			} else if (isStrong) {
-				degree = nearbyChordTone(rng, degree, triadTones(func));
-			} else {
-				degree = stepPianoMelody(rng, degree, func, false);
-			}
-			events.push({
-				duration: note.duration * 0.9,
-				kind: "tone",
-				midi: degreeToMidi(degree, ROOT_MIDI),
-				time: bar * 4 + note.offset,
-				velocity:
-					0.58 + (middleBar ? 0.07 : 0) + (note.offset === 0 ? 0.08 : 0),
-				voice: "lead",
+	}
+	for (const lead of sonatinaLeadDegrees(rng, progression)) {
+		const middleBar =
+			Math.floor(lead.time / 4) % 4 === 1 ||
+			Math.floor(lead.time / 4) % 4 === 2;
+		events.push({
+			duration: lead.duration * 0.9,
+			kind: "tone",
+			midi: degreeToMidi(lead.degree, ROOT_MIDI),
+			time: lead.time,
+			velocity:
+				0.58 + (middleBar ? 0.07 : 0) + (lead.time % 4 === 0 ? 0.08 : 0),
+			voice: "lead",
+		});
+	}
+	return events;
+}
+
+interface SonatinaLeadNote {
+	duration: number;
+	degree: number;
+	time: number;
+}
+
+function sonatinaLeadDegrees(
+	rng: Rng,
+	progression: readonly PianoFunction[],
+): SonatinaLeadNote[] {
+	const firstHalf = pick(rng, SONATINA_SHAPES);
+	const secondHalf = pick(rng, SONATINA_SHAPES);
+	const slots: {
+		bar: number;
+		duration: number;
+		offset: number;
+		strong: boolean;
+	}[] = [];
+	for (let bar = 0; bar < 8; bar += 1) {
+		const shape = bar < 4 ? firstHalf : secondHalf;
+		for (const note of shape) {
+			slots.push({
+				bar,
+				duration: note.duration,
+				offset: note.offset,
+				strong: note.offset === 0 || note.offset === 2,
 			});
 		}
 	}
-	return events;
+	const degrees = new Map<number, number>();
+	const finalIndex = slots.length - 1;
+	const anchorIndices: number[] = [];
+	for (const [index, slot] of slots.entries()) {
+		if (slot.strong && index !== finalIndex) {
+			anchorIndices.push(index);
+		}
+	}
+	const anchorDegrees: number[] = [];
+	for (const [order, slotIndex] of anchorIndices.entries()) {
+		const slot = at(slots, slotIndex);
+		const tones = triadTones(at(progression, slot.bar));
+		if (order === 0) {
+			const degree = pickStartDegree(rng, [9, 10, 11], tones);
+			degrees.set(slotIndex, degree);
+			anchorDegrees.push(degree);
+			continue;
+		}
+		const prev = at(anchorDegrees, anchorDegrees.length - 1);
+		const consecutive = slotIndex > 0 && at(slots, slotIndex - 1).strong;
+		if (consecutive) {
+			const moves = degreesInTones(tones).filter(
+				(candidate) =>
+					candidate !== prev &&
+					Math.abs(
+						degreeToMidi(candidate, ROOT_MIDI) - degreeToMidi(prev, ROOT_MIDI),
+					) <= 5,
+			);
+			if (moves.length > 0) {
+				let best = Number.POSITIVE_INFINITY;
+				for (const candidate of moves) {
+					best = Math.min(best, Math.abs(candidate - prev));
+				}
+				const degree = pick(
+					rng,
+					moves.filter((candidate) => Math.abs(candidate - prev) === best),
+				);
+				degrees.set(slotIndex, degree);
+				anchorDegrees.push(degree);
+				continue;
+			}
+		}
+		const candidates = degreesInTones(tones);
+		let best = Number.POSITIVE_INFINITY;
+		for (const candidate of candidates) {
+			best = Math.min(best, Math.abs(candidate - prev));
+		}
+		const degree = pick(
+			rng,
+			candidates.filter((candidate) => Math.abs(candidate - prev) === best),
+		);
+		degrees.set(slotIndex, degree);
+		anchorDegrees.push(degree);
+	}
+	for (const [index, slot] of slots.entries()) {
+		if (index === finalIndex || slot.strong || degrees.has(index)) {
+			continue;
+		}
+		if (index + 1 === finalIndex) {
+			continue;
+		}
+		const prev = atDegree(degrees, index - 1);
+		const next = atDegree(degrees, index + 1);
+		degrees.set(
+			index,
+			sonatinaFillDegree(rng, slots, degrees, progression, index, prev, next),
+		);
+	}
+	const lastAnchorIndex = at(anchorIndices, anchorIndices.length - 1);
+	const lastAnchor = atDegree(degrees, lastAnchorIndex);
+	const resolvePool = RESOLVE_DEGREES.filter((candidate) => {
+		if (
+			Math.abs(
+				degreeToMidi(candidate, ROOT_MIDI) -
+					degreeToMidi(lastAnchor, ROOT_MIDI),
+			) > 5
+		) {
+			return false;
+		}
+		if (
+			finalIndex >= 2 &&
+			at(slots, finalIndex - 1).strong &&
+			degrees.get(finalIndex - 1) === candidate &&
+			degrees.get(finalIndex - 2) === candidate
+		) {
+			return false;
+		}
+		return true;
+	});
+	if (resolvePool.length === 0) {
+		throw new Error("No sonatina resolve without leap or triple");
+	}
+	let bestResolve = Number.POSITIVE_INFINITY;
+	for (const candidate of resolvePool) {
+		bestResolve = Math.min(bestResolve, Math.abs(candidate - lastAnchor));
+	}
+	degrees.set(
+		finalIndex,
+		pick(
+			rng,
+			resolvePool.filter(
+				(candidate) => Math.abs(candidate - lastAnchor) === bestResolve,
+			),
+		),
+	);
+	for (const [index, slot] of slots.entries()) {
+		if (slot.strong || degrees.has(index)) {
+			continue;
+		}
+		const prev = atDegree(degrees, index - 1);
+		const next = atDegree(degrees, index + 1);
+		degrees.set(
+			index,
+			sonatinaFillDegree(rng, slots, degrees, progression, index, prev, next),
+		);
+	}
+	return slots.map((slot, index) => ({
+		duration: slot.duration,
+		degree: atDegree(degrees, index),
+		time: slot.bar * 4 + slot.offset,
+	}));
+}
+
+function degreesInTones(tones: readonly number[]): number[] {
+	const out: number[] = [];
+	for (let degree = MELODY_MIN; degree <= MELODY_MAX; degree += 1) {
+		if (tones.includes(((degree % 7) + 7) % 7)) {
+			out.push(degree);
+		}
+	}
+	return out;
+}
+
+function sonatinaFillDegree(
+	rng: Rng,
+	slots: readonly { bar: number; strong: boolean }[],
+	degrees: ReadonlyMap<number, number>,
+	progression: readonly PianoFunction[],
+	index: number,
+	prev: number,
+	next: number,
+): number {
+	if (prev === next) {
+		const options = [prev - 1, prev + 1].filter(
+			(degree) => degree >= MELODY_MIN && degree <= MELODY_MAX,
+		);
+		if (options.length === 0) {
+			throw new Error("Sonatina neighbor out of range");
+		}
+		return pick(rng, options);
+	}
+	if (Math.abs(prev - next) === 2) {
+		return (prev + next) / 2;
+	}
+	if (Math.abs(prev - next) === 1) {
+		const nextNext =
+			index + 2 < slots.length ? degrees.get(index + 2) : undefined;
+		const nextIsFollowedBySame =
+			nextNext !== undefined &&
+			nextNext === next &&
+			at(slots, index + 1).strong &&
+			index + 2 < slots.length &&
+			at(slots, index + 2).strong;
+		const prevPrev = degrees.get(index - 2);
+		const prevIsTriple = prevPrev !== undefined && prevPrev === prev;
+		const prefersNext = !nextIsFollowedBySame;
+		const ordered = prefersNext ? [next, prev] : [prev, next];
+		for (const option of ordered) {
+			if (
+				option === prev &&
+				prevIsTriple &&
+				index >= 2 &&
+				atDegree(degrees, index - 1) === prev &&
+				atDegree(degrees, index - 2) === prev
+			) {
+				continue;
+			}
+			if (option === next && nextIsFollowedBySame) {
+				continue;
+			}
+			return option;
+		}
+		const func = at(progression, at(slots, index).bar);
+		const chordOptions = degreesInTones(triadTones(func)).filter((degree) => {
+			if (
+				Math.abs(
+					degreeToMidi(degree, ROOT_MIDI) - degreeToMidi(prev, ROOT_MIDI),
+				) > 5 ||
+				Math.abs(
+					degreeToMidi(degree, ROOT_MIDI) - degreeToMidi(next, ROOT_MIDI),
+				) > 5
+			) {
+				return false;
+			}
+			if (
+				index >= 2 &&
+				degrees.get(index - 1) === degree &&
+				degrees.get(index - 2) === degree
+			) {
+				return false;
+			}
+			if (nextNext !== undefined && next === degree && nextNext === degree) {
+				return false;
+			}
+			return degree !== prev && degree !== next;
+		});
+		if (chordOptions.length > 0) {
+			let best = Number.POSITIVE_INFINITY;
+			for (const candidate of chordOptions) {
+				best = Math.min(best, Math.abs(candidate - prev));
+			}
+			return pick(
+				rng,
+				chordOptions.filter((candidate) => Math.abs(candidate - prev) === best),
+			);
+		}
+		throw new Error("No sonatina passing without triple");
+	}
+	return prev + Math.sign(next - prev);
+}
+
+function atDegree(degrees: ReadonlyMap<number, number>, index: number): number {
+	const degree = degrees.get(index);
+	if (degree === undefined) {
+		throw new Error(`Missing sonatina degree at slot ${index}`);
+	}
+	return degree;
 }
 
 export function nocturnePattern(rng: Rng): MusicEvent[] {
