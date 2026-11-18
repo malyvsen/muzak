@@ -14,6 +14,7 @@ import {
 	nocturnePattern,
 	orderEventsByTime,
 	PENTATONIC,
+	type PianoFunction,
 	POLYPHONIC_VOICES,
 	patternForGenre,
 	pickJazzProgression,
@@ -143,6 +144,28 @@ function emptyJazzBars(times: number[]): number[] {
 		}
 	}
 	return empty;
+}
+
+// Triad chord tones sounding on strong beats.
+function sonatinaPitchClasses(func: PianoFunction): Set<number> {
+	const triad = SEVENTH_TONES[func].slice(0, 3);
+	return new Set(triad.map((t) => SCALE[t % SCALE.length] as number));
+}
+
+function isSonatinaStrong(offset: number): boolean {
+	return Math.abs(offset) < 1e-9 || Math.abs(offset - 2) < 1e-9;
+}
+
+function sonatinaDegree(midi: number): number {
+	for (let degree = 7; degree <= 14; degree += 1) {
+		const octave = Math.floor(degree / SCALE.length);
+		const expected =
+			60 + octave * 12 + (SCALE[degree % SCALE.length] as number);
+		if (expected === midi) {
+			return degree;
+		}
+	}
+	throw new Error(`Sonatina lead midi ${midi} outside violin degrees`);
 }
 
 describe("generative patterns", () => {
@@ -576,8 +599,7 @@ describe("sonatina character", () => {
 			for (const tone of leadLine("sonatina", seed)) {
 				const bar = Math.floor(tone.time / 4);
 				const offset = tone.time - bar * 4;
-				const strong = Math.abs(offset) < 1e-9 || Math.abs(offset - 2) < 1e-9;
-				if (!strong) {
+				if (!isSonatinaStrong(offset)) {
 					continue;
 				}
 				strongCount += 1;
@@ -585,47 +607,34 @@ describe("sonatina character", () => {
 				if (func === undefined) {
 					throw new Error("Missing sonatina bar function");
 				}
-				const triad = SEVENTH_TONES[func].slice(0, 3);
-				const allowed = new Set(triad.map((t) => SCALE[t % SCALE.length]));
-				expect(allowed.has(pitchClass(tone.midi))).toBe(true);
+				expect(sonatinaPitchClasses(func).has(pitchClass(tone.midi))).toBe(
+					true,
+				);
 			}
 		}
 		expect(strongCount).toBeGreaterThan(0);
 	});
 
 	test("fills weak beats stepwise between anchors", () => {
-		const midiToDegree = (midi: number): number => {
-			for (let degree = 7; degree <= 14; degree += 1) {
-				const octave = Math.floor(degree / SCALE.length);
-				const expected =
-					60 + octave * 12 + (SCALE[degree % SCALE.length] as number);
-				if (expected === midi) {
-					return degree;
-				}
-			}
-			throw new Error(`Sonatina lead midi ${midi} outside violin degrees`);
-		};
 		for (let seed = 1; seed <= 50; seed += 1) {
 			const progression = pickPianoProgression(mulberry32(seed), 8);
 			const lead = leadLine("sonatina", seed);
-			const degrees = lead.map((tone) => midiToDegree(tone.midi));
+			const degrees = lead.map((tone) => sonatinaDegree(tone.midi));
 			for (const [index, tone] of lead.entries()) {
 				const bar = Math.floor(tone.time / 4);
 				const offset = tone.time - bar * 4;
-				const strong = Math.abs(offset) < 1e-9 || Math.abs(offset - 2) < 1e-9;
-				if (strong) {
+				if (isSonatinaStrong(offset)) {
 					continue;
 				}
 				const func = progression[bar];
 				if (func === undefined) {
 					throw new Error("Missing sonatina bar function");
 				}
-				const triad = SEVENTH_TONES[func].slice(0, 3);
 				const degree = degrees[index];
 				if (degree === undefined) {
 					throw new Error("Missing sonatina weak degree");
 				}
-				if (triad.includes(((degree % 7) + 7) % 7)) {
+				if (sonatinaPitchClasses(func).has(pitchClass(tone.midi))) {
 					continue;
 				}
 				const prev = degrees[index - 1];
