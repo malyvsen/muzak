@@ -76,10 +76,10 @@ export const SAMPLE_MAPS: Record<SampleInstrument, SampleMap> = {
 	violin: VIOLIN_MAP,
 };
 
-// Lowest and highest MIDI each instrument must render. Piano spans the
-// piano lines and the jazz comp; bass spans the walking line; cello spans
-// the pop ostinato (C2–C4); trumpet spans the independent jazz lead;
-// violin spans the sonatina lead line (degrees 7–14 over base 60).
+// Lowest and highest MIDI each instrument must render. Piano covers the
+// keyboard parts (lines, Alberti bass, comp stabs); bass covers the jazz
+// walk; cello covers the pop ostinato (C2–C4); trumpet covers the jazz lead;
+// violin covers the classical leads (degrees 7–14 over base 60).
 export const SAMPLE_RANGES: Record<
 	SampleInstrument,
 	{ low: number; high: number }

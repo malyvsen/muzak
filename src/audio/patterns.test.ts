@@ -124,9 +124,9 @@ function jazzDownbeats(seed: number): Tone[] {
 	);
 }
 
-function compStabs(seed: number): { midi: number[]; time: number }[] {
+function groupStabs(tones: Tone[]): { midi: number[]; time: number }[] {
 	const byTime = new Map<number, number[]>();
-	for (const tone of leadLine("jazz", seed)) {
+	for (const tone of tones) {
 		const group = byTime.get(tone.time) ?? [];
 		group.push(tone.midi);
 		byTime.set(tone.time, group);
@@ -134,6 +134,10 @@ function compStabs(seed: number): { midi: number[]; time: number }[] {
 	return [...byTime.entries()]
 		.sort((a, b) => a[0] - b[0])
 		.map(([time, midi]) => ({ midi: [...midi].sort((a, b) => a - b), time }));
+}
+
+function compStabs(seed: number): { midi: number[]; time: number }[] {
+	return groupStabs(leadLine("jazz", seed));
 }
 
 function emptyJazzBars(times: number[]): number[] {
@@ -164,7 +168,7 @@ function sonatinaPitchClasses(func: PianoFunction): Set<number> {
 	return new Set(triad.map((t) => SCALE[t % SCALE.length] as number));
 }
 
-function isSonatinaStrong(offset: number): boolean {
+function isStrongBeat(offset: number): boolean {
 	return Math.abs(offset) < 1e-9 || Math.abs(offset - 2) < 1e-9;
 }
 
@@ -676,7 +680,7 @@ describe("sonatina character", () => {
 			for (const tone of leadLine("sonatina", seed)) {
 				const bar = Math.floor(tone.time / 4);
 				const offset = tone.time - bar * 4;
-				if (!isSonatinaStrong(offset)) {
+				if (!isStrongBeat(offset)) {
 					continue;
 				}
 				strongCount += 1;
@@ -700,7 +704,7 @@ describe("sonatina character", () => {
 			for (const [index, tone] of lead.entries()) {
 				const bar = Math.floor(tone.time / 4);
 				const offset = tone.time - bar * 4;
-				if (isSonatinaStrong(offset)) {
+				if (isStrongBeat(offset)) {
 					continue;
 				}
 				const func = progression[bar];
@@ -1142,27 +1146,8 @@ describe("pop character", () => {
 		IV: 41,
 		V: 43,
 	};
-	const POP_TRIADS: Record<PianoFunction, Set<number>> = {
-		I: new Set([0, 4, 7]),
-		vi: new Set([9, 0, 4]),
-		IV: new Set([5, 9, 0]),
-		V: new Set([7, 11, 2]),
-	};
-
 	function popCompStabs(seed: number): { midi: number[]; time: number }[] {
-		const byTime = new Map<number, number[]>();
-		for (const tone of padLine("pop", seed)) {
-			const group = byTime.get(tone.time) ?? [];
-			group.push(tone.midi);
-			byTime.set(tone.time, group);
-		}
-		return [...byTime.entries()]
-			.sort((a, b) => a[0] - b[0])
-			.map(([time, midi]) => ({ midi: [...midi].sort((a, b) => a - b), time }));
-	}
-
-	function isPopStrong(offset: number): boolean {
-		return Math.abs(offset) < 1e-9 || Math.abs(offset - 2) < 1e-9;
+		return groupStabs(padLine("pop", seed));
 	}
 
 	test("spans the full 16-beat loop", () => {
@@ -1221,7 +1206,7 @@ describe("pop character", () => {
 				);
 				expect(inBar.length).toBeGreaterThanOrEqual(2);
 				expect(inBar.length).toBeLessThanOrEqual(3);
-				const allowed = POP_TRIADS[progression[bar] as PianoFunction];
+				const allowed = sonatinaPitchClasses(progression[bar] as PianoFunction);
 				for (const stab of inBar) {
 					expect(stab.midi).toHaveLength(3);
 					for (const midi of stab.midi) {
@@ -1283,11 +1268,11 @@ describe("pop character", () => {
 				}
 				const bar = Math.floor(tone.time / 4);
 				const offset = tone.time - bar * 4;
-				if (!isPopStrong(offset)) {
+				if (!isStrongBeat(offset)) {
 					continue;
 				}
 				strongCount += 1;
-				const allowed = POP_TRIADS[progression[bar] as PianoFunction];
+				const allowed = sonatinaPitchClasses(progression[bar] as PianoFunction);
 				expect(allowed.has(pitchClass(tone.midi))).toBe(true);
 			}
 		}
@@ -1301,7 +1286,7 @@ describe("pop character", () => {
 			for (const [index, tone] of lead.entries()) {
 				const bar = Math.floor(tone.time / 4);
 				const offset = tone.time - bar * 4;
-				if (isPopStrong(offset)) {
+				if (isStrongBeat(offset)) {
 					continue;
 				}
 				weakCount += 1;

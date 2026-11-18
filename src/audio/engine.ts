@@ -362,23 +362,97 @@ function monoVoice(voice: string): (time: number, play: () => void) => void {
 	};
 }
 
+// Per-generation trim keeps the shared piano's connections isolated:
+// disposing one generation disconnects only its own trim. A negative level
+// tucks comp under the lead.
+function attachPianoTrim(
+	piano: Tone.Sampler,
+	master: Tone.Gain,
+	reverb: Tone.Reverb,
+	db: number,
+): () => void {
+	const trim = new Tone.Gain(Tone.dbToGain(db));
+	piano.connect(trim);
+	trim.connect(master);
+	trim.connect(reverb);
+	return () => {
+		piano.disconnect(trim);
+		trim.dispose();
+	};
+}
+
+function createGroove(
+	master: Tone.Gain,
+	reverb: Tone.Reverb,
+	volumes: { clap: number; hat: number; kick: number },
+): { dispose(): void; trigger(event: MusicEvent, time: number): boolean } {
+	const kick = new Tone.MembraneSynth({
+		envelope: { attack: 0.001, decay: 0.3, sustain: 0.1, release: 0.4 },
+		octaves: 6,
+		pitchDecay: 0.02,
+		volume: volumes.kick,
+	});
+	const hat = new Tone.NoiseSynth({
+		envelope: { attack: 0.001, decay: 0.03, sustain: 0 },
+		noise: { type: "white" },
+		volume: volumes.hat,
+	});
+	const clap = new Tone.NoiseSynth({
+		envelope: { attack: 0.001, decay: 0.15, sustain: 0 },
+		noise: { type: "white" },
+		volume: volumes.clap,
+	});
+	const clapFilter = new Tone.Filter(1800, "bandpass");
+	kick.connect(master);
+	hat.connect(master);
+	clap.connect(clapFilter);
+	clapFilter.connect(master);
+	clapFilter.connect(reverb);
+	const kickMono = monoVoice("kick");
+	const hatMono = monoVoice("hat");
+	const clapMono = monoVoice("clap");
+	return {
+		dispose: () => {
+			kick.dispose();
+			hat.dispose();
+			clap.dispose();
+			clapFilter.dispose();
+		},
+		trigger: (event, time) => {
+			if (event.kind === "kick") {
+				kickMono(time, () =>
+					kick.triggerAttackRelease("C1", 0.4, time, event.velocity),
+				);
+				return true;
+			}
+			if (event.kind === "hat") {
+				hatMono(time, () =>
+					hat.triggerAttackRelease("16n", time, event.velocity),
+				);
+				return true;
+			}
+			if (event.kind === "clap") {
+				clapMono(time, () =>
+					clap.triggerAttackRelease("16n", time, event.velocity),
+				);
+				return true;
+			}
+			return false;
+		},
+	};
+}
+
 export function buildPiano(
 	master: Tone.Gain,
 	reverb: Tone.Reverb,
 	spb: number,
 	piano: Tone.Sampler,
 ): VoiceSet {
-	// Per-generation trim keeps the shared piano's connections isolated:
-	// disposing one generation disconnects only its own trim.
-	const trim = new Tone.Gain(Tone.dbToGain(0));
-	piano.connect(trim);
-	trim.connect(master);
-	trim.connect(reverb);
+	const disposeTrim = attachPianoTrim(piano, master, reverb, 0);
 	const bassMono = monoVoice("bass");
 	return {
 		dispose: () => {
-			piano.disconnect(trim);
-			trim.dispose();
+			disposeTrim();
 		},
 		trigger: (event, time) => {
 			if (event.kind !== "tone") {
@@ -409,19 +483,13 @@ export function buildSonatina(
 	samplers: { piano: Tone.Sampler; violin: Tone.Sampler },
 ): VoiceSet {
 	const { piano, violin } = samplers;
-	// Constant Alberti eighths would mask the lead, so the piano runs
-	// through a trim while the violin stays direct.
-	const trim = new Tone.Gain(Tone.dbToGain(-5));
-	piano.connect(trim);
-	trim.connect(master);
-	trim.connect(reverb);
+	const disposeTrim = attachPianoTrim(piano, master, reverb, -5);
 	violin.connect(master);
 	violin.connect(reverb);
 	const bassMono = monoVoice("bass");
 	return {
 		dispose: () => {
-			piano.disconnect(trim);
-			trim.dispose();
+			disposeTrim();
 			violin.disconnect(master);
 			violin.disconnect(reverb);
 		},
@@ -461,12 +529,7 @@ export function buildJazz(
 	samplers: { bass: Tone.Sampler; piano: Tone.Sampler; trumpet: Tone.Sampler },
 ): VoiceSet {
 	const { bass, piano, trumpet } = samplers;
-	// Comp stabs would mask the horn, so the shared piano runs through a
-	// trim; bass and trumpet stay direct on their own samplers.
-	const trim = new Tone.Gain(Tone.dbToGain(-2));
-	piano.connect(trim);
-	trim.connect(master);
-	trim.connect(reverb);
+	const disposeTrim = attachPianoTrim(piano, master, reverb, -2);
 	bass.connect(master);
 	trumpet.connect(master);
 	trumpet.connect(reverb);
@@ -474,8 +537,7 @@ export function buildJazz(
 	const trumpetMono = monoVoice("trumpet");
 	return {
 		dispose: () => {
-			piano.disconnect(trim);
-			trim.dispose();
+			disposeTrim();
 			bass.disconnect(master);
 			trumpet.disconnect(master);
 			trumpet.disconnect(reverb);
@@ -522,53 +584,24 @@ export function buildPop(
 	samplers: { cello: Tone.Sampler; piano: Tone.Sampler; violin: Tone.Sampler },
 ): VoiceSet {
 	const { cello, piano, violin } = samplers;
-	// Comp stabs would mask the violin, so the shared piano runs through
-	// a trim; cello and violin stay direct on their own samplers.
-	const trim = new Tone.Gain(Tone.dbToGain(-5));
-	piano.connect(trim);
-	trim.connect(master);
-	trim.connect(reverb);
+	const disposeTrim = attachPianoTrim(piano, master, reverb, -5);
 	cello.connect(master);
 	violin.connect(master);
 	violin.connect(reverb);
 	// Soft electronic groove under the classical voices, quieter than techno.
-	const kick = new Tone.MembraneSynth({
-		envelope: { attack: 0.001, decay: 0.3, sustain: 0.1, release: 0.4 },
-		octaves: 6,
-		pitchDecay: 0.02,
-		volume: -12,
+	const groove = createGroove(master, reverb, {
+		clap: -18,
+		hat: -24,
+		kick: -12,
 	});
-	const hat = new Tone.NoiseSynth({
-		envelope: { attack: 0.001, decay: 0.03, sustain: 0 },
-		noise: { type: "white" },
-		volume: -24,
-	});
-	const clap = new Tone.NoiseSynth({
-		envelope: { attack: 0.001, decay: 0.15, sustain: 0 },
-		noise: { type: "white" },
-		volume: -18,
-	});
-	const clapFilter = new Tone.Filter(1800, "bandpass");
-	kick.connect(master);
-	hat.connect(master);
-	clap.connect(clapFilter);
-	clapFilter.connect(master);
-	clapFilter.connect(reverb);
 	const bassMono = monoVoice("bass");
-	const kickMono = monoVoice("kick");
-	const hatMono = monoVoice("hat");
-	const clapMono = monoVoice("clap");
 	return {
 		dispose: () => {
-			piano.disconnect(trim);
-			trim.dispose();
+			disposeTrim();
 			cello.disconnect(master);
 			violin.disconnect(master);
 			violin.disconnect(reverb);
-			kick.dispose();
-			hat.dispose();
-			clap.dispose();
-			clapFilter.dispose();
+			groove.dispose();
 		},
 		trigger: (event, time) => {
 			if (event.kind === "tone") {
@@ -606,21 +639,7 @@ export function buildPop(
 				);
 				return;
 			}
-			if (event.kind === "kick") {
-				kickMono(time, () =>
-					kick.triggerAttackRelease("C1", 0.4, time, event.velocity),
-				);
-				return;
-			}
-			if (event.kind === "hat") {
-				hatMono(time, () =>
-					hat.triggerAttackRelease("16n", time, event.velocity),
-				);
-				return;
-			}
-			clapMono(time, () =>
-				clap.triggerAttackRelease("16n", time, event.velocity),
-			);
+			groove.trigger(event, time);
 		},
 	};
 }
@@ -678,43 +697,20 @@ export function buildTechno(
 		oscillator: { type: "square" },
 		volume: -14,
 	});
-	const kick = new Tone.MembraneSynth({
-		envelope: { attack: 0.001, decay: 0.3, sustain: 0.1, release: 0.4 },
-		octaves: 6,
-		pitchDecay: 0.02,
-		volume: -8,
+	const groove = createGroove(master, reverb, {
+		clap: -14,
+		hat: -20,
+		kick: -8,
 	});
-	const hat = new Tone.NoiseSynth({
-		envelope: { attack: 0.001, decay: 0.03, sustain: 0 },
-		noise: { type: "white" },
-		volume: -20,
-	});
-	const clap = new Tone.NoiseSynth({
-		envelope: { attack: 0.001, decay: 0.15, sustain: 0 },
-		noise: { type: "white" },
-		volume: -14,
-	});
-	const clapFilter = new Tone.Filter(1800, "bandpass");
 	bass.connect(master);
 	stab.connect(master);
 	stab.connect(reverb);
-	kick.connect(master);
-	hat.connect(master);
-	clap.connect(clapFilter);
-	clapFilter.connect(master);
-	clapFilter.connect(reverb);
 	const bassMono = monoVoice("bass");
-	const kickMono = monoVoice("kick");
-	const hatMono = monoVoice("hat");
-	const clapMono = monoVoice("clap");
 	return {
 		dispose: () => {
 			bass.dispose();
 			stab.dispose();
-			kick.dispose();
-			hat.dispose();
-			clap.dispose();
-			clapFilter.dispose();
+			groove.dispose();
 		},
 		trigger: (event, time) => {
 			if (event.kind === "tone") {
@@ -741,21 +737,7 @@ export function buildTechno(
 				);
 				return;
 			}
-			if (event.kind === "kick") {
-				kickMono(time, () =>
-					kick.triggerAttackRelease("C1", 0.4, time, event.velocity),
-				);
-				return;
-			}
-			if (event.kind === "hat") {
-				hatMono(time, () =>
-					hat.triggerAttackRelease("16n", time, event.velocity),
-				);
-				return;
-			}
-			clapMono(time, () =>
-				clap.triggerAttackRelease("16n", time, event.velocity),
-			);
+			groove.trigger(event, time);
 		},
 	};
 }

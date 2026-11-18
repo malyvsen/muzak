@@ -2,9 +2,9 @@ import type { GenreId } from "./genres";
 
 export type Rng = () => number;
 
-// "lead" is the upper melodic line in every genre: the nocturne piano, the
-// sonatina violin, the jazz comp chords, ambient pings, techno stabs.
-// "trumpet" is the independent jazz lead, emitted by the pattern itself.
+// "lead" is the upper line (melody or chordal stabs) and "pad" the sustained
+// comp; "bass" is the low line. "trumpet" is the independent jazz lead,
+// emitted by the pattern itself.
 export type Voice = "bass" | "lead" | "pad" | "trumpet";
 
 // Chordal lines resolve to polyphonic instruments; mono lines assert
@@ -221,7 +221,7 @@ function tryAssignSonatinaDegrees(
 	}
 	const resolvePool = RESOLVE_DEGREES.filter(
 		(candidate) =>
-			sonatinaWithinFourth(candidate, prevAnchor) &&
+			withinFourth(candidate, prevAnchor) &&
 			!sonatinaMakesTriple(degrees, finalIndex, candidate),
 	);
 	if (resolvePool.length === 0) {
@@ -251,8 +251,7 @@ function pickSonatinaAnchor(
 	}
 	if (mustMove) {
 		const moves = sonatinaChordDegrees(tones).filter(
-			(candidate) =>
-				candidate !== prev && sonatinaWithinFourth(candidate, prev),
+			(candidate) => candidate !== prev && withinFourth(candidate, prev),
 		);
 		if (moves.length > 0) {
 			return pickClosestDegree(rng, moves, prev);
@@ -303,7 +302,7 @@ function sonatinaGapDegree(
 ): number | undefined {
 	const remainingAfter = nextPos - index - 1;
 	if (prev === next) {
-		const valid = sonatinaNeighborOptions(prev).filter(
+		const valid = neighborDegrees(prev).filter(
 			(candidate) =>
 				Math.abs(next - candidate) <= remainingAfter &&
 				!sonatinaMakesTriple(degrees, index, candidate),
@@ -344,7 +343,7 @@ function pickClosestDegree(
 	);
 }
 
-function sonatinaWithinFourth(a: number, b: number): boolean {
+function withinFourth(a: number, b: number): boolean {
 	return Math.abs(degreeToMidi(a, ROOT_MIDI) - degreeToMidi(b, ROOT_MIDI)) <= 5;
 }
 
@@ -368,7 +367,7 @@ function sonatinaFillDegree(
 	next: number,
 ): number | undefined {
 	if (prev === next) {
-		const options = sonatinaNeighborOptions(prev);
+		const options = neighborDegrees(prev);
 		if (options.length === 0) {
 			return undefined;
 		}
@@ -392,8 +391,8 @@ function sonatinaFillDegree(
 		(degree) =>
 			degree !== prev &&
 			degree !== next &&
-			sonatinaWithinFourth(degree, prev) &&
-			sonatinaWithinFourth(degree, next) &&
+			withinFourth(degree, prev) &&
+			withinFourth(degree, next) &&
 			!sonatinaMakesTriple(degrees, index, degree),
 	);
 	if (chordOptions.length > 0) {
@@ -402,10 +401,17 @@ function sonatinaFillDegree(
 	return undefined;
 }
 
-function sonatinaNeighborOptions(degree: number): number[] {
+function neighborDegrees(degree: number): number[] {
 	return [degree - 1, degree + 1].filter(
 		(candidate) => candidate >= MELODY_MIN && candidate <= MELODY_MAX,
 	);
+}
+
+function stepDegreeToward(prev: number, next: number): number {
+	if (Math.abs(prev - next) === 2) {
+		return (prev + next) / 2;
+	}
+	return prev + Math.sign(next - prev);
 }
 
 function sonatinaMakesTriple(
@@ -758,68 +764,21 @@ function popPianoStabs(
 	return stabs;
 }
 
-// Triad shells in the C4–C5 piano register; the odometer below keeps
-// consecutive bars (around the loop) gliding within a fourth like jazz.
+// Triad shells in the C4–C5 piano register, voice-led around the loop.
 function popCompBarCandidates(func: PianoFunction): number[][] {
 	const pcs = FUNCTION_CHORDS[func].slice(0, 3).map((semis) => semis % 12);
-	const options = pcs.map((pc) => {
-		const list: number[] = [];
-		for (let midi = 60; midi <= 72; midi += 1) {
-			if (midi % 12 === pc) {
-				list.push(midi);
-			}
-		}
-		return list;
-	});
-	const combos: number[][] = [];
-	for (const a of at(options, 0)) {
-		for (const b of at(options, 1)) {
-			for (const c of at(options, 2)) {
-				combos.push([a, b, c].sort((x, y) => x - y));
-			}
-		}
-	}
-	return combos;
+	return triadShellCandidates(pcs, 60, 72);
 }
 
 function choosePopCompVoicings(
 	funcs: readonly PianoFunction[],
 	rng: Rng,
 ): number[][] {
-	const candidates = funcs.map(popCompBarCandidates);
-	// Odometer over the per-bar candidate lists with the first bar fastest;
-	// enumeration order feeds the random pick below, so keep it stable.
-	const indices = candidates.map(() => 0);
-	let bestMax = Number.POSITIVE_INFINITY;
-	let bestTotal = Number.POSITIVE_INFINITY;
-	const total = candidates.reduce((acc, list) => acc * list.length, 1);
-	const optima: number[][][] = [];
-	for (let n = 0; n < total; n += 1) {
-		const voicings = candidates.map((list, index) =>
-			at(list, at(indices, index)),
-		);
-		const { max, sum } = compVoicingCost(voicings);
-		if (max < bestMax || (max === bestMax && sum < bestTotal)) {
-			bestMax = max;
-			bestTotal = sum;
-			optima.length = 0;
-		}
-		if (max === bestMax && sum === bestTotal) {
-			optima.push(voicings.map((voicing) => [...voicing]));
-		}
-		for (let index = 0; index < indices.length; index += 1) {
-			const next = at(indices, index) + 1;
-			if (next < at(candidates, index).length) {
-				indices[index] = next;
-				break;
-			}
-			indices[index] = 0;
-		}
-	}
-	if (optima.length === 0) {
-		throw new Error("No pop comp voicing in range");
-	}
-	return pick(rng, optima);
+	return chooseSmoothVoicings(
+		funcs.map(popCompBarCandidates),
+		rng,
+		"No pop comp voicing in range",
+	);
 }
 
 // Stepwise violin line: strong-beat chord tones, long tonic resolve in
@@ -853,7 +812,7 @@ function popViolinLine(
 				throw new Error("Pop lead has no anchor before resolve");
 			}
 			const pool = RESOLVE_DEGREES.filter((candidate) =>
-				sonatinaWithinFourth(candidate, anchor),
+				withinFourth(candidate, anchor),
 			);
 			if (pool.length === 0) {
 				throw new Error("No pop resolve without leap");
@@ -909,18 +868,13 @@ function popViolinLine(
 
 function popWeakDegree(rng: Rng, prev: number, next: number): number {
 	if (prev === next) {
-		const options = [prev - 1, prev + 1].filter(
-			(candidate) => candidate >= MELODY_MIN && candidate <= MELODY_MAX,
-		);
+		const options = neighborDegrees(prev);
 		if (options.length === 0) {
 			throw new Error("Pop neighbor out of range");
 		}
 		return pick(rng, options);
 	}
-	if (Math.abs(prev - next) === 2) {
-		return (prev + next) / 2;
-	}
-	return prev + Math.sign(next - prev);
+	return stepDegreeToward(prev, next);
 }
 
 interface PopLeadSlot {
@@ -1323,9 +1277,17 @@ const JAZZ_COMP_OPENING_RHYTHMS: readonly (readonly number[])[] =
 function jazzCompCandidates(
 	pcs: readonly [number, number, number],
 ): number[][] {
+	return triadShellCandidates(pcs, 60, 77);
+}
+
+function triadShellCandidates(
+	pcs: readonly number[],
+	low: number,
+	high: number,
+): number[][] {
 	const options = pcs.map((pc) => {
 		const list: number[] = [];
-		for (let midi = 60; midi <= 77; midi += 1) {
+		for (let midi = low; midi <= high; midi += 1) {
 			if (midi % 12 === pc) {
 				list.push(midi);
 			}
@@ -1386,7 +1348,18 @@ function chooseJazzCompVoicings(
 	funcs: readonly JazzFunction[],
 	rng: Rng,
 ): number[][] {
-	const candidates = funcs.map(jazzCompBarCandidates);
+	return chooseSmoothVoicings(
+		funcs.map(jazzCompBarCandidates),
+		rng,
+		"No jazz comp voicing in range",
+	);
+}
+
+function chooseSmoothVoicings(
+	candidates: readonly (readonly number[][])[],
+	rng: Rng,
+	error: string,
+): number[][] {
 	// Odometer over the per-bar candidate lists with the first bar fastest;
 	// enumeration order feeds the random pick below, so keep it stable.
 	const indices = candidates.map(() => 0);
@@ -1417,7 +1390,7 @@ function chooseJazzCompVoicings(
 		}
 	}
 	if (optima.length === 0) {
-		throw new Error("No jazz comp voicing in range");
+		throw new Error(error);
 	}
 	return pick(rng, optima);
 }
