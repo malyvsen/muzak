@@ -3,6 +3,7 @@ import type { GenreId } from "./genres";
 import {
 	ambientPattern,
 	inventionPattern,
+	type JazzFunction,
 	jazzPattern,
 	LOOP_BEATS,
 	type MusicEvent,
@@ -11,6 +12,7 @@ import {
 	orderEventsByTime,
 	PENTATONIC,
 	patternForGenre,
+	pickJazzProgression,
 	pickPianoProgression,
 	playbackEvents,
 	SCALE,
@@ -421,6 +423,43 @@ describe("sonatina character", () => {
 			};
 			expect(atBar(3) % 12).toBe(7);
 			expect(atBar(7) % 12).toBe(0);
+		}
+	});
+});
+
+describe("jazz turnaround form", () => {
+	const STOCK: readonly (readonly JazzFunction[])[] = [
+		["I", "vi", "ii", "V"],
+		["ii", "V", "I", "vi"],
+		["I", "ii", "V", "I"],
+		["vi", "ii", "V", "I"],
+	];
+
+	test("picks one stock turnaround per loop with a ii–V motion", () => {
+		for (const seed of [1, 7, 42, 11, 12, 13]) {
+			const progression = pickJazzProgression(mulberry32(seed));
+			expect(progression).toHaveLength(4);
+			expect(STOCK).toContainEqual(progression);
+			const iiV = progression.some(
+				(func, index) =>
+					func === "ii" &&
+					progression[(index + 1) % progression.length] === "V",
+			);
+			expect(iiV).toBe(true);
+			expect(pickJazzProgression(mulberry32(seed))).toEqual(progression);
+		}
+	});
+
+	test("spans the full 16-beat loop with one chord per bar", () => {
+		expect(LOOP_BEATS.jazz).toBe(16);
+		for (const seed of [1, 7, 42]) {
+			const emitted = tones("jazz", seed);
+			expect(emitted.length).toBeGreaterThan(0);
+			const times = emitted.map((tone) => tone.time);
+			expect(Math.max(...times)).toBeLessThan(16);
+			expect(Math.max(...times)).toBeGreaterThanOrEqual(14);
+			const lastBar = emitted.filter((tone) => tone.time >= 12);
+			expect(lastBar.length).toBeGreaterThan(0);
 		}
 	});
 });

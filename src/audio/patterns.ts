@@ -38,7 +38,7 @@ export const LOOP_BEATS: Record<GenreId, number> = {
 	invention: 16,
 	sonatina: 32,
 	nocturne: 16,
-	jazz: 8,
+	jazz: 16,
 	ambient: 16,
 	techno: 16,
 };
@@ -220,10 +220,11 @@ export function nocturnePattern(rng: Rng): MusicEvent[] {
 
 export function jazzPattern(rng: Rng): MusicEvent[] {
 	const events: MusicEvent[] = [];
-	const start = Math.floor(rng() * CHORDS.length);
-	for (let bar = 0; bar < 2; bar += 1) {
-		const chord = at(CHORDS, start + bar);
-		const root = at(BASS_ROOTS, start + bar);
+	const progression = pickJazzProgression(rng);
+	for (let bar = 0; bar < 4; bar += 1) {
+		const func = at(progression, bar);
+		const root = JAZZ_BASS_MIDI[func];
+		const intervals = JAZZ_CHORD_INTERVALS[func];
 		for (const [beat, lift] of [0, 7, 12, 7].entries()) {
 			events.push({
 				duration: 0.9,
@@ -236,11 +237,11 @@ export function jazzPattern(rng: Rng): MusicEvent[] {
 		}
 		for (let beat = 0; beat < 4; beat += 1) {
 			if (rng() < 0.4) {
-				for (const semis of chord) {
+				for (const semis of intervals) {
 					events.push({
 						duration: 0.35,
 						kind: "tone",
-						midi: ROOT_MIDI + 12 + semis,
+						midi: ROOT_MIDI + 12 + JAZZ_ROOT_PCS[func] + semis,
 						time: bar * 4 + beat + 0.5,
 						velocity: 0.45,
 						voice: "lead",
@@ -593,6 +594,41 @@ export function pickPianoProgression(rng: Rng, bars: number): PianoFunction[] {
 		return [...pick(rng, STOCK_HALF), ...pick(rng, STOCK_AUTHENTIC)];
 	}
 	throw new Error(`Unsupported piano loop length: ${bars} bars`);
+}
+
+export type JazzFunction = "I" | "vi" | "ii" | "V";
+
+const JAZZ_STOCK: readonly (readonly JazzFunction[])[] = [
+	["I", "vi", "ii", "V"],
+	["ii", "V", "I", "vi"],
+	["I", "ii", "V", "I"],
+	["vi", "ii", "V", "I"],
+];
+
+const JAZZ_ROOT_PCS: Record<JazzFunction, number> = {
+	I: 0,
+	vi: 9,
+	ii: 2,
+	V: 7,
+};
+
+const JAZZ_BASS_MIDI: Record<JazzFunction, number> = {
+	I: 36,
+	vi: 33,
+	ii: 38,
+	V: 31,
+};
+
+const JAZZ_CHORD_INTERVALS: Record<JazzFunction, readonly number[]> = {
+	I: [0, 4, 7, 11, 14],
+	vi: [0, 3, 7, 10, 14],
+	ii: [0, 3, 7, 10, 14],
+	V: [0, 4, 7, 10, 14],
+};
+
+// V7 optionally swaps its 9th color (14) for a b9 (13) from the comp onwards.
+export function pickJazzProgression(rng: Rng): JazzFunction[] {
+	return [...pick(rng, JAZZ_STOCK)];
 }
 
 export function stepPianoMelody(
