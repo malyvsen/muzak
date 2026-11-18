@@ -917,7 +917,7 @@ const JAZZ_COMP_RHYTHMS: readonly (readonly number[])[] = [
 	[0.5, 1.5, 2.5, 3.5],
 	[0.5, 2.5, 3],
 	[1.5, 2.5, 3.5],
-	[0, 1.5, 3.5],
+	[0, 1.5, 2.5, 3.5],
 ];
 
 function jazzCompCandidates(
