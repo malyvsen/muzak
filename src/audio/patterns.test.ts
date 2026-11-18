@@ -485,6 +485,69 @@ describe("nocturne character", () => {
 	});
 });
 
+describe("ambient character", () => {
+	function ambientPads(seed: number): Tone[] {
+		return byTime(
+			tones("ambient", seed).filter((tone) => tone.voice === "pad"),
+		);
+	}
+
+	function barPitchClasses(pads: Tone[], bar: number): number[] {
+		return pads
+			.filter((tone) => tone.time === bar * 4 && tone.duration < 16)
+			.map((tone) => ((tone.midi % 12) + 12) % 12)
+			.sort((a, b) => a - b);
+	}
+
+	test("bars 0-1 hover on one harmony while bar 3 cadences away", () => {
+		for (const seed of [1, 7, 42]) {
+			const pads = ambientPads(seed);
+			expect(barPitchClasses(pads, 0)).toEqual(barPitchClasses(pads, 1));
+			const first = barPitchClasses(pads, 0);
+			const last = barPitchClasses(pads, 3);
+			const cadences =
+				JSON.stringify(last) === JSON.stringify([0, 4, 7, 11]) ||
+				JSON.stringify(last) === JSON.stringify([2, 5, 7, 11]);
+			expect(JSON.stringify(last) !== JSON.stringify(first) || cadences).toBe(
+				true,
+			);
+		}
+	});
+
+	test("pads overlap with a full-loop drone", () => {
+		for (const seed of [1, 7, 42]) {
+			const pads = ambientPads(seed);
+			expect(pads.some((tone) => tone.duration > 4)).toBe(true);
+			const drone = pads.find(
+				(tone) => tone.time === 0 && tone.duration === 16,
+			);
+			expect(drone).toBeDefined();
+			expect(drone?.velocity).toBeGreaterThan(0);
+			expect(drone?.velocity).toBeLessThanOrEqual(0.25);
+			expect(drone?.midi).toBeLessThan(48);
+		}
+	});
+
+	test("keeps the generic ambient invariants", () => {
+		for (const seed of [1, 7, 42]) {
+			expect(ambientPattern(mulberry32(seed))).toEqual(
+				ambientPattern(mulberry32(seed)),
+			);
+		}
+		expect(ambientPattern(mulberry32(11))).not.toEqual(
+			ambientPattern(mulberry32(12)),
+		);
+		for (const seed of [1, 7, 42]) {
+			const emitted = tones("ambient", seed);
+			const voices = new Set(emitted.map((tone) => tone.voice));
+			expect(
+				[...voices].every((voice) => voice === "pad" || voice === "lead"),
+			).toBe(true);
+			expect(emitted.some((tone) => tone.voice === "trumpet")).toBe(false);
+		}
+	});
+});
+
 describe("techno character", () => {
 	const TECHNO_BASS_ROOTS = [33, 29, 36, 31];
 	const TECHNO_TRIADS: Record<number, number[]> = {

@@ -291,20 +291,8 @@ export function trumpetDoubling(events: MusicEvent[]): MusicEvent[] {
 }
 
 export function ambientPattern(rng: Rng): MusicEvent[] {
-	const events: MusicEvent[] = [];
-	for (let pad = 0; pad < 4; pad += 1) {
-		const chord = pick(rng, CHORDS);
-		for (const semis of chord) {
-			events.push({
-				duration: 3.8,
-				kind: "tone",
-				midi: ROOT_MIDI + 12 + semis,
-				time: pad * 4,
-				velocity: 0.3,
-				voice: "pad",
-			});
-		}
-	}
+	const harmony = ambientHoverHarmony(rng);
+	const events = ambientPadBed(harmony);
 	let degree = 7 + Math.floor(rng() * 7);
 	const pings = 2 + Math.floor(rng() * 2);
 	for (let i = 0; i < pings; i += 1) {
@@ -317,6 +305,55 @@ export function ambientPattern(rng: Rng): MusicEvent[] {
 			velocity: 0.25,
 			voice: "lead",
 		});
+	}
+	return events;
+}
+
+function ambientHoverHarmony(rng: Rng): PianoFunction[] {
+	const progression = pickPianoProgression(rng, 4);
+	const hover = at(progression, 0);
+	return [hover, hover, at(progression, 2), at(progression, 3)];
+}
+
+const AMBIENT_FUNCTION_CHORD: Record<PianoFunction, number> = {
+	I: 0,
+	vi: 1,
+	IV: 2,
+	V: 3,
+};
+
+function ambientChord(func: PianoFunction): readonly number[] {
+	return at(CHORDS, AMBIENT_FUNCTION_CHORD[func]);
+}
+
+function ambientPadBed(harmony: readonly PianoFunction[]): MusicEvent[] {
+	const events: MusicEvent[] = [];
+	const droneChord = ambientChord(at(harmony, 0));
+	events.push({
+		duration: 16,
+		kind: "tone",
+		midi: ROOT_MIDI - 24 + at(droneChord, 0),
+		time: 0,
+		velocity: 0.2,
+		voice: "pad",
+	});
+	for (let bar = 0; bar < harmony.length; bar += 1) {
+		const chord = ambientChord(at(harmony, bar));
+		const time = bar * 4;
+		const swell = phraseArch(time);
+		const duration = 6 + 2 * swell;
+		const velocity = 0.26 + 0.1 * swell;
+		for (let index = 0; index < chord.length; index += 1) {
+			const lift = bar === 1 && index === 1 ? 12 : 0;
+			events.push({
+				duration,
+				kind: "tone",
+				midi: ROOT_MIDI + 12 + at(chord, index) + lift,
+				time,
+				velocity,
+				voice: "pad",
+			});
+		}
 	}
 	return events;
 }
