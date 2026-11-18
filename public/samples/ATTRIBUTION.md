@@ -52,16 +52,16 @@ file lists live in `SAMPLE_MAPS` (`src/audio/samples.ts`); coverage and the
 - Recorded by Sam Gossner & Simon Dalzell; sample cutting by
   Elan Hickler / Soundemote
 - License: CC0 1.0 Universal
-- Source WAVs (`v1_rr1` single velocity layer), converted to mono
+- Source WAVs (`v2_rr1` louder velocity layer), converted to mono
   128 kbps MP3 with the same `ffmpeg` invocation as bass:
 
 | MP3       | Source WAV                            |
 | --------- | ------------------------------------- |
-| `G4.mp3`  | `Sum_SHTrumpet_susvib_G3_v1_rr1.wav`  |
-| `As4.mp3` | `Sum_SHTrumpet_susvib_A#3_v1_rr1.wav` |
-| `D5.mp3`  | `Sum_SHTrumpet_susvib_D4_v1_rr1.wav`  |
-| `F5.mp3`  | `Sum_SHTrumpet_susvib_F4_v1_rr1.wav`  |
-| `A5.mp3`  | `Sum_SHTrumpet_susvib_A4_v1_rr1.wav`  |
+| `G4.mp3`  | `Sum_SHTrumpet_susvib_G3_v2_rr1.wav`  |
+| `As4.mp3` | `Sum_SHTrumpet_susvib_A#3_v2_rr1.wav` |
+| `D5.mp3`  | `Sum_SHTrumpet_susvib_D4_v2_rr1.wav`  |
+| `F5.mp3`  | `Sum_SHTrumpet_susvib_F4_v2_rr1.wav`  |
+| `A5.mp3`  | `Sum_SHTrumpet_susvib_A4_v2_rr1.wav`  |
 
 - Upstream base:
   `https://raw.githubusercontent.com/sgossner/VSCO-2-CE/master/Brass/Trumpet/susvib/`
@@ -69,21 +69,21 @@ file lists live in `SAMPLE_MAPS` (`src/audio/samples.ts`); coverage and the
 
 ## Violin — `samples/violin/`
 
-- Source: VSCO-2-CE, solo violin arco with vibrato (soft `p` layer), via
+- Source: VSCO-2-CE, solo violin arco with vibrato (forte `f` layer), via
   <https://github.com/sgossner/VSCO-2-CE/tree/master/Strings/Solo%20Violin/Arco%20Vib>
 - Recorded by Sam Gossner & Simon Dalzell; sample cutting by
   Elan Hickler / Soundemote
 - License: CC0 1.0 Universal
-- Source WAVs (soft `p` velocity layer), converted to mono
+- Source WAVs (forte `f` velocity layer), converted to mono
   128 kbps MP3 with the same `ffmpeg` invocation as bass:
 
 | MP3      | Source WAV               |
 | -------- | ------------------------ |
-| `C5.mp3` | `LLVln_ArcoVib_C5_p.wav` |
-| `E5.mp3` | `LLVln_ArcoVib_E5_p.wav` |
-| `G5.mp3` | `LLVln_ArcoVib_G5_p.wav` |
-| `A5.mp3` | `LLVln_ArcoVib_A5_p.wav` |
-| `C6.mp3` | `LLVln_ArcoVib_C6_p.wav` |
+| `C5.mp3` | `LLVln_ArcoVib_C5_f.wav` |
+| `E5.mp3` | `LLVln_ArcoVib_E5_f.wav` |
+| `G5.mp3` | `LLVln_ArcoVib_G5_f.wav` |
+| `A5.mp3` | `LLVln_ArcoVib_A5_f.wav` |
+| `C6.mp3` | `LLVln_ArcoVib_C6_f.wav` |
 
 - Upstream base:
   `https://raw.githubusercontent.com/sgossner/VSCO-2-CE/master/Strings/Solo%20Violin/Arco%20Vib/`
