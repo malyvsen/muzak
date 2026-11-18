@@ -124,9 +124,23 @@ function sonatinaLeadDegrees(
 	rng: Rng,
 	progression: readonly PianoFunction[],
 ): SonatinaLeadNote[] {
+	// Bar 3 always breathes; bar 7 and at most one motion bar per half
+	// may breathe. Rests are trailing silence, never slots.
+	const breathe = new Set<number>([3]);
+	if (rng() < 0.5) {
+		breathe.add(7);
+	}
+	for (const half of [
+		[1, 2],
+		[5, 6],
+	] as const) {
+		if (rng() < 0.5) {
+			breathe.add(pick(rng, half));
+		}
+	}
 	const slots: SonatinaSlot[] = [];
 	for (let bar = 0; bar < 8; bar += 1) {
-		for (const note of sonatinaShapeForBar(bar, rng)) {
+		for (const note of sonatinaShapeForBar(bar, rng, breathe.has(bar))) {
 			slots.push({
 				bar,
 				duration: note.duration,
@@ -750,13 +764,39 @@ const SONATINA_CADENTIAL: readonly (readonly number[])[] = [
 	[1.5, 0.5, 2],
 ];
 
-function sonatinaShapeForBar(bar: number, rng: Rng): readonly ShapeNote[] {
-	const durations =
-		bar === 0 || bar === 4
-			? pick(rng, SONATINA_STATEMENT)
-			: bar === 3 || bar === 7
-				? pick(rng, SONATINA_CADENTIAL)
-				: pick(rng, SONATINA_MOTION);
+// Cadential breaths sound three beats and rest the fourth. Bar 7 always
+// resolves from one of these or a full cell, so its final note sustains.
+const SONATINA_CADENTIAL_BREATH: readonly (readonly number[])[] = [
+	[2, 1],
+	[3],
+	[1.5, 0.5, 1],
+];
+
+const SONATINA_FINAL_BREATH: readonly number[] = [3];
+
+const SONATINA_MOTION_BREATH: readonly (readonly number[])[] = [
+	[1, 0.5, 0.5, 1],
+	[1, 1, 0.5, 0.5],
+	[0.5, 0.5, 0.5, 0.5, 1],
+];
+
+function sonatinaShapeForBar(
+	bar: number,
+	rng: Rng,
+	breathe: boolean,
+): readonly ShapeNote[] {
+	let durations: readonly number[];
+	if (bar === 0 || bar === 4) {
+		durations = pick(rng, SONATINA_STATEMENT);
+	} else if (bar === 3) {
+		durations = pick(rng, SONATINA_CADENTIAL_BREATH);
+	} else if (bar === 7) {
+		durations = breathe ? SONATINA_FINAL_BREATH : pick(rng, SONATINA_CADENTIAL);
+	} else {
+		durations = breathe
+			? pick(rng, SONATINA_MOTION_BREATH)
+			: pick(rng, SONATINA_MOTION);
+	}
 	let offset = 0;
 	return durations.map((duration) => {
 		const note = { duration, offset };

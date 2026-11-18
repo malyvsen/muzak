@@ -566,7 +566,6 @@ describe("sonatina character", () => {
 					.sort((a, b) => a.time - b.time);
 				expect(inBar.length).toBeGreaterThan(0);
 				const isStatement = bar === 0 || bar === 4;
-				const isCadential = bar === 3 || bar === 7;
 				if (isStatement) {
 					for (const tone of inBar) {
 						expect(
@@ -574,7 +573,15 @@ describe("sonatina character", () => {
 								Math.abs(tone.duration - 1.8) < 1e-9,
 						).toBe(true);
 					}
-				} else if (isCadential) {
+				} else if (bar === 3) {
+					const last = inBar[inBar.length - 1];
+					if (last === undefined) {
+						throw new Error("Missing cadential final note");
+					}
+					expect(
+						bar * 4 + 4 - (last.time + last.duration),
+					).toBeGreaterThanOrEqual(1 - 1e-9);
+				} else if (bar === 7) {
 					const last = inBar[inBar.length - 1];
 					if (last === undefined) {
 						throw new Error("Missing cadential final note");
@@ -600,6 +607,49 @@ describe("sonatina character", () => {
 			expect(lead.some((tone) => Math.abs(tone.duration - 0.45) < 1e-9)).toBe(
 				true,
 			);
+		}
+	});
+
+	test("breathes at the end of a cadential bar", () => {
+		for (let seed = 1; seed <= 50; seed += 1) {
+			const lead = leadLine("sonatina", seed);
+			const trailing = [3, 7].map((bar) => {
+				const inBar = lead.filter(
+					(tone) => tone.time >= bar * 4 && tone.time < bar * 4 + 4,
+				);
+				const last = inBar[inBar.length - 1];
+				if (last === undefined) {
+					throw new Error("Missing cadential bar lead");
+				}
+				return bar * 4 + 4 - (last.time + last.duration);
+			});
+			expect(Math.max(...trailing)).toBeGreaterThanOrEqual(1 - 1e-9);
+		}
+	});
+
+	test("keeps every lead breath short", () => {
+		for (let seed = 1; seed <= 50; seed += 1) {
+			const lead = leadLine("sonatina", seed);
+			expect(lead.length).toBeGreaterThan(1);
+			let widest = 0;
+			for (let index = 1; index < lead.length; index += 1) {
+				const prev = lead[index - 1];
+				const next = lead[index];
+				if (prev === undefined || next === undefined) {
+					throw new Error("Missing lead tone");
+				}
+				widest = Math.max(widest, next.time - (prev.time + prev.duration));
+			}
+			const first = lead[0];
+			const last = lead[lead.length - 1];
+			if (first === undefined || last === undefined) {
+				throw new Error("Missing lead tone");
+			}
+			widest = Math.max(
+				widest,
+				first.time + LOOP_BEATS.sonatina - (last.time + last.duration),
+			);
+			expect(widest).toBeLessThanOrEqual(1.5 + 1e-9);
 		}
 	});
 
