@@ -46,6 +46,12 @@ const toneFakes = vi.hoisted(() => ({
 
 vi.mock("tone", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("tone")>();
+	const MONO_KINDS = new Set([
+		"Synth",
+		"MonoSynth",
+		"MembraneSynth",
+		"NoiseSynth",
+	]);
 	const node = (kind: string) => {
 		return class {
 			readonly connect = vi.fn();
@@ -54,7 +60,21 @@ vi.mock("tone", async (importOriginal) => {
 			readonly fan = vi.fn();
 			readonly start = vi.fn();
 			readonly stop = vi.fn();
-			readonly triggerAttackRelease = vi.fn();
+			lastTime = -Infinity;
+			readonly triggerAttackRelease = vi.fn((...args: unknown[]) => {
+				if (MONO_KINDS.has(kind)) {
+					const timeIndex = kind === "NoiseSynth" ? 1 : 2;
+					const time = args[timeIndex];
+					if (typeof time === "number") {
+						if (!(time > this.lastTime)) {
+							throw new Error(
+								`Start time must be strictly greater than previous start time (${String(time)} <= ${String(this.lastTime)})`,
+							);
+						}
+						this.lastTime = time;
+					}
+				}
+			});
 			gain = { value: 1 };
 			constructor(...args: unknown[]) {
 				if (kind === "Gain" && typeof args[0] === "number") {
@@ -738,7 +758,7 @@ describe("voices", () => {
 		for (const node of nodesOf("MonoSynth")) {
 			expect(node.triggerAttackRelease).not.toHaveBeenCalled();
 		}
-		for (const node of nodesOf("Synth")) {
+		for (const node of nodesOf("PolySynth")) {
 			expect(node.triggerAttackRelease).not.toHaveBeenCalled();
 		}
 		for (const node of nodesOf("MembraneSynth")) {
@@ -766,6 +786,25 @@ describe("voices", () => {
 		techno.dispose();
 	});
 
+	test("techno stab chords dispatch without breaking mono start-time order", () => {
+		for (let seed = 0; seed < 20; seed += 1) {
+			toneFakes.nodes.length = 0;
+			const techno = buildTechno(master, reverb, spb);
+			const events = patternForGenre("techno")(mulberry32(seed));
+			expect(() => dispatchEvents(techno, events, 100, spb)).not.toThrow();
+			for (const kind of ["MonoSynth", "MembraneSynth", "NoiseSynth"]) {
+				for (const node of nodesOf(kind)) {
+					const timeIndex = kind === "NoiseSynth" ? 1 : 2;
+					const times = node.triggerAttackRelease.mock.calls.map(
+						(call) => call[timeIndex] as number,
+					);
+					expect(times).toEqual([...times].sort((a, b) => a - b));
+				}
+			}
+			techno.dispose();
+		}
+	});
+
 	test("techno dispose tears down the clap chain", () => {
 		const techno = buildTechno(master, reverb, spb);
 		const noises = nodesOf("NoiseSynth");
@@ -782,7 +821,7 @@ describe("voices", () => {
 		for (const node of nodesOf("MonoSynth")) {
 			expect(node.dispose).toHaveBeenCalledTimes(1);
 		}
-		for (const node of nodesOf("Synth")) {
+		for (const node of nodesOf("PolySynth")) {
 			expect(node.dispose).toHaveBeenCalledTimes(1);
 		}
 	});

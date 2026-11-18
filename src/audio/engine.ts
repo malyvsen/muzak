@@ -433,7 +433,7 @@ export function buildTechno(
 		oscillator: { type: "sawtooth" },
 		volume: -12,
 	});
-	const stab = new Tone.Synth({
+	const stab = new Tone.PolySynth(Tone.Synth, {
 		envelope: { attack: 0.005, decay: 0.12, sustain: 0, release: 0.1 },
 		oscillator: { type: "square" },
 		volume: -14,
