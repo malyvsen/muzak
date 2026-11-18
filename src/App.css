@@ -250,13 +250,15 @@ body {
 .master-wrap {
 	width: 64px;
 	height: 84px;
-	display: grid;
-	place-items: center;
+	display: flex;
+	align-items: center;
+	justify-content: center;
 }
 
 /* Horizontal slider rotated so the max end lands at the top: up = louder. */
 .master {
 	width: 84px;
+	margin: 0;
 	transform: rotate(-90deg);
 	accent-color: var(--accent);
 }
