@@ -10,6 +10,8 @@ import {
 } from "./patterns";
 import { ensureAllSamplers, ensureSampler } from "./samplerCache";
 
+export const RETIRED_TAIL_MS = 5000;
+
 export class Engine {
 	private analysers: {
 		fft: Tone.Analyser;
@@ -20,6 +22,10 @@ export class Engine {
 	private loop: Tone.Loop | null = null;
 	private master: Tone.Gain | null = null;
 	private playing = false;
+	private retired: {
+		timeout: ReturnType<typeof setTimeout>;
+		voices: VoiceSet;
+	}[] = [];
 	private reverb: Tone.Reverb | null = null;
 	private rng: Rng = mulberry32((Math.random() * 2 ** 31) | 0);
 	private transportRunning = false;
@@ -59,7 +65,9 @@ export class Engine {
 			this.playing = false;
 			this.generation += 1;
 			this.transportRunning = false;
-			this.clearLoop();
+			this.stopLoopScheduling();
+			this.disposeCurrentVoices();
+			this.flushRetired();
 			const transport = Tone.getTransport();
 			transport.stop();
 			transport.cancel(0);
@@ -71,12 +79,17 @@ export class Engine {
 	async setGenre(id: GenreId): Promise<void> {
 		try {
 			this.genreId = genreById(id).id;
-			// Switching while stopped only retunes the next start; each
-			// genre loads the samplers it needs when it starts playing.
+			// Switching while stopped only retunes the next start; samplers
+			// are already warm from start, so playing switches resolve fast.
 			if (!this.playing) {
 				return;
 			}
 			this.generation += 1;
+			// Stop old scheduling synchronously so the switch feels instant;
+			// already-sounding notes ring out through the retired voices.
+			// Slice scheduling leaves at most one beat prescheduled.
+			this.stopLoopScheduling();
+			this.retireCurrentVoices();
 			await this.rebuild(this.generation);
 		} catch (error) {
 			console.error("Failed to switch genre", error);
@@ -115,8 +128,8 @@ export class Engine {
 
 	private async rebuild(generation: number): Promise<void> {
 		const genre = genreById(this.genreId);
-		// Prepare off to the side so the old loop keeps playing until the
-		// swap; a stale commit disposes what it built instead of installing.
+		// The old loop was already stopped synchronously; prepare off to the
+		// side so a stale commit disposes what it built instead of installing.
 		const prepared = await this.prepareGenre(genre);
 		if (generation !== this.generation || !this.playing) {
 			prepared.dispose();
@@ -204,7 +217,9 @@ export class Engine {
 
 	private installPrepared(prepared: PreparedGenre): void {
 		const transport = Tone.getTransport();
-		this.clearLoop();
+		// The old loop was already stopped synchronously at the switch;
+		// clearing here only guards the start path.
+		this.stopLoopScheduling();
 		this.voices = prepared.voices;
 		this.loop = prepared.loop;
 		transport.bpm.value = prepared.bpm;
@@ -219,12 +234,36 @@ export class Engine {
 		}
 	}
 
-	private clearLoop(): void {
+	private stopLoopScheduling(): void {
 		this.loop?.stop();
 		this.loop?.dispose();
 		this.loop = null;
+	}
+
+	private disposeCurrentVoices(): void {
 		this.voices?.dispose();
 		this.voices = null;
+	}
+
+	private retireCurrentVoices(): void {
+		const voices = this.voices;
+		this.voices = null;
+		if (voices === null) {
+			return;
+		}
+		const timeout = setTimeout(() => {
+			voices.dispose();
+			this.retired = this.retired.filter((entry) => entry.voices !== voices);
+		}, RETIRED_TAIL_MS);
+		this.retired.push({ timeout, voices });
+	}
+
+	private flushRetired(): void {
+		for (const entry of this.retired) {
+			clearTimeout(entry.timeout);
+			entry.voices.dispose();
+		}
+		this.retired = [];
 	}
 }
 

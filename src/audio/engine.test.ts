@@ -8,6 +8,7 @@ import {
 	buildTechno,
 	dispatchEvents,
 	Engine,
+	RETIRED_TAIL_MS,
 	type VoiceSet,
 	volumeToDb,
 } from "./engine";
@@ -185,7 +186,7 @@ function loopCallback(): (time: number) => void {
 	return callback;
 }
 
-function loops(): { dispose: Mock; start: Mock }[] {
+function loops(): { dispose: Mock; start: Mock; stop: Mock }[] {
 	return toneFakes.nodes
 		.filter((node) => node.kind === "Loop")
 		.map((node) => node.instance);
@@ -348,22 +349,46 @@ describe("Engine", () => {
 		}
 	});
 
-	test("switching genre keeps the shared samplers alive", async () => {
-		const engine = await startEngine("invention");
-		await engine.setGenre("jazz");
-		expect(pianoSampler.dispose).not.toHaveBeenCalled();
-		expect(bassSampler.dispose).not.toHaveBeenCalled();
-		expect(trumpetSampler.dispose).not.toHaveBeenCalled();
-		expect(pianoSampler.disconnect).toHaveBeenCalled();
+	test("switching genre retires the old voices instead of cutting them", async () => {
+		vi.useFakeTimers();
+		try {
+			const engine = await startEngine("invention");
+			const trimsBefore = nodesOf("Gain").length;
+			await engine.setGenre("jazz");
+			expect(pianoSampler.dispose).not.toHaveBeenCalled();
+			expect(bassSampler.dispose).not.toHaveBeenCalled();
+			expect(trumpetSampler.dispose).not.toHaveBeenCalled();
+			// Old voices ring out: nothing disconnected synchronously.
+			expect(pianoSampler.disconnect).not.toHaveBeenCalled();
+			expect(nodesOf("Gain").length).toBeGreaterThan(trimsBefore);
+			// Live loop keeps playing with the new BPM.
+			expect(toneFakes.transport.bpm.value).toBe(92);
+			const live = loops().filter(
+				(loop) =>
+					loop.start.mock.calls.length === 1 &&
+					loop.dispose.mock.calls.length === 0,
+			);
+			expect(live).toHaveLength(1);
+			await vi.advanceTimersByTimeAsync(RETIRED_TAIL_MS);
+			expect(pianoSampler.disconnect).toHaveBeenCalled();
+			expect(pianoSampler.dispose).not.toHaveBeenCalled();
+			expect(bassSampler.dispose).not.toHaveBeenCalled();
+			expect(trumpetSampler.dispose).not.toHaveBeenCalled();
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
-	test("setGenre failure keeps the old genre playing", async () => {
+	test("setGenre failure stops scheduling but keeps the BPM", async () => {
 		const error = vi.spyOn(console, "error").mockImplementation(() => {});
 		try {
 			const engine = await startEngine("invention");
+			const oldLoop = loops()[0];
 			samplerMocks.ensureSampler.mockRejectedValueOnce(new Error("offline"));
 			await engine.setGenre("jazz");
 			expect(error).toHaveBeenCalled();
+			expect(oldLoop?.stop).toHaveBeenCalled();
+			expect(oldLoop?.dispose).toHaveBeenCalled();
 			expect(pianoSampler.dispose).not.toHaveBeenCalled();
 			expect(toneFakes.transport.bpm.value).toBe(100);
 		} finally {
@@ -395,10 +420,11 @@ describe("Engine", () => {
 
 		const releaseLoad = deferSamplerLoads();
 		const jazzSwitch = engine.setGenre("jazz");
-		// The old genre keeps playing while the next one loads: no silent gap.
+		// The old loop stops synchronously: instant switch, no overlap.
 		expect(toneFakes.transport.bpm.value).toBe(100);
 		expect(loops()).toHaveLength(1);
-		expect(loops()[0]?.dispose).not.toHaveBeenCalled();
+		expect(loops()[0]?.stop).toHaveBeenCalled();
+		expect(loops()[0]?.dispose).toHaveBeenCalled();
 
 		await engine.setGenre("techno");
 		expect(toneFakes.transport.bpm.value).toBe(128);
@@ -421,6 +447,86 @@ describe("Engine", () => {
 				loop.dispose.mock.calls.length === 0,
 		);
 		expect(installed).toHaveLength(1);
+	});
+
+	test("switching while playing stops the old loop synchronously", async () => {
+		const engine = await startEngine("invention");
+		const oldLoop = loops()[0];
+		expect(oldLoop?.dispose).not.toHaveBeenCalled();
+		const switching = engine.setGenre("techno");
+		// No awaiting: the old scheduling is already gone.
+		expect(oldLoop?.stop).toHaveBeenCalled();
+		expect(oldLoop?.dispose).toHaveBeenCalled();
+		await switching;
+		expect(toneFakes.transport.bpm.value).toBe(128);
+		const live = loops().filter(
+			(loop) =>
+				loop.start.mock.calls.length === 1 &&
+				loop.dispose.mock.calls.length === 0,
+		);
+		expect(live).toHaveLength(1);
+		expect(toneFakes.transport.start).toHaveBeenCalledTimes(1);
+		engine.stop();
+	});
+
+	test("rapid A-B-A installs only the latest genre without cutting it", async () => {
+		vi.useFakeTimers();
+		try {
+			const engine = await startEngine("invention");
+			const gainsBefore = nodesOf("Gain");
+			// Master plus one invention trim.
+			expect(gainsBefore).toHaveLength(2);
+			const firstTrim = gainsBefore[gainsBefore.length - 1];
+
+			await engine.setGenre("techno");
+			expect(toneFakes.transport.bpm.value).toBe(128);
+			await engine.setGenre("invention");
+			expect(toneFakes.transport.bpm.value).toBe(100);
+
+			const trims = nodesOf("Gain");
+			// Master plus the retired first trim plus the new live trim.
+			expect(trims).toHaveLength(3);
+			const liveTrim = trims[trims.length - 1];
+			expect(liveTrim).not.toBe(firstTrim);
+
+			// Firing the first generation's tail must not touch the live one.
+			await vi.advanceTimersByTimeAsync(RETIRED_TAIL_MS);
+			expect(firstTrim?.dispose).toHaveBeenCalledTimes(1);
+			expect(pianoSampler.disconnect).toHaveBeenCalledWith(firstTrim);
+			expect(pianoSampler.disconnect).not.toHaveBeenCalledWith(liveTrim);
+			expect(liveTrim?.dispose).not.toHaveBeenCalled();
+
+			const live = loops().filter(
+				(loop) =>
+					loop.start.mock.calls.length === 1 &&
+					loop.dispose.mock.calls.length === 0,
+			);
+			expect(live).toHaveLength(1);
+			expect(toneFakes.transport.bpm.value).toBe(100);
+			engine.stop();
+			vi.useRealTimers();
+			// Flushing on stop disposes the live voices immediately.
+			expect(liveTrim?.dispose).toHaveBeenCalled();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	test("stopping mid-cycle leaves at most one slice prescheduled", async () => {
+		const engine = await startEngine("techno");
+		const tick = loopCallback();
+		const rate = 60 / 128;
+		// First slice only: everything scheduled sits inside one beat.
+		tick(100);
+		const times = nodesOf("MembraneSynth").flatMap((node) =>
+			node.triggerAttackRelease.mock.calls.map((call) => call[2] as number),
+		);
+		expect(times.length).toBeGreaterThan(0);
+		const min = Math.min(...times);
+		const max = Math.max(...times);
+		expect(max - min).toBeLessThan(rate);
+		engine.stop();
+		expect(toneFakes.transport.stop).toHaveBeenCalled();
 	});
 
 	test("stopping during a genre load discards the pending rebuild", async () => {
