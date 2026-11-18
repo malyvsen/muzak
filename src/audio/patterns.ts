@@ -33,17 +33,13 @@ const BASS_ROOTS: readonly number[] = [36, 33, 29, 31];
 
 const MEANDER: readonly number[] = [-2, -1, 1, 2];
 
-const OCTAVE_LIFTS: readonly number[] = [7, 12];
-
-const TECHNO_ROOT = 33;
-
 export const LOOP_BEATS: Record<GenreId, number> = {
 	invention: 16,
 	sonatina: 32,
 	nocturne: 16,
 	jazz: 8,
 	ambient: 16,
-	techno: 4,
+	techno: 16,
 };
 
 export function patternForGenre(id: GenreId): (rng: Rng) => MusicEvent[] {
@@ -325,39 +321,91 @@ export function ambientPattern(rng: Rng): MusicEvent[] {
 	return events;
 }
 
+const TECHNO_CHORDS: readonly (readonly number[])[] = [
+	at(CHORDS, 1),
+	at(CHORDS, 2),
+	at(CHORDS, 0),
+	at(CHORDS, 3),
+];
+
+const TECHNO_BASS_ROOTS: readonly number[] = [
+	at(BASS_ROOTS, 1),
+	at(BASS_ROOTS, 2),
+	at(BASS_ROOTS, 0),
+	at(BASS_ROOTS, 3),
+];
+
 export function technoPattern(rng: Rng): MusicEvent[] {
 	const events: MusicEvent[] = [];
-	for (let beat = 0; beat < 4; beat += 1) {
-		events.push({ kind: "kick", time: beat, velocity: 0.9 });
-		events.push({ kind: "hat", time: beat + 0.5, velocity: 0.6 });
+	events.push(...technoDrums(), ...technoBass(rng), ...technoStabs(rng));
+	return events;
+}
+
+function technoDrums(): MusicEvent[] {
+	const drums: MusicEvent[] = [];
+	for (let beat = 0; beat < 16; beat += 1) {
+		drums.push({
+			kind: "kick",
+			time: beat,
+			velocity: beat % 4 === 0 ? 1 : 0.9,
+		});
 	}
-	for (let step = 0; step < 16; step += 1) {
-		const holdsRoot = step % 4 === 0 || rng() >= 0.25;
-		const lift = holdsRoot ? 0 : pick(rng, OCTAVE_LIFTS);
-		events.push({
+	for (let bar = 0; bar < 4; bar += 1) {
+		for (const offset of [1, 3]) {
+			drums.push({ kind: "clap", time: bar * 4 + offset, velocity: 0.8 });
+		}
+	}
+	for (let beat = 0; beat < 16; beat += 1) {
+		drums.push({
+			kind: "hat",
+			time: beat + 0.5,
+			velocity: beat % 2 === 1 ? 0.75 : 0.6,
+		});
+	}
+	return drums;
+}
+
+function technoBass(rng: Rng): MusicEvent[] {
+	const bass: MusicEvent[] = [];
+	for (let step = 0; step < 64; step += 1) {
+		const root = at(TECHNO_BASS_ROOTS, Math.floor(step / 16));
+		const lift = step % 8 === 7 || rng() < 0.1 ? 12 : 0;
+		bass.push({
 			duration: 0.22,
 			kind: "tone",
-			midi: TECHNO_ROOT + lift,
+			midi: root + lift,
 			time: step * 0.25,
 			velocity: step % 4 === 0 ? 0.7 : 0.45,
 			voice: "bass",
 		});
 	}
-	let degree = 5 + Math.floor(rng() * 3);
-	const first = Math.floor(rng() * 16);
-	const second = (first + 5 + Math.floor(rng() * 6)) % 16;
-	for (const step of [first, second]) {
-		degree += pick(rng, MEANDER);
-		events.push({
-			duration: 0.2,
-			kind: "tone",
-			midi: degreeToMidi(degree, ROOT_MIDI + 12),
-			time: step * 0.25,
-			velocity: 0.5,
-			voice: "lead",
-		});
+	return bass;
+}
+
+function technoStabs(rng: Rng): MusicEvent[] {
+	const slots: { chord: readonly number[]; time: number }[] = [];
+	for (let bar = 0; bar < 4; bar += 1) {
+		const chord = at(TECHNO_CHORDS, bar);
+		for (const offset of [1.5, 3.5]) {
+			slots.push({ chord, time: bar * 4 + offset });
+		}
 	}
-	return events;
+	const kept = slots.filter(() => rng() >= 0.25);
+	const chosen = kept.length >= 2 ? kept : slots.slice(0, 2);
+	const stabs: MusicEvent[] = [];
+	for (const slot of chosen) {
+		for (const semis of slot.chord.slice(0, 3)) {
+			stabs.push({
+				duration: 0.18,
+				kind: "tone",
+				midi: ROOT_MIDI + 12 + semis,
+				time: slot.time,
+				velocity: 0.5,
+				voice: "lead",
+			});
+		}
+	}
+	return stabs;
 }
 
 export type PianoFunction = "I" | "IV" | "V" | "vi";

@@ -484,3 +484,144 @@ describe("nocturne character", () => {
 		}
 	});
 });
+
+describe("techno character", () => {
+	const TECHNO_ROOTS = [33, 29, 36, 31];
+	const TECHNO_TRIADS: Record<number, number[]> = {
+		0: [81, 84, 88],
+		1: [77, 81, 84],
+		2: [72, 76, 79],
+		3: [79, 83, 86],
+	};
+	const STAB_SLOTS = [1.5, 3.5, 5.5, 7.5, 9.5, 11.5, 13.5, 15.5];
+
+	function technoEvents(seed: number): MusicEvent[] {
+		return technoPattern(mulberry32(seed));
+	}
+
+	function kicks(seed: number): MusicEvent[] {
+		return technoEvents(seed).filter((event) => event.kind === "kick");
+	}
+
+	function claps(seed: number): MusicEvent[] {
+		return technoEvents(seed).filter((event) => event.kind === "clap");
+	}
+
+	function hats(seed: number): MusicEvent[] {
+		return technoEvents(seed).filter((event) => event.kind === "hat");
+	}
+
+	test("spans the full 16-beat loop", () => {
+		expect(LOOP_BEATS.techno).toBe(16);
+		for (const seed of [1, 7, 42]) {
+			const events = technoEvents(seed);
+			expect(events.length).toBeGreaterThan(0);
+			for (const event of events) {
+				expect(event.time).toBeGreaterThanOrEqual(0);
+				expect(event.time).toBeLessThan(16);
+			}
+			const times = events.map((event) => event.time);
+			expect(Math.max(...times)).toBeGreaterThanOrEqual(15.5);
+		}
+	});
+
+	test("kick lands on every quarter with bar accents", () => {
+		for (const seed of [1, 7, 42]) {
+			const times = kicks(seed)
+				.map((event) => event.time)
+				.sort((a, b) => a - b);
+			expect(times).toEqual(Array.from({ length: 16 }, (_, beat) => beat));
+			for (const event of kicks(seed)) {
+				expect(event.velocity).toBe(event.time % 4 === 0 ? 1 : 0.9);
+			}
+		}
+	});
+
+	test("claps exactly on the 2 and 4 of each bar", () => {
+		for (const seed of [1, 7, 42]) {
+			const times = claps(seed)
+				.map((event) => event.time)
+				.sort((a, b) => a - b);
+			expect(times).toEqual([1, 3, 5, 7, 9, 11, 13, 15]);
+			for (const event of claps(seed)) {
+				expect(event.velocity).toBe(0.8);
+			}
+		}
+	});
+
+	test("hats sit on every offbeat 8th with accents", () => {
+		for (const seed of [1, 7, 42]) {
+			const sorted = hats(seed).sort((a, b) => a.time - b.time);
+			expect(sorted).toHaveLength(16);
+			expect(sorted.map((event) => event.time)).toEqual(
+				Array.from({ length: 16 }, (_, beat) => beat + 0.5),
+			);
+			for (const event of sorted) {
+				const oddBeat = Math.floor(event.time) % 2 === 1;
+				expect(event.velocity).toBe(oddBeat ? 0.75 : 0.6);
+			}
+		}
+	});
+
+	test("bass rolls on the 16th grid with per-bar roots", () => {
+		for (const seed of [1, 7, 42]) {
+			const bass = bassLine("techno", seed);
+			expect(bass).toHaveLength(64);
+			for (let step = 0; step < 64; step += 1) {
+				const tone = bass.find(
+					(candidate) => Math.abs(candidate.time - step * 0.25) < 1e-9,
+				);
+				if (tone === undefined) {
+					throw new Error(`Missing bass 16th at step ${step}`);
+				}
+				const root = TECHNO_ROOTS[Math.floor(step / 16)];
+				if (root === undefined) {
+					throw new Error("Missing techno bar root");
+				}
+				expect([root, root + 12]).toContain(tone.midi);
+				expect(tone.velocity).toBe(step % 4 === 0 ? 0.7 : 0.45);
+				expect(tone.duration).toBe(0.22);
+				if (step % 8 === 7) {
+					expect(tone.midi).toBe(root + 12);
+				}
+			}
+		}
+	});
+
+	test("stabs spell the bar chord on offbeats", () => {
+		for (const seed of [1, 7, 42]) {
+			const stabs = leadLine("techno", seed);
+			expect(stabs.length).toBeGreaterThanOrEqual(6);
+			expect(stabs.length % 3).toBe(0);
+			for (const stab of stabs) {
+				expect(STAB_SLOTS).toContain(stab.time);
+				expect(stab.duration).toBe(0.18);
+				expect(stab.velocity).toBe(0.5);
+				const bar = Math.floor(stab.time / 4);
+				expect(TECHNO_TRIADS[bar]).toContain(stab.midi);
+			}
+			const byTime = new Map<number, number[]>();
+			for (const stab of stabs) {
+				const group = byTime.get(stab.time) ?? [];
+				group.push(stab.midi);
+				byTime.set(stab.time, group);
+			}
+			for (const [time, midis] of byTime) {
+				const bar = Math.floor(time / 4);
+				expect([...midis].sort((a, b) => a - b)).toEqual(TECHNO_TRIADS[bar]);
+			}
+		}
+	});
+
+	test("stabs vary by seed but never go silent", () => {
+		const slotsBySeed = new Set<string>();
+		for (const seed of [1, 7, 42, 11, 12, 13]) {
+			const stabs = leadLine("techno", seed);
+			expect(stabs.length).toBeGreaterThanOrEqual(6);
+			slotsBySeed.add(
+				JSON.stringify([...new Set(stabs.map((stab) => stab.time))].sort()),
+			);
+		}
+		expect(slotsBySeed.size).toBeGreaterThan(1);
+	});
+});
