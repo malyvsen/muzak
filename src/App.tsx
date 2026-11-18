@@ -43,6 +43,7 @@ export function App() {
 				viz,
 				spectrum instanceof Float32Array ? spectrum : null,
 				samples instanceof Float32Array ? samples : null,
+				engine.getSampleRate(),
 			);
 			if (ctx !== null && canvas !== null) {
 				drawRing(ctx, canvas.width, viz.bars);

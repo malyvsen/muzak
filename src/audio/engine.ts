@@ -106,6 +106,14 @@ export class Engine {
 		return this.analysers;
 	}
 
+	getSampleRate(): number {
+		try {
+			return Tone.getContext().sampleRate;
+		} catch {
+			return 48000;
+		}
+	}
+
 	getGenreId(): GenreId {
 		return this.genreId;
 	}

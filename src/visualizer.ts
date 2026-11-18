@@ -70,7 +70,7 @@ export function drawRing(
 		const y1 = center + Math.sin(angle) * BAR_INNER;
 		const x2 = center + Math.cos(angle) * tip;
 		const y2 = center + Math.sin(angle) * tip;
-		ctx.lineWidth = index % 8 === 0 ? 5 : 3;
+		ctx.lineWidth = index % BARS_PER_SEMITONE === 0 ? 5 : 3;
 		ctx.beginPath();
 		ctx.moveTo(x1, y1);
 		ctx.lineTo(x2, y2);
@@ -80,17 +80,40 @@ export function drawRing(
 
 export function barLevels(
 	spectrum: Float32Array,
-	_sampleRate = 48000,
+	sampleRate = 48000,
 ): number[] {
-	const levels = new Array<number>(RING_BARS).fill(0);
-	const perBar = Math.max(1, Math.floor(spectrum.length / RING_BARS));
-	for (let bar = 0; bar < RING_BARS; bar += 1) {
-		let sum = 0;
-		for (let i = 0; i < perBar; i += 1) {
-			const db = spectrum[bar * perBar + i] ?? Number.NEGATIVE_INFINITY;
-			sum += Math.max(0, Math.min(1, (db + 100) / 70));
+	const powerBars = new Array<number>(RING_BARS).fill(0);
+	const fftSize = spectrum.length * 2;
+	for (let bin = 1; bin < spectrum.length; bin += 1) {
+		const frequency = (bin * sampleRate) / fftSize;
+		if (frequency < MIN_FOLD_HZ) {
+			continue;
 		}
-		levels[bar] = sum / perBar;
+		const db = spectrum[bin] ?? Number.NEGATIVE_INFINITY;
+		if (!Number.isFinite(db)) {
+			continue;
+		}
+		const weightedPower =
+			10 ** (db / 10) * 10 ** (aWeightingDb(frequency) / 10);
+		if (weightedPower <= 0) {
+			continue;
+		}
+		const position =
+			(pitchClassPosition(frequency) / PITCH_CLASSES) * RING_BARS;
+		const base = Math.floor(position) % RING_BARS;
+		const next = (base + 1) % RING_BARS;
+		const fraction = position - Math.floor(position);
+		powerBars[base] = (powerBars[base] ?? 0) + weightedPower * (1 - fraction);
+		powerBars[next] = (powerBars[next] ?? 0) + weightedPower * fraction;
+	}
+	const levels = new Array<number>(RING_BARS);
+	for (let bar = 0; bar < RING_BARS; bar += 1) {
+		const power = powerBars[bar] ?? 0;
+		const db = 10 * Math.log10(power + FOLDED_EPSILON);
+		levels[bar] = Math.max(
+			0,
+			Math.min(1, (db - FOLDED_FLOOR_DB) / FOLDED_SPAN_DB),
+		);
 	}
 	return levels;
 }
@@ -171,6 +194,11 @@ const REST_BAR = 6;
 const BAR_SPAN = 44;
 const GUIDE_RADIUS = 154;
 const BAR_INNER = 168;
+
+const MIN_FOLD_HZ = 25;
+const FOLDED_FLOOR_DB = -90;
+const FOLDED_SPAN_DB = 60;
+const FOLDED_EPSILON = 1e-12;
 
 const SILENCE: readonly number[] = new Array<number>(RING_BARS).fill(0);
 
