@@ -109,6 +109,9 @@ importers:
 
   .:
     dependencies:
+      '@tauri-apps/api':
+        specifier: ^2.12.5
+        version: 2.12.5
       '@tauri-apps/plugin-log':
         specifier: ^2.10.2
         version: 2.10.2

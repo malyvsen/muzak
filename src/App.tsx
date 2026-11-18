@@ -1,3 +1,4 @@
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { CSSProperties } from "react";
 import { useEffect, useRef, useState } from "react";
 import { Engine } from "./audio/engine";
@@ -91,6 +92,14 @@ export function App() {
 		engine.setVolume(value);
 	};
 
+	const closeWindow = () => {
+		void getCurrentWindow()
+			.close()
+			.catch((error: unknown) => {
+				console.warn("Failed to close window:", error);
+			});
+	};
+
 	const palette = {
 		"--orb-a": genre.palette.a,
 		"--orb-b": genre.palette.b,
@@ -121,7 +130,6 @@ export function App() {
 					<div className="clock">{formatClock(elapsed)}</div>
 				</div>
 				<div className="rail">
-					<small>ジャンル</small>
 					<div className="stepper">
 						<button
 							type="button"
@@ -138,7 +146,6 @@ export function App() {
 							∨
 						</button>
 					</div>
-					<small>マスター</small>
 					<div className="master-wrap">
 						<input
 							aria-label="Master volume"
@@ -160,7 +167,15 @@ export function App() {
 					>
 						{playing ? "❚❚" : "▶"}
 					</button>
-					<small>ムザーク</small>
+					<button
+						aria-label="Close"
+						className="close-power"
+						onClick={closeWindow}
+						title="Close"
+						type="button"
+					>
+						×
+					</button>
 				</div>
 			</div>
 		</div>

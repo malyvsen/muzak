@@ -222,10 +222,26 @@ body {
 	transform: scale(0.96);
 }
 
-.rail small {
-	font-size: 10px;
-	letter-spacing: 0.2em;
-	color: #55534e;
+.close-power {
+	width: 40px;
+	height: 40px;
+	border-radius: 50%;
+	border: 1px solid rgba(0, 0, 0, 0.3);
+	background: #c9c7c1;
+	color: #4a4843;
+	font-size: 15px;
+	display: grid;
+	place-items: center;
+	box-shadow:
+		inset 0 2px 5px rgba(0, 0, 0, 0.25),
+		0 1px 0 rgba(255, 255, 255, 0.5);
+	cursor: pointer;
+}
+
+.close-power:hover {
+	background: var(--accent);
+	border-color: var(--accent);
+	color: #200a04;
 }
 
 .master-wrap {
