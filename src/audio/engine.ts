@@ -1,5 +1,5 @@
 import * as Tone from "tone";
-import { type GenreId, genreById } from "./genres";
+import { type Genre, type GenreId, genreById } from "./genres";
 import {
 	LOOP_BEATS,
 	type MusicEvent,
@@ -15,12 +15,14 @@ export class Engine {
 		fft: Tone.Analyser;
 		waveform: Tone.Analyser;
 	} | null = null;
+	private generation = 0;
 	private genreId: GenreId = "ambient";
 	private loop: Tone.Loop | null = null;
 	private master: Tone.Gain | null = null;
 	private playing = false;
 	private reverb: Tone.Reverb | null = null;
 	private rng: Rng = mulberry32((Math.random() * 2 ** 31) | 0);
+	private transportRunning = false;
 	private voices: VoiceSet | null = null;
 	private volume = 70;
 
@@ -30,8 +32,8 @@ export class Engine {
 			this.genreId = genreById(id).id;
 			this.ensureGraph();
 			this.playing = true;
-			await this.rebuild();
-			Tone.getTransport().start();
+			this.generation += 1;
+			await this.rebuild(this.generation);
 		} catch (error) {
 			console.error("Failed to start playback", error);
 			throw error;
@@ -41,6 +43,8 @@ export class Engine {
 	stop(): void {
 		try {
 			this.playing = false;
+			this.generation += 1;
+			this.transportRunning = false;
 			this.clearLoop();
 			const transport = Tone.getTransport();
 			transport.stop();
@@ -58,7 +62,8 @@ export class Engine {
 			if (!this.playing) {
 				return;
 			}
-			await this.rebuild();
+			this.generation += 1;
+			await this.rebuild(this.generation);
 		} catch (error) {
 			console.error("Failed to switch genre", error);
 		}
@@ -90,22 +95,32 @@ export class Engine {
 		this.analysers = { fft, waveform };
 	}
 
-	private async rebuild(): Promise<void> {
+	private async rebuild(generation: number): Promise<void> {
 		const genre = genreById(this.genreId);
-		this.clearLoop();
+		// Prepare off to the side so the old loop keeps playing until the
+		// swap; a stale commit disposes what it built instead of installing.
+		const prepared = await this.prepareGenre(genre);
+		if (generation !== this.generation || !this.playing) {
+			prepared.dispose();
+			return;
+		}
+		this.installPrepared(prepared);
+	}
+
+	private async prepareGenre(genre: Genre): Promise<PreparedGenre> {
 		const master = this.master;
 		const reverb = this.reverb;
 		if (master === null || reverb === null) {
 			throw new Error("Audio graph not ready");
 		}
-		Tone.getTransport().bpm.value = genre.bpm;
 		const spb = 60 / genre.bpm;
+		let voices: VoiceSet;
 		switch (genre.id) {
 			case "invention":
 			case "sonatina":
 			case "nocturne": {
 				const piano = await ensureSampler("piano");
-				this.voices = buildPiano(master, reverb, spb, piano);
+				voices = buildPiano(master, reverb, spb, piano);
 				break;
 			}
 			case "jazz": {
@@ -114,7 +129,7 @@ export class Engine {
 					ensureSampler("bass"),
 					ensureSampler("trumpet"),
 				]);
-				this.voices = buildJazz(master, reverb, spb, {
+				voices = buildJazz(master, reverb, spb, {
 					bass,
 					piano,
 					trumpet,
@@ -122,11 +137,11 @@ export class Engine {
 				break;
 			}
 			case "ambient": {
-				this.voices = buildAmbient(master, reverb, spb);
+				voices = buildAmbient(master, reverb, spb);
 				break;
 			}
 			case "techno": {
-				this.voices = buildTechno(master, reverb, spb);
+				voices = buildTechno(master, reverb, spb);
 				break;
 			}
 			default: {
@@ -134,13 +149,33 @@ export class Engine {
 				throw new Error(`Unknown genre: ${String(exhaustive)}`);
 			}
 		}
-		const voices = this.voices;
-		this.loop = new Tone.Loop((time) => {
+		const built = voices;
+		const loop = new Tone.Loop((time) => {
 			const pattern = patternForGenre(genre.id)(this.rng);
-			dispatchEvents(voices, playbackEvents(genre.id, pattern), time, spb);
+			dispatchEvents(built, playbackEvents(genre.id, pattern), time, spb);
 		}, LOOP_BEATS[genre.id] * spb);
+		return {
+			bpm: genre.bpm,
+			dispose: () => {
+				loop.dispose();
+				built.dispose();
+			},
+			loop,
+			voices: built,
+		};
+	}
+
+	private installPrepared(prepared: PreparedGenre): void {
+		this.clearLoop();
+		this.voices = prepared.voices;
+		this.loop = prepared.loop;
+		Tone.getTransport().bpm.value = prepared.bpm;
 		if (this.playing) {
 			this.loop.start(0);
+			if (!this.transportRunning) {
+				Tone.getTransport().start();
+				this.transportRunning = true;
+			}
 		}
 	}
 
@@ -180,6 +215,13 @@ export function dispatchEvents(
 export interface VoiceSet {
 	dispose(): void;
 	trigger(event: MusicEvent, time: number): void;
+}
+
+interface PreparedGenre {
+	bpm: number;
+	dispose(): void;
+	loop: Tone.Loop;
+	voices: VoiceSet;
 }
 
 interface Triggerable {

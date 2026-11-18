@@ -156,6 +156,25 @@ function loopCallback(): (time: number) => void {
 	return callback;
 }
 
+function loops(): { dispose: Mock; start: Mock }[] {
+	return toneFakes.nodes
+		.filter((node) => node.kind === "Loop")
+		.map((node) => node.instance);
+}
+
+function deferSamplerLoads(): () => void {
+	let release!: () => void;
+	const gate = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	const bank = { bass: bassSampler, piano, trumpet: trumpetSampler };
+	samplerMocks.ensureSampler.mockImplementation(
+		(instrument: SampleInstrument) =>
+			gate.then(() => toSampler(bank[instrument])),
+	);
+	return release;
+}
+
 describe("volumeToDb", () => {
 	test("maps slider 0–100 to decibels", () => {
 		expect(volumeToDb(100)).toBe(0);
@@ -262,7 +281,7 @@ describe("Engine", () => {
 		expect(piano.disconnect).toHaveBeenCalled();
 	});
 
-	test("setGenre failure logs instead of throwing", async () => {
+	test("setGenre failure keeps the old genre playing", async () => {
 		const error = vi.spyOn(console, "error").mockImplementation(() => {});
 		try {
 			const engine = new Engine();
@@ -271,9 +290,85 @@ describe("Engine", () => {
 			await engine.setGenre("jazz");
 			expect(error).toHaveBeenCalled();
 			expect(piano.dispose).not.toHaveBeenCalled();
+			expect(toneFakes.transport.bpm.value).toBe(100);
 		} finally {
 			error.mockRestore();
 		}
+	});
+
+	test("overlapping genre switches install only the latest request", async () => {
+		const engine = new Engine();
+		await engine.start("invention");
+		expect(toneFakes.transport.bpm.value).toBe(100);
+
+		const releaseLoad = deferSamplerLoads();
+		const jazzSwitch = engine.setGenre("jazz");
+		// The old genre keeps playing while the next one loads: no silent gap.
+		expect(toneFakes.transport.bpm.value).toBe(100);
+		expect(loops()).toHaveLength(1);
+		expect(loops()[0]?.dispose).not.toHaveBeenCalled();
+
+		await engine.setGenre("techno");
+		expect(toneFakes.transport.bpm.value).toBe(128);
+
+		releaseLoad();
+		await jazzSwitch;
+		// The stale jazz commit aborted: its loop never started and the
+		// techno install survived.
+		expect(toneFakes.transport.bpm.value).toBe(128);
+		expect(toneFakes.transport.start).toHaveBeenCalledTimes(1);
+		expect(
+			loops().filter((loop) => loop.dispose.mock.calls.length > 0),
+		).toHaveLength(2);
+		expect(
+			loops().filter((loop) => loop.start.mock.calls.length === 0),
+		).toHaveLength(1);
+		const installed = loops().filter(
+			(loop) =>
+				loop.start.mock.calls.length === 1 &&
+				loop.dispose.mock.calls.length === 0,
+		);
+		expect(installed).toHaveLength(1);
+	});
+
+	test("stopping during a genre load discards the pending rebuild", async () => {
+		const engine = new Engine();
+		await engine.start("invention");
+		const releaseLoad = deferSamplerLoads();
+		const pending = engine.setGenre("jazz");
+		engine.stop();
+		expect(toneFakes.transport.stop).toHaveBeenCalled();
+
+		releaseLoad();
+		await pending;
+		expect(toneFakes.transport.start).toHaveBeenCalledTimes(1);
+		expect(toneFakes.transport.bpm.value).toBe(100);
+		expect(loops()).toHaveLength(2);
+		expect(
+			loops().filter(
+				(loop) =>
+					loop.start.mock.calls.length === 1 &&
+					loop.dispose.mock.calls.length === 0,
+			),
+		).toHaveLength(0);
+	});
+
+	test("overlapping starts install only the latest genre", async () => {
+		const releaseLoad = deferSamplerLoads();
+		const engine = new Engine();
+		const first = engine.start("invention");
+		const second = engine.start("techno");
+		await second;
+		expect(toneFakes.transport.bpm.value).toBe(128);
+		expect(toneFakes.transport.start).toHaveBeenCalledTimes(1);
+
+		releaseLoad();
+		await first;
+		expect(toneFakes.transport.bpm.value).toBe(128);
+		expect(toneFakes.transport.start).toHaveBeenCalledTimes(1);
+		expect(
+			loops().filter((loop) => loop.start.mock.calls.length === 0),
+		).toHaveLength(1);
 	});
 });
 
