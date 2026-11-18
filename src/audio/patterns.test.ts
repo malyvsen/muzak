@@ -3,6 +3,7 @@ import type { GenreId } from "./genres";
 import {
 	ambientPattern,
 	classicalPattern,
+	inventionPattern,
 	jazzPattern,
 	LOOP_BEATS,
 	type MusicEvent,
@@ -17,7 +18,13 @@ import {
 	type Voice,
 } from "./patterns";
 
-const patternIds: GenreId[] = ["classical", "jazz", "ambient", "techno"];
+const patternIds: GenreId[] = [
+	"invention",
+	"classical",
+	"jazz",
+	"ambient",
+	"techno",
+];
 
 describe("generative patterns", () => {
 	test("every emitted pitch stays in-scale", () => {
@@ -43,6 +50,7 @@ describe("generative patterns", () => {
 		const expected: Record<GenreId, Voice[]> = {
 			ambient: ["lead", "pad"],
 			classical: ["lead"],
+			invention: ["bass", "lead"],
 			jazz: ["bass", "lead"],
 			techno: ["bass", "lead"],
 		};
@@ -74,6 +82,7 @@ describe("generative patterns", () => {
 
 	test("patternForGenre dispatches to the per-genre function", () => {
 		const cases = [
+			{ fn: inventionPattern, id: "invention" as GenreId },
 			{ fn: classicalPattern, id: "classical" as GenreId },
 			{ fn: jazzPattern, id: "jazz" as GenreId },
 			{ fn: ambientPattern, id: "ambient" as GenreId },
@@ -256,6 +265,53 @@ describe("piano helpers", () => {
 				const next = stepPianoMelody(rng, degree, "I", false);
 				expect(Math.abs(next - degree)).toBeLessThanOrEqual(1);
 				degree = next;
+			}
+		}
+	});
+});
+
+describe("invention character", () => {
+	test("stays on the eighth-note grid with both voices", () => {
+		for (const seed of [1, 7, 42]) {
+			const events = inventionPattern(mulberry32(seed));
+			const tones = events.filter((event) => event.kind === "tone");
+			expect(tones.length).toBeGreaterThan(0);
+			const voices = new Set(tones.map((tone) => tone.voice));
+			expect(voices).toContain("bass");
+			expect(voices).toContain("lead");
+			for (const tone of tones) {
+				expect(
+					Math.abs(tone.time * 2 - Math.round(tone.time * 2)),
+				).toBeLessThan(1e-9);
+			}
+		}
+	});
+
+	test("reuses the bar-1 motif transposed in later bars", () => {
+		for (const seed of [1, 7, 42]) {
+			const leads = inventionPattern(mulberry32(seed))
+				.filter((event) => event.kind === "tone")
+				.filter((tone) => tone.voice === "lead")
+				.sort((a, b) => a.time - b.time);
+			const bars: number[][] = [];
+			for (let bar = 0; bar < 4; bar += 1) {
+				const pitches = leads
+					.filter((tone) => tone.time >= bar * 4 && tone.time < bar * 4 + 4)
+					.map((tone) => tone.midi);
+				expect(pitches).toHaveLength(8);
+				bars.push(pitches);
+			}
+			const contour = (pitches: number[]): number[] =>
+				pitches.slice(1).map((pitch, index) => {
+					const previous = pitches[index];
+					if (previous === undefined) {
+						throw new Error("Missing motif pitch");
+					}
+					return Math.sign(pitch - previous);
+				});
+			const first = contour(bars[0] ?? []);
+			for (const later of bars.slice(1)) {
+				expect(contour(later)).toEqual(first);
 			}
 		}
 	});

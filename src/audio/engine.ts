@@ -101,6 +101,11 @@ export class Engine {
 		Tone.getTransport().bpm.value = genre.bpm;
 		const spb = 60 / genre.bpm;
 		switch (genre.id) {
+			case "invention": {
+				const piano = await ensureSampler("piano");
+				this.voices = buildInvention(master, reverb, spb, piano);
+				break;
+			}
 			case "classical": {
 				const piano = await ensureSampler("piano");
 				this.voices = buildClassical(master, reverb, spb, piano);
@@ -186,6 +191,28 @@ function triggerTone(
 		time,
 		velocity,
 	);
+}
+
+export function buildInvention(
+	master: Tone.Gain,
+	reverb: Tone.Reverb,
+	spb: number,
+	piano: Tone.Sampler,
+): VoiceSet {
+	piano.connect(master);
+	piano.connect(reverb);
+	return {
+		dispose: () => {
+			piano.disconnect(master);
+			piano.disconnect(reverb);
+		},
+		trigger: (event, time) => {
+			if (event.kind !== "tone") {
+				return;
+			}
+			triggerTone(piano, event.midi, event.duration, spb, time, event.velocity);
+		},
+	};
 }
 
 export function buildClassical(

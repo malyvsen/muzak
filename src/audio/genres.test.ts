@@ -2,8 +2,9 @@ import { describe, expect, test } from "vitest";
 import { genreAt, genreById, genres } from "./genres";
 
 describe("genre catalog", () => {
-	test("holds the four launch genres", () => {
+	test("holds invention plus the launch genres", () => {
 		expect(genres.map((genre) => genre.id)).toEqual([
+			"invention",
 			"classical",
 			"jazz",
 			"ambient",

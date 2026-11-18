@@ -105,12 +105,15 @@ export function stepPianoMelody(
 export const LOOP_BEATS: Record<GenreId, number> = {
 	ambient: 16,
 	classical: 8,
+	invention: 16,
 	jazz: 8,
 	techno: 4,
 };
 
 export function patternForGenre(id: GenreId): (rng: Rng) => MusicEvent[] {
 	switch (id) {
+		case "invention":
+			return inventionPattern;
 		case "classical":
 			return classicalPattern;
 		case "jazz":
@@ -124,6 +127,51 @@ export function patternForGenre(id: GenreId): (rng: Rng) => MusicEvent[] {
 			throw new Error(`Unknown genre: ${String(exhaustive)}`);
 		}
 	}
+}
+
+export function inventionPattern(rng: Rng): MusicEvent[] {
+	const events: MusicEvent[] = [];
+	const progression = pickPianoProgression(rng, 4);
+	const ascending = rng() < 0.5;
+	const offsets = ascending
+		? [0, 1, 2, 3, 2, 1, 0, -1]
+		: [0, -1, -2, -3, -2, -1, 0, 1];
+	for (let bar = 0; bar < 4; bar += 1) {
+		const func = at(progression, bar);
+		const tones = PIANO_CHORD_TONES[func];
+		const leadChoices = [10, 11].filter((degree) =>
+			tones.includes(((degree % 7) + 7) % 7),
+		);
+		const bassChoices = [3, 4].filter((degree) =>
+			tones.includes(((degree % 7) + 7) % 7),
+		);
+		const leadStart = pick(
+			rng,
+			leadChoices.length > 0 ? leadChoices : [10, 11],
+		);
+		const bassStart = pick(rng, bassChoices.length > 0 ? bassChoices : [3, 4]);
+		for (let step = 0; step < 8; step += 1) {
+			const offset = at(offsets, step);
+			const time = bar * 4 + step * 0.5;
+			events.push({
+				duration: 0.45,
+				kind: "tone",
+				midi: degreeToMidi(leadStart + offset, ROOT_MIDI),
+				time,
+				velocity: step === 0 ? 0.68 : 0.55,
+				voice: "lead",
+			});
+			events.push({
+				duration: 0.4,
+				kind: "tone",
+				midi: degreeToMidi(bassStart - offset, ROOT_MIDI - 12),
+				time,
+				velocity: step === 0 ? 0.6 : 0.5,
+				voice: "bass",
+			});
+		}
+	}
+	return events;
 }
 
 export function classicalPattern(rng: Rng): MusicEvent[] {

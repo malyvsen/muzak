@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, type Mock, test, vi } from "vitest";
 import {
 	buildAmbient,
 	buildClassical,
+	buildInvention,
 	buildJazz,
 	buildTechno,
 	Engine,
@@ -195,6 +196,12 @@ describe("Engine", () => {
 		expect(samplerMocks.ensureSampler).toHaveBeenCalledWith("piano");
 	});
 
+	test("invention start loads only the piano sampler", async () => {
+		await new Engine().start("invention");
+		expect(samplerMocks.ensureSampler).toHaveBeenCalledTimes(1);
+		expect(samplerMocks.ensureSampler).toHaveBeenCalledWith("piano");
+	});
+
 	test("jazz start loads piano, bass, and trumpet", async () => {
 		await new Engine().start("jazz");
 		expect(samplerMocks.ensureSampler).toHaveBeenCalledTimes(3);
@@ -267,6 +274,16 @@ describe("voices", () => {
 		);
 		voices.trigger({ kind: "hat", time: 1 }, 2);
 		expect(piano.triggerAttackRelease).toHaveBeenCalledTimes(1);
+		voices.dispose();
+		expect(piano.disconnect).toHaveBeenCalledTimes(2);
+		expect(piano.dispose).not.toHaveBeenCalled();
+	});
+
+	test("invention voices play through the piano sampler", () => {
+		const voices = buildInvention(master, reverb, spb, toSampler(piano));
+		voices.trigger(toneEvent(60, "lead"), 12.5);
+		voices.trigger(toneEvent(48, "bass"), 12.5);
+		expect(piano.triggerAttackRelease).toHaveBeenCalledTimes(2);
 		voices.dispose();
 		expect(piano.disconnect).toHaveBeenCalledTimes(2);
 		expect(piano.dispose).not.toHaveBeenCalled();
