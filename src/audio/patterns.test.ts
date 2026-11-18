@@ -146,6 +146,18 @@ function emptyJazzBars(times: number[]): number[] {
 	return empty;
 }
 
+function expectJazzRestOutsideZero(times: number[]): number {
+	const empty = emptyJazzBars(times);
+	expect(empty).toHaveLength(1);
+	const rest = empty[0];
+	if (rest === undefined) {
+		throw new Error("Missing jazz rest bar");
+	}
+	expect(rest).toBeGreaterThanOrEqual(1);
+	expect(rest).toBeLessThanOrEqual(3);
+	return rest;
+}
+
 // Triad chord tones sounding on strong beats.
 function sonatinaPitchClasses(func: PianoFunction): Set<number> {
 	const triad = SEVENTH_TONES[func].slice(0, 3);
@@ -288,13 +300,11 @@ describe("jazz trumpet lead", () => {
 				expect(tone.midi).toBeLessThanOrEqual(84);
 				expectInLoop("jazz", tone);
 			}
-			const empty = emptyJazzBars(times);
-			expect(empty).toHaveLength(1);
-			expect(empty[0]).toBeGreaterThanOrEqual(1);
-			expect(empty[0]).toBeLessThanOrEqual(3);
-			const compEmpty = emptyJazzBars(compStabs(seed).map((stab) => stab.time));
-			expect(compEmpty).toHaveLength(1);
-			expect(empty[0]).not.toBe(compEmpty[0]);
+			const rest = expectJazzRestOutsideZero(times);
+			const compRest = expectJazzRestOutsideZero(
+				compStabs(seed).map((stab) => stab.time),
+			);
+			expect(rest).not.toBe(compRest);
 		}
 	});
 
@@ -806,10 +816,7 @@ describe("jazz comp", () => {
 				(stab) => stab.time >= 0 && stab.time < LOOP_BEATS.jazz,
 			);
 			expect(sounded).toHaveLength(stabs.length);
-			const empty = emptyJazzBars(stabs.map((stab) => stab.time));
-			expect(empty).toHaveLength(1);
-			expect(empty[0]).toBeGreaterThanOrEqual(1);
-			expect(empty[0]).toBeLessThanOrEqual(3);
+			expectJazzRestOutsideZero(stabs.map((stab) => stab.time));
 			for (let bar = 0; bar < 4; bar += 1) {
 				const inBar = stabs.filter(
 					(stab) => stab.time >= bar * 4 && stab.time < bar * 4 + 4,
@@ -826,7 +833,7 @@ describe("jazz comp", () => {
 		}
 	});
 
-	test("sounds on the bar-zero downbeat", () => {
+	test("opens on the bar-zero downbeat", () => {
 		for (let seed = 0; seed < 50; seed += 1) {
 			const stabs = compStabs(seed);
 			const downbeat = stabs.some((stab) => Math.abs(stab.time - 0) < 1e-9);

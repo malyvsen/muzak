@@ -442,6 +442,8 @@ export function nocturnePattern(rng: Rng): MusicEvent[] {
 	return events;
 }
 
+// Bar zero always sounds the full trio; comp and trumpet each rest a
+// different later bar, so the loop has no thin opening or bass-only bar.
 export function jazzPattern(rng: Rng): MusicEvent[] {
 	const events: MusicEvent[] = [];
 	const progression = pickJazzProgression(rng);
@@ -907,10 +909,25 @@ function swingTime(bar: number, offset: number): number {
 	return bar * 4 + offset + (isSwungEighth(offset) ? JAZZ_SWING : 0);
 }
 
-function pickRestBar(rng: Rng, bars: number): number {
-	return Math.floor(rng() * bars);
+// Bar zero always opens with the full trio, so a jazz rest bar is 1..bars-1.
+function pickJazzRestBar(rng: Rng, bars: number): number {
+	return 1 + Math.floor(rng() * (bars - 1));
 }
 
+// The two upper-voice rest bars differ so no bar is ever bass-only.
+function pickJazzLeadRestBar(
+	rng: Rng,
+	bars: number,
+	compRestBar: number,
+): number {
+	let restBar = pickJazzRestBar(rng, bars);
+	while (restBar === compRestBar) {
+		restBar = pickJazzRestBar(rng, bars);
+	}
+	return restBar;
+}
+
+// Sounded comp bars play three or four stabs, swung and mostly off the grid.
 const JAZZ_COMP_RHYTHMS: readonly (readonly number[])[] = [
 	[0, 1.5, 2.5],
 	[0, 0.5, 2.5, 3.5],
@@ -919,6 +936,10 @@ const JAZZ_COMP_RHYTHMS: readonly (readonly number[])[] = [
 	[1.5, 2.5, 3.5],
 	[0, 1.5, 2.5, 3.5],
 ];
+
+// Bar zero opens on the downbeat; later sounded bars may float off it.
+const JAZZ_COMP_OPENING_RHYTHMS: readonly (readonly number[])[] =
+	JAZZ_COMP_RHYTHMS.filter((rhythm) => at(rhythm, 0) === 0);
 
 function jazzCompCandidates(
 	pcs: readonly [number, number, number],
@@ -1031,16 +1052,13 @@ function compJazzVoicings(
 		func: JazzFunction;
 		rhythm: readonly number[];
 	}[] = [];
-	const restBar = 1 + pickRestBar(rng, progression.length - 1);
-	const downbeatRhythms = JAZZ_COMP_RHYTHMS.filter(
-		(rhythm) => at(rhythm, 0) === 0,
-	);
+	const restBar = pickJazzRestBar(rng, progression.length);
 	for (let bar = 0; bar < progression.length; bar += 1) {
 		if (bar === restBar) {
 			continue;
 		}
 		const func = at(progression, bar);
-		const options = bar === 0 ? downbeatRhythms : JAZZ_COMP_RHYTHMS;
+		const options = bar === 0 ? JAZZ_COMP_OPENING_RHYTHMS : JAZZ_COMP_RHYTHMS;
 		sounded.push({
 			bar,
 			func,
@@ -1074,6 +1092,8 @@ function compJazzVoicings(
 const JAZZ_LEAD_LO = 72;
 const JAZZ_LEAD_HI = 84;
 
+// Sounded trumpet bars play two or three notes; bar zero starts on the
+// downbeat so the horn is present from the first beat of the loop.
 const JAZZ_LEAD_SHAPES: readonly (readonly ShapeNote[])[] = [
 	[
 		{ duration: 1.5, offset: 0 },
@@ -1104,6 +1124,9 @@ const JAZZ_LEAD_SHAPES: readonly (readonly ShapeNote[])[] = [
 		{ duration: 1, offset: 2.5 },
 	],
 ];
+
+const JAZZ_LEAD_OPENING_SHAPES: readonly (readonly ShapeNote[])[] =
+	JAZZ_LEAD_SHAPES.filter((shape) => at(shape, 0).offset === 0);
 
 const JAZZ_BLUE_PCS: readonly number[] = [3, 6];
 
@@ -1204,18 +1227,12 @@ function leadJazzTrumpet(
 	compRestBar: number,
 ): MusicEvent[] {
 	const slots: JazzLeadSlot[] = [];
-	let restBar = 1 + pickRestBar(rng, progression.length - 1);
-	while (restBar === compRestBar) {
-		restBar = 1 + pickRestBar(rng, progression.length - 1);
-	}
-	const downbeatShapes = JAZZ_LEAD_SHAPES.filter(
-		(shape) => at(shape, 0).offset === 0,
-	);
+	const restBar = pickJazzLeadRestBar(rng, progression.length, compRestBar);
 	for (let bar = 0; bar < progression.length; bar += 1) {
 		if (bar === restBar) {
 			continue;
 		}
-		const options = bar === 0 ? downbeatShapes : JAZZ_LEAD_SHAPES;
+		const options = bar === 0 ? JAZZ_LEAD_OPENING_SHAPES : JAZZ_LEAD_SHAPES;
 		for (const note of pick(rng, options)) {
 			slots.push({
 				bar,
