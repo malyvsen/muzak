@@ -438,10 +438,9 @@ describe("nocturne character", () => {
 		}
 	});
 
-	test("chromatic lead tones resolve up by semitone", () => {
+	test("chromatic lead tones are crushed graces resolving fast", () => {
 		for (const seed of [1, 7, 42]) {
 			const lead = leadLine("nocturne", seed);
-			const chromatics: number[] = [];
 			for (let index = 0; index < lead.length; index += 1) {
 				const tone = lead[index];
 				if (tone === undefined) {
@@ -449,7 +448,6 @@ describe("nocturne character", () => {
 				}
 				const pc = ((tone.midi % 12) + 12) % 12;
 				if (!(SCALE as readonly number[]).includes(pc)) {
-					chromatics.push(index);
 					expect((SCALE as readonly number[]).includes((pc + 1) % 12)).toBe(
 						true,
 					);
@@ -458,9 +456,27 @@ describe("nocturne character", () => {
 						throw new Error("Ornament has no resolution");
 					}
 					expect(next.midi - tone.midi).toBe(1);
+					expect(next.time - tone.time).toBeLessThanOrEqual(0.3);
 				}
 			}
-			expect(chromatics.length).toBeGreaterThan(0);
+		}
+		for (let seed = 1; seed <= 50; seed += 1) {
+			const lead = leadLine("nocturne", seed);
+			for (let index = 0; index < lead.length; index += 1) {
+				const tone = lead[index];
+				if (tone === undefined) {
+					throw new Error("Missing lead tone");
+				}
+				const pc = ((tone.midi % 12) + 12) % 12;
+				if (!(SCALE as readonly number[]).includes(pc)) {
+					const next = lead[index + 1];
+					if (next === undefined) {
+						throw new Error("Ornament has no resolution");
+					}
+					expect(next.midi - tone.midi).toBe(1);
+					expect(next.time - tone.time).toBeLessThan(1);
+				}
+			}
 		}
 	});
 

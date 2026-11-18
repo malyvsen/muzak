@@ -648,46 +648,34 @@ function midiPitchClass(midi: number): number {
 
 function applyLowerNeighborOrnament(rng: Rng, drafts: NocturneDraft[]): void {
 	const candidates: number[] = [];
-	for (let index = 0; index < drafts.length - 1; index += 1) {
-		const current = at(drafts, index);
-		const next = at(drafts, index + 1);
-		if (current.isStrong) {
+	for (let index = 1; index < drafts.length; index += 1) {
+		const target = at(drafts, index);
+		const previous = at(drafts, index - 1);
+		if (target.time - previous.time < 0.5) {
 			continue;
 		}
-		if (ORNAMENTABLE.has(midiPitchClass(next.midi))) {
+		if (ORNAMENTABLE.has(midiPitchClass(target.midi))) {
 			candidates.push(index);
 		}
 	}
-	let ornament: number | undefined;
-	if (candidates.length > 0) {
-		ornament = pick(rng, candidates);
-	} else {
-		const fallback = drafts.findIndex(
-			(draft, index) => index < drafts.length - 1 && !draft.isStrong,
-		);
-		if (fallback >= 0) {
-			const next = at(drafts, fallback + 1);
-			const triadPitches = new Set(
-				triadTones(next.func).map((step) => SCALE[((step % 7) + 7) % 7]),
-			);
-			const valid: number[] = [];
-			for (let midi = 72; midi <= 84; midi += 1) {
-				const pc = midiPitchClass(midi);
-				if (triadPitches.has(pc) && ORNAMENTABLE.has(pc)) {
-					valid.push(midi);
-				}
-			}
-			valid.sort((a, b) => Math.abs(a - next.midi) - Math.abs(b - next.midi));
-			const chosen = valid[0];
-			if (chosen !== undefined) {
-				next.midi = chosen;
-				ornament = fallback;
-			}
-		}
+	if (candidates.length === 0) {
+		return;
 	}
-	if (ornament !== undefined) {
-		at(drafts, ornament).midi = at(drafts, ornament + 1).midi - 1;
+	const targetIndex = pick(rng, candidates);
+	const target = at(drafts, targetIndex);
+	const grace: NocturneDraft = {
+		duration: 0.22,
+		func: target.func,
+		isStrong: false,
+		midi: target.midi - 1,
+		time: target.time - 0.25,
+		velocity: target.velocity * 0.8,
+	};
+	const previous = at(drafts, targetIndex - 1);
+	if (previous.time + previous.duration > grace.time) {
+		previous.duration = grace.time - previous.time;
 	}
+	drafts.splice(targetIndex, 0, grace);
 }
 
 export function mulberry32(seed: number): Rng {
