@@ -20,6 +20,88 @@ export type MusicEvent =
 
 export const SCALE: readonly number[] = [0, 2, 4, 5, 7, 9, 11];
 
+export type PianoFunction = "I" | "IV" | "V" | "vi";
+
+const PIANO_STOCK_4_V: readonly (readonly PianoFunction[])[] = [
+	["I", "vi", "IV", "V"],
+	["I", "IV", "vi", "V"],
+	["vi", "vi", "IV", "V"],
+];
+
+const PIANO_STOCK_4_I: readonly (readonly PianoFunction[])[] = [
+	["I", "IV", "V", "I"],
+	["vi", "IV", "V", "I"],
+	["I", "vi", "V", "I"],
+];
+
+const PIANO_STOCK_4: readonly (readonly PianoFunction[])[] = [
+	...PIANO_STOCK_4_V,
+	...PIANO_STOCK_4_I,
+];
+
+const PIANO_STOCK_2: readonly (readonly PianoFunction[])[] = [
+	["I", "V"],
+	["IV", "V"],
+	["vi", "V"],
+	["V", "I"],
+	["IV", "I"],
+	["vi", "I"],
+];
+
+const PIANO_CHORD_TONES: Record<PianoFunction, readonly number[]> = {
+	I: [0, 2, 4, 6],
+	vi: [5, 0, 2, 4],
+	IV: [3, 5, 0, 2],
+	V: [4, 6, 1, 3],
+};
+
+const PIANO_MELODY_MIN = 7;
+const PIANO_MELODY_MAX = 14;
+
+const MELODY_WEAK_MOVES: readonly number[] = [-1, 0, 1];
+
+export function pickPianoProgression(rng: Rng, bars: number): PianoFunction[] {
+	if (bars === 2) {
+		return [...pick(rng, PIANO_STOCK_2)];
+	}
+	if (bars === 4) {
+		return [...pick(rng, PIANO_STOCK_4)];
+	}
+	if (bars === 8) {
+		return [...pick(rng, PIANO_STOCK_4_V), ...pick(rng, PIANO_STOCK_4_I)];
+	}
+	throw new Error(`Unsupported piano loop length: ${bars} bars`);
+}
+
+export function stepPianoMelody(
+	rng: Rng,
+	prevDegree: number,
+	func: PianoFunction,
+	isStrong: boolean,
+): number {
+	const tones = PIANO_CHORD_TONES[func];
+	if (isStrong) {
+		const candidates: number[] = [];
+		for (let degree = prevDegree - 5; degree <= prevDegree + 5; degree += 1) {
+			if (degree < PIANO_MELODY_MIN || degree > PIANO_MELODY_MAX) {
+				continue;
+			}
+			if (tones.includes(((degree % 7) + 7) % 7)) {
+				candidates.push(degree);
+			}
+		}
+		if (candidates.length === 0) {
+			throw new Error("No chord tone near previous degree");
+		}
+		return pick(rng, candidates);
+	}
+	const move = pick(rng, MELODY_WEAK_MOVES);
+	return Math.min(
+		PIANO_MELODY_MAX,
+		Math.max(PIANO_MELODY_MIN, prevDegree + move),
+	);
+}
+
 export const LOOP_BEATS: Record<GenreId, number> = {
 	ambient: 16,
 	classical: 8,
@@ -46,15 +128,23 @@ export function patternForGenre(id: GenreId): (rng: Rng) => MusicEvent[] {
 
 export function classicalPattern(rng: Rng): MusicEvent[] {
 	const events: MusicEvent[] = [];
+	const progression = pickPianoProgression(rng, 2);
+	const firstTones = PIANO_CHORD_TONES[at(progression, 0)];
+	const initials = [7, 8, 9, 10].filter((degree) =>
+		firstTones.includes(((degree % 7) + 7) % 7),
+	);
+	let degree = pick(rng, initials.length > 0 ? initials : [7, 8, 9, 10]);
 	for (let bar = 0; bar < 2; bar += 1) {
-		const chord = pick(rng, CHORDS);
-		const climb = [...chord, at(chord, -1) + 12];
-		const order = [0, 1, 2, 3, 4, 3, 2, 1];
-		for (const [step, index] of order.entries()) {
+		const func = at(progression, bar);
+		for (let step = 0; step < 8; step += 1) {
+			const isStrong = step === 0 || step === 4;
+			if (!(bar === 0 && step === 0)) {
+				degree = stepPianoMelody(rng, degree, func, isStrong);
+			}
 			events.push({
 				duration: 0.45,
 				kind: "tone",
-				midi: ROOT_MIDI + at(climb, index),
+				midi: degreeToMidi(degree, ROOT_MIDI),
 				time: bar * 4 + step * 0.5,
 				velocity: step % 2 === 0 ? 0.62 : 0.5,
 				voice: "lead",

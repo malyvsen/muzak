@@ -8,8 +8,10 @@ import {
 	type MusicEvent,
 	mulberry32,
 	patternForGenre,
+	pickPianoProgression,
 	playbackEvents,
 	SCALE,
+	stepPianoMelody,
 	technoPattern,
 	trumpetDoubling,
 	type Voice,
@@ -196,6 +198,65 @@ describe("playbackEvents", () => {
 		const pattern = [toneEvent(91, "lead")];
 		for (const id of ["ambient", "classical", "techno"] as GenreId[]) {
 			expect(playbackEvents(id, pattern)).toBe(pattern);
+		}
+	});
+});
+
+describe("piano helpers", () => {
+	test("progression picks one chord per bar from stock", () => {
+		for (const bars of [2, 4, 8]) {
+			for (const seed of [1, 7, 42]) {
+				const progression = pickPianoProgression(mulberry32(seed), bars);
+				expect(progression).toHaveLength(bars);
+				for (const func of progression) {
+					expect(["I", "vi", "IV", "V"]).toContain(func);
+				}
+				expect(pickPianoProgression(mulberry32(seed), bars)).toEqual(
+					progression,
+				);
+			}
+		}
+	});
+
+	test("progression ends with a cadence", () => {
+		for (const seed of [1, 7, 42, 11, 12, 13]) {
+			for (const bars of [2, 4]) {
+				const progression = pickPianoProgression(mulberry32(seed), bars);
+				expect(["V", "I"]).toContain(progression[progression.length - 1]);
+			}
+		}
+		for (const seed of [1, 7, 42, 11, 12, 13]) {
+			const progression = pickPianoProgression(mulberry32(seed), 8);
+			expect(progression[3]).toBe("V");
+			expect(progression[7]).toBe("I");
+		}
+	});
+
+	test("melody stepper lands chord tones on strong beats", () => {
+		const chordTones: Record<string, number[]> = {
+			I: [0, 2, 4, 6],
+			vi: [5, 0, 2, 4],
+			IV: [3, 5, 0, 2],
+			V: [4, 6, 1, 3],
+		};
+		for (const func of ["I", "vi", "IV", "V"] as const) {
+			for (const seed of [1, 7, 42]) {
+				const rng = mulberry32(seed);
+				const next = stepPianoMelody(rng, 10, func, true);
+				expect(chordTones[func]).toContain(((next % 7) + 7) % 7);
+			}
+		}
+	});
+
+	test("melody stepper moves stepwise on weak beats", () => {
+		for (const seed of [1, 7, 42]) {
+			const rng = mulberry32(seed);
+			let degree = 10;
+			for (let i = 0; i < 16; i += 1) {
+				const next = stepPianoMelody(rng, degree, "I", false);
+				expect(Math.abs(next - degree)).toBeLessThanOrEqual(1);
+				degree = next;
+			}
 		}
 	});
 });
