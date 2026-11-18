@@ -67,13 +67,7 @@ function expectInLoop(id: GenreId, tone: Tone): void {
 
 describe("generative patterns", () => {
 	test("diatonic patterns stay in-scale", () => {
-		for (const id of [
-			"invention",
-			"sonatina",
-			"jazz",
-			"ambient",
-			"techno",
-		] as const) {
+		for (const id of ["invention", "sonatina", "ambient", "techno"] as const) {
 			for (const seed of [1, 7, 42]) {
 				const emitted = tones(id, seed);
 				expect(emitted.length).toBeGreaterThan(0);
@@ -81,6 +75,20 @@ describe("generative patterns", () => {
 					expect(SCALE).toContain(((tone.midi % 12) + 12) % 12);
 					expectInLoop(id, tone);
 				}
+			}
+		}
+	});
+
+	test("jazz tolerates chromatic approaches, b9s, and blue notes", () => {
+		for (const seed of [1, 7, 42]) {
+			const emitted = tones("jazz", seed);
+			expect(emitted.length).toBeGreaterThan(0);
+			for (const tone of emitted) {
+				const pc = ((tone.midi % 12) + 12) % 12;
+				const inScale = (SCALE as readonly number[]).includes(pc);
+				const belowScale = (SCALE as readonly number[]).includes((pc + 1) % 12);
+				expect(inScale || belowScale).toBe(true);
+				expectInLoop("jazz", tone);
 			}
 		}
 	});
@@ -461,6 +469,87 @@ describe("jazz turnaround form", () => {
 			const lastBar = emitted.filter((tone) => tone.time >= 12);
 			expect(lastBar.length).toBeGreaterThan(0);
 		}
+	});
+});
+
+describe("jazz bass", () => {
+	const ROOT_PCS: Record<JazzFunction, number> = {
+		I: 0,
+		vi: 9,
+		ii: 2,
+		V: 7,
+	};
+
+	function downbeats(seed: number): Tone[] {
+		return bassLine("jazz", seed).filter(
+			(tone) => Math.abs(tone.time % 4) < 1e-9,
+		);
+	}
+
+	test("walks quarters with roots on the downbeats", () => {
+		for (const seed of [1, 7, 42]) {
+			const bass = bassLine("jazz", seed);
+			expect(bass).toHaveLength(16);
+			for (const tone of bass) {
+				expect(Math.abs(tone.time - Math.round(tone.time))).toBeLessThan(1e-9);
+				expectInLoop("jazz", tone);
+			}
+			const progression = pickJazzProgression(mulberry32(seed));
+			const downs = downbeats(seed);
+			expect(downs).toHaveLength(4);
+			for (const [bar, tone] of downs.entries()) {
+				expect(Math.abs(tone.time - bar * 4)).toBeLessThan(1e-9);
+				expect(tone.midi).toBeGreaterThanOrEqual(29);
+				expect(tone.midi).toBeLessThanOrEqual(48);
+				expect(((tone.midi % 12) + 12) % 12).toBe(
+					ROOT_PCS[progression[bar] as JazzFunction],
+				);
+			}
+		}
+	});
+
+	test("consecutive downbeats move smoothly", () => {
+		for (const seed of [1, 7, 42, 11, 12, 13]) {
+			const downs = downbeats(seed);
+			for (let index = 1; index < downs.length; index += 1) {
+				const prev = downs[index - 1]?.midi ?? 0;
+				const next = downs[index]?.midi ?? 0;
+				expect(Math.abs(next - prev)).toBeLessThanOrEqual(7);
+			}
+		}
+	});
+
+	test("beat-3 approaches land within two semitones of the next root", () => {
+		const seeds = [1, 7, 42, 11, 12, 13];
+		let chromatic = 0;
+		for (const seed of seeds) {
+			const bass = bassLine("jazz", seed);
+			const downs = downbeats(seed);
+			for (let bar = 0; bar < 4; bar += 1) {
+				const approach = bass.find(
+					(tone) => Math.abs(tone.time - (bar * 4 + 3)) < 1e-9,
+				);
+				const next =
+					downs[(bar + 1) % downs.length]?.midi ??
+					(() => {
+						throw new Error("Missing next downbeat");
+					})();
+				if (approach === undefined) {
+					throw new Error(`Missing beat-3 approach in bar ${bar}`);
+				}
+				expect(Math.abs(approach.midi - next)).toBeLessThanOrEqual(2);
+				if (Math.abs(approach.midi - next) === 1) {
+					chromatic += 1;
+				}
+			}
+		}
+		expect(chromatic).toBeGreaterThan(0);
+		expect(chromatic).toBeLessThan(seeds.length * 4);
+	});
+
+	test("replays the same walk per seed", () => {
+		expect(bassLine("jazz", 9)).toEqual(bassLine("jazz", 9));
+		expect(bassLine("jazz", 11)).not.toEqual(bassLine("jazz", 12));
 	});
 });
 
