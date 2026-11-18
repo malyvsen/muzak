@@ -264,6 +264,54 @@ describe("Engine", () => {
 		expect(engine.getAnalyser()).not.toBeNull();
 	});
 
+	test("loop interval is BPM-independent", async () => {
+		const engine = await startEngine("invention");
+		const inventionLoops = toneFakes.nodes.filter(
+			(node) => node.kind === "Loop",
+		);
+		expect(inventionLoops).toHaveLength(1);
+		expect(inventionLoops[0]?.args[1]).toBe("4m");
+		await engine.setGenre("techno");
+		const allLoops = toneFakes.nodes.filter((node) => node.kind === "Loop");
+		expect(allLoops).toHaveLength(2);
+		// Both loops span 16 beats despite 100 BPM -> 128 BPM.
+		expect(allLoops[1]?.args[1]).toBe("4m");
+		expect(allLoops[1]?.args[1]).toBe(inventionLoops[0]?.args[1]);
+		engine.stop();
+	});
+
+	test("loop interval follows the genre loop length", async () => {
+		const engine = await startEngine("sonatina");
+		expect(
+			toneFakes.nodes.filter((node) => node.kind === "Loop")[0]?.args[1],
+		).toBe("8m");
+		await engine.setGenre("jazz");
+		const allLoops = toneFakes.nodes.filter((node) => node.kind === "Loop");
+		expect(allLoops[allLoops.length - 1]?.args[1]).toBe("4m");
+		engine.stop();
+	});
+
+	test("genre switches keep one running loop started at the transport position", async () => {
+		const engine = await startEngine("invention");
+		const firstLoop = toneFakes.nodes.filter((node) => node.kind === "Loop");
+		expect(firstLoop).toHaveLength(1);
+		expect(firstLoop[0]?.instance.start.mock.calls[0]).toEqual([0]);
+		await engine.setGenre("techno");
+		const allLoops = toneFakes.nodes.filter((node) => node.kind === "Loop");
+		expect(allLoops).toHaveLength(2);
+		const running = allLoops.filter(
+			(loop) =>
+				loop.instance.start.mock.calls.length === 1 &&
+				loop.instance.dispose.mock.calls.length === 0,
+		);
+		expect(running).toHaveLength(1);
+		// Replacement starts at the running transport position, not a stale 0.
+		expect(running[0]?.instance.start.mock.calls[0]).toEqual([]);
+		expect(toneFakes.transport.bpm.value).toBe(128);
+		expect(toneFakes.transport.start).toHaveBeenCalledTimes(1);
+		engine.stop();
+	});
+
 	test.each(["invention", "nocturne"] as GenreId[])(
 		"%s start loads only the piano sampler",
 		async (id) => {

@@ -173,7 +173,7 @@ export class Engine {
 		const loop = new Tone.Loop((time) => {
 			const pattern = patternForGenre(genre.id)(this.rng);
 			dispatchEvents(voices, pattern, time, spb);
-		}, LOOP_BEATS[genre.id] * spb);
+		}, loopInterval(LOOP_BEATS[genre.id]));
 		return {
 			bpm: genre.bpm,
 			dispose: () => {
@@ -186,13 +186,16 @@ export class Engine {
 	}
 
 	private installPrepared(prepared: PreparedGenre): void {
+		const transport = Tone.getTransport();
 		this.clearLoop();
 		this.voices = prepared.voices;
 		this.loop = prepared.loop;
-		Tone.getTransport().bpm.value = prepared.bpm;
-		this.loop.start(0);
-		if (!this.transportRunning) {
-			Tone.getTransport().start();
+		transport.bpm.value = prepared.bpm;
+		if (this.transportRunning) {
+			this.loop.start();
+		} else {
+			this.loop.start(0);
+			transport.start();
 			this.transportRunning = true;
 		}
 	}
@@ -209,6 +212,10 @@ export class Engine {
 export function volumeToDb(value: number): number {
 	const clamped = Math.min(100, Math.max(0, value));
 	return clamped <= 0 ? -Infinity : Tone.gainToDb(clamped / 100);
+}
+
+function loopInterval(beats: number): string {
+	return `${beats / 4}m`;
 }
 
 // The single choke point for note scheduling: the Loop callback is the
