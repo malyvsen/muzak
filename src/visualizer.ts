@@ -1,4 +1,6 @@
 export const RING_BARS = 96;
+export const PITCH_CLASSES = 12;
+export const BARS_PER_SEMITONE = 8;
 
 export interface VisualState {
 	bars: number[];
@@ -104,6 +106,29 @@ export function spectralCentroid(levels: number[]): number {
 		total += level;
 	}
 	return total <= 0 ? 0 : weighted / total / (levels.length - 1);
+}
+
+export function aWeightingDb(frequencyHz: number): number {
+	const reference = aWeightingRa(1000);
+	return (
+		20 * Math.log10(aWeightingRa(frequencyHz)) - 20 * Math.log10(reference)
+	);
+}
+
+export function pitchClassPosition(frequencyHz: number): number {
+	const semitonesFromA = 12 * Math.log2(frequencyHz / 440);
+	return ((semitonesFromA % PITCH_CLASSES) + PITCH_CLASSES) % PITCH_CLASSES;
+}
+
+function aWeightingRa(frequencyHz: number): number {
+	const f2 = frequencyHz * frequencyHz;
+	const f4 = f2 * f2;
+	const numerator = 12194 * 12194 * f4;
+	const denominator =
+		(f2 + 20.6 * 20.6) *
+		Math.sqrt((f2 + 107.7 * 107.7) * (f2 + 737.9 * 737.9)) *
+		(f2 + 12194 * 12194);
+	return numerator / denominator;
 }
 
 const REST_BAR = 6;

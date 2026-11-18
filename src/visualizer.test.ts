@@ -1,7 +1,11 @@
 import { describe, expect, test } from "vitest";
 import {
+	aWeightingDb,
+	BARS_PER_SEMITONE,
 	barLevels,
 	createVisualState,
+	PITCH_CLASSES,
+	pitchClassPosition,
 	RING_BARS,
 	spectralCentroid,
 	updateVisuals,
@@ -21,6 +25,39 @@ describe("waveformRms", () => {
 	test("measures signal energy", () => {
 		expect(waveformRms(new Float32Array(4))).toBe(0);
 		expect(waveformRms(new Float32Array([1, -1, 1, -1]))).toBe(1);
+	});
+});
+
+describe("aWeightingDb", () => {
+	test("is normalized to 0 dB at 1 kHz", () => {
+		expect(Math.abs(aWeightingDb(1000))).toBeLessThan(0.1);
+	});
+
+	test("matches the standard weighting curve", () => {
+		expect(Math.abs(aWeightingDb(100) + 19.1)).toBeLessThan(0.6);
+		expect(Math.abs(aWeightingDb(50) + 30)).toBeLessThan(0.6);
+		expect(Math.abs(aWeightingDb(8000) + 1.1)).toBeLessThan(0.6);
+	});
+});
+
+describe("pitchClassPosition", () => {
+	test("maps A440 to zero and octaves to the same class", () => {
+		expect(pitchClassPosition(440)).toBeCloseTo(0, 9);
+		expect(
+			Math.abs(pitchClassPosition(880) - pitchClassPosition(110)),
+		).toBeLessThan(1e-9);
+	});
+
+	test("maps C4 near 3 semitones above A", () => {
+		expect(Math.abs(pitchClassPosition(261.63) - 3)).toBeLessThan(0.05);
+	});
+});
+
+describe("ring density", () => {
+	test("keeps 96 bars at 8 per semitone", () => {
+		expect(PITCH_CLASSES).toBe(12);
+		expect(BARS_PER_SEMITONE).toBe(8);
+		expect(RING_BARS).toBe(PITCH_CLASSES * BARS_PER_SEMITONE);
 	});
 });
 
