@@ -53,6 +53,7 @@ const EXPECTED_OPTS: Record<
 	{ attack: number; release: number; volume: number }
 > = {
 	bass: { attack: 0, release: 0.5, volume: -6 },
+	cello: { attack: 0, release: 0.5, volume: -8 },
 	piano: { attack: 0, release: 1, volume: -10 },
 	trumpet: { attack: 0, release: 1, volume: -5 },
 	violin: { attack: 0, release: 1, volume: -6 },
@@ -152,6 +153,6 @@ describe("ensureAllSamplers", () => {
 		for (const instrument of INSTRUMENTS) {
 			await expect(ensureSampler(instrument)).resolves.toBeDefined();
 		}
-		expect(constructed).toHaveLength(4);
+		expect(constructed).toHaveLength(INSTRUMENTS.length);
 	});
 });

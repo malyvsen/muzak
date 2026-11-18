@@ -45,6 +45,8 @@ describe("sample manifest", () => {
 	test("nearest sample snaps to the closest vendored pitch", () => {
 		expect(nearestSampleMidi(SAMPLE_MAPS.bass, 29)).toBe(28);
 		expect(nearestSampleMidi(SAMPLE_MAPS.bass, 48)).toBe(49);
+		expect(nearestSampleMidi(SAMPLE_MAPS.cello, 36)).toBe(36);
+		expect(nearestSampleMidi(SAMPLE_MAPS.cello, 59)).toBe(60);
 		expect(nearestSampleMidi(SAMPLE_MAPS.piano, 60)).toBe(60);
 		expect(nearestSampleMidi(SAMPLE_MAPS.piano, 61)).toBe(60);
 		expect(nearestSampleMidi(SAMPLE_MAPS.trumpet, 71)).toBe(70);

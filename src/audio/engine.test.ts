@@ -128,6 +128,7 @@ function makeSampler(): FakeSampler {
 }
 
 let bassSampler: FakeSampler;
+let celloSampler: FakeSampler;
 let pianoSampler: FakeSampler;
 let trumpetSampler: FakeSampler;
 let violinSampler: FakeSampler;
@@ -136,6 +137,7 @@ let fakeBank: Record<SampleInstrument, FakeSampler>;
 const ALL_INSTRUMENTS: SampleInstrument[] = [
 	"piano",
 	"bass",
+	"cello",
 	"trumpet",
 	"violin",
 ];
@@ -152,11 +154,13 @@ beforeEach(() => {
 	vi.clearAllMocks();
 	toneFakes.nodes.length = 0;
 	bassSampler = makeSampler();
+	celloSampler = makeSampler();
 	pianoSampler = makeSampler();
 	trumpetSampler = makeSampler();
 	violinSampler = makeSampler();
 	fakeBank = {
 		bass: bassSampler,
+		cello: celloSampler,
 		piano: pianoSampler,
 		trumpet: trumpetSampler,
 		violin: violinSampler,

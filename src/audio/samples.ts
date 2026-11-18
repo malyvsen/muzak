@@ -1,4 +1,9 @@
-export type SampleInstrument = "bass" | "piano" | "trumpet" | "violin";
+export type SampleInstrument =
+	| "bass"
+	| "cello"
+	| "piano"
+	| "trumpet"
+	| "violin";
 
 export type SampleMap = Record<string, string>;
 
@@ -36,6 +41,17 @@ const BASS_MAP: SampleMap = {
 	"C#3": "Cs3.mp3",
 };
 
+const CELLO_MAP: SampleMap = {
+	C2: "C2.mp3",
+	E2: "E2.mp3",
+	G2: "G2.mp3",
+	B2: "B2.mp3",
+	D3: "D3.mp3",
+	F3: "F3.mp3",
+	A3: "A3.mp3",
+	C4: "C4.mp3",
+};
+
 const TRUMPET_MAP: SampleMap = {
 	G4: "G4.mp3",
 	"A#4": "As4.mp3",
@@ -54,20 +70,22 @@ const VIOLIN_MAP: SampleMap = {
 
 export const SAMPLE_MAPS: Record<SampleInstrument, SampleMap> = {
 	bass: BASS_MAP,
+	cello: CELLO_MAP,
 	piano: PIANO_MAP,
 	trumpet: TRUMPET_MAP,
 	violin: VIOLIN_MAP,
 };
 
 // Lowest and highest MIDI each instrument must render. Piano spans the
-// piano lines and the jazz comp; bass spans the walking line; trumpet
-// spans the independent jazz lead; violin spans the sonatina lead line
-// (degrees 7–14 over base 60).
+// piano lines and the jazz comp; bass spans the walking line; cello spans
+// the pop ostinato (C2–C4); trumpet spans the independent jazz lead;
+// violin spans the sonatina lead line (degrees 7–14 over base 60).
 export const SAMPLE_RANGES: Record<
 	SampleInstrument,
 	{ low: number; high: number }
 > = {
 	bass: { low: 29, high: 48 },
+	cello: { low: 36, high: 60 },
 	piano: { low: 60, high: 91 },
 	trumpet: { low: 69, high: 84 },
 	violin: { low: 72, high: 84 },

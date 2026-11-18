@@ -45,6 +45,33 @@ file lists live in `SAMPLE_MAPS` (`src/audio/samples.ts`); coverage and the
   `https://raw.githubusercontent.com/sgossner/VSCO-2-CE/master/Strings/Solo%20Contrabass/Pizz/`
   (`#` URL-encoded as `%23`)
 
+## Cello — `samples/cello/`
+
+- Source: VSCO-2-CE (VS Chamber Orchestra: Community Edition), cello
+  section pizzicato, via
+  <https://github.com/sgossner/VSCO-2-CE/tree/master/Strings/Cello%20Section/pizzT>
+- Recorded by Sam Gossner & Simon Dalzell; sample cutting by
+  Elan Hickler / Soundemote
+- License: CC0 1.0 Universal
+- Source WAVs (`v1` single velocity layer, `RR1` first round robin),
+  converted to mono 128 kbps MP3 with the same `ffmpeg` invocation as
+  bass. MP3 names follow concert pitch (one octave above the upstream
+  labels, exactly like the bass map):
+
+| MP3      | Source WAV            |
+| -------- | --------------------- |
+| `C2.mp3` | `pizzT_C1_v1_RR1.wav` |
+| `E2.mp3` | `pizzT_E1_v1_RR1.wav` |
+| `G2.mp3` | `pizzT_G1_v1_RR1.wav` |
+| `B2.mp3` | `pizzT_B1_v1_RR1.wav` |
+| `D3.mp3` | `pizzT_D2_v1_RR1.wav` |
+| `F3.mp3` | `pizzT_F2_v1_RR1.wav` |
+| `A3.mp3` | `pizzT_A2_v1_RR1.wav` |
+| `C4.mp3` | `pizzT_C3_v1_RR1.wav` |
+
+- Upstream base:
+  `https://raw.githubusercontent.com/sgossner/VSCO-2-CE/master/Strings/Cello%20Section/pizzT/`
+
 ## Trumpet — `samples/trumpet/`
 
 - Source: VSCO-2-CE, Bb trumpet sustain with vibrato, via
