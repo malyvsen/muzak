@@ -1,5 +1,5 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import type { CSSProperties } from "react";
+import type { CSSProperties, MouseEvent as ReactMouseEvent } from "react";
 import { useEffect, useRef, useState } from "react";
 import { Engine } from "./audio/engine";
 import { type GenreId, genreAt, genreById, genres } from "./audio/genres";
@@ -100,6 +100,17 @@ export function App() {
 			});
 	};
 
+	const startDragging = (event: ReactMouseEvent<HTMLDivElement>) => {
+		if ((event.target as HTMLElement).closest("button, input")) {
+			return;
+		}
+		void getCurrentWindow()
+			.startDragging()
+			.catch((error: unknown) => {
+				console.warn("Failed to start dragging:", error);
+			});
+	};
+
 	const palette = {
 		"--orb-a": genre.palette.a,
 		"--orb-b": genre.palette.b,
@@ -108,7 +119,8 @@ export function App() {
 
 	return (
 		<div className={playing ? "stage" : "stage paused"}>
-			<div className="device" style={palette}>
+			{/* biome-ignore lint/a11y/noStaticElementInteractions: window-drag region; controls stay natively interactive */}
+			<div className="device" onMouseDown={startDragging} style={palette}>
 				<div className="display">
 					<div className="pixels" aria-hidden="true">
 						<i />

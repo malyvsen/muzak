@@ -12,9 +12,14 @@
 		"windows": [
 			{
 				"title": "muzak",
-				"width": 800,
-				"height": 600,
-				"resizable": true,
+				"width": 440,
+				"height": 440,
+				"decorations": false,
+				"transparent": true,
+				"shadow": false,
+				"resizable": false,
+				"maximizable": false,
+				"center": true,
 				"fullscreen": false
 			}
 		],

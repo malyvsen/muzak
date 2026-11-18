@@ -37,30 +37,33 @@
 body {
 	margin: 0;
 	font-family: ui-monospace, "SF Mono", Menlo, monospace;
-	background: var(--page-bg);
 	color: var(--ink);
+}
+
+html,
+body {
+	background: transparent;
+	overflow: hidden;
 }
 
 .stage {
 	display: grid;
 	place-items: center;
-	padding: 20px 0;
+	width: 100vw;
+	height: 100vh;
+	padding: 0;
 }
 
 .device {
 	width: 400px;
-	max-width: 92vw;
 	border-radius: 34px;
-	padding: 14px;
+	padding: 12px;
 	background: linear-gradient(
 		160deg,
 		var(--panel-edge),
 		var(--panel-bg) 40%,
 		#7d7b76 130%
 	);
-	box-shadow:
-		0 30px 80px rgba(0, 0, 0, 0.45),
-		inset 0 1px 0 rgba(255, 255, 255, 0.6);
 	display: grid;
 	grid-template-columns: 1fr 92px;
 	overflow: hidden;
@@ -73,7 +76,7 @@ body {
 .display {
 	background: var(--display-bg);
 	border-radius: 24px;
-	padding: 14px 18px 16px;
+	padding: 12px 18px 12px;
 	display: flex;
 	flex-direction: column;
 	align-items: center;
@@ -114,9 +117,9 @@ body {
 
 .viz {
 	position: relative;
-	width: 220px;
-	height: 220px;
-	margin: 10px 0 4px;
+	width: 214px;
+	height: 214px;
+	margin: 6px 0 4px;
 }
 
 .viz canvas {
@@ -145,7 +148,7 @@ body {
 .genre-name {
 	font-size: 20px;
 	letter-spacing: 0.28em;
-	margin: 8px 0 2px;
+	margin: 4px 0 2px;
 	text-indent: 0.28em;
 }
 
