@@ -26,15 +26,17 @@ export function updateVisuals(
 	viz: VisualState,
 	spectrum: Float32Array | null,
 	samples: Float32Array | null,
+	sampleRate = 48000,
 ): void {
 	if (spectrum !== null && samples !== null) {
-		const levels = barLevels(spectrum);
+		const levels = barLevels(spectrum, sampleRate);
 		const energy = waveformRms(samples);
-		const center = spectralCentroid(levels);
+		const center = linearBrightness(spectrum);
+		const focus = pitchFocus(levels);
 		easeBars(viz.bars, levels);
 		viz.scale = approach(viz.scale, 1 + Math.min(energy * 1.2, 0.12));
 		viz.blur = approach(viz.blur, 18 - Math.min(energy * 40, 8));
-		viz.saturate = approach(viz.saturate, 0.8 + center * 0.5);
+		viz.saturate = approach(viz.saturate, 0.7 + focus * 0.6);
 		viz.brightness = approach(viz.brightness, 0.85 + Math.min(energy * 2, 0.2));
 		viz.hue = approach(viz.hue, (center - 0.5) * 30);
 		return;
@@ -76,7 +78,10 @@ export function drawRing(
 	}
 }
 
-export function barLevels(spectrum: Float32Array): number[] {
+export function barLevels(
+	spectrum: Float32Array,
+	_sampleRate = 48000,
+): number[] {
 	const levels = new Array<number>(RING_BARS).fill(0);
 	const perBar = Math.max(1, Math.floor(spectrum.length / RING_BARS));
 	for (let bar = 0; bar < RING_BARS; bar += 1) {
@@ -118,6 +123,37 @@ export function aWeightingDb(frequencyHz: number): number {
 export function pitchClassPosition(frequencyHz: number): number {
 	const semitonesFromA = 12 * Math.log2(frequencyHz / 440);
 	return ((semitonesFromA % PITCH_CLASSES) + PITCH_CLASSES) % PITCH_CLASSES;
+}
+
+export function linearBrightness(spectrum: Float32Array): number {
+	const normalized = new Array<number>(spectrum.length);
+	for (let i = 0; i < spectrum.length; i += 1) {
+		const db = spectrum[i] ?? Number.NEGATIVE_INFINITY;
+		normalized[i] = Math.max(0, Math.min(1, (db + 100) / 70));
+	}
+	return spectralCentroid(normalized);
+}
+
+export function pitchFocus(levels: readonly number[]): number {
+	let sum = 0;
+	for (const level of levels) {
+		sum += level;
+	}
+	if (sum <= 0) {
+		return 0;
+	}
+	if (levels.length <= 1) {
+		return 1;
+	}
+	let entropy = 0;
+	for (const level of levels) {
+		if (level <= 0) {
+			continue;
+		}
+		const p = level / sum;
+		entropy += p * Math.log(p);
+	}
+	return 1 + entropy / Math.log(levels.length);
 }
 
 function aWeightingRa(frequencyHz: number): number {

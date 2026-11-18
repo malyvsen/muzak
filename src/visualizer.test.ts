@@ -4,8 +4,10 @@ import {
 	BARS_PER_SEMITONE,
 	barLevels,
 	createVisualState,
+	linearBrightness,
 	PITCH_CLASSES,
 	pitchClassPosition,
+	pitchFocus,
 	RING_BARS,
 	spectralCentroid,
 	updateVisuals,
@@ -65,6 +67,35 @@ describe("spectralCentroid", () => {
 	test("is silent-safe and centered for flat spectra", () => {
 		expect(spectralCentroid(new Array(RING_BARS).fill(0))).toBe(0);
 		expect(spectralCentroid(new Array(RING_BARS).fill(1))).toBe(0.5);
+	});
+});
+
+describe("linearBrightness", () => {
+	test("is silent-safe and centered for flat spectra", () => {
+		expect(linearBrightness(new Float32Array(256).fill(-100))).toBe(0);
+		expect(linearBrightness(new Float32Array(256).fill(-40))).toBeCloseTo(
+			0.5,
+			5,
+		);
+	});
+});
+
+describe("pitchFocus", () => {
+	test("is unfocused for silence and wash", () => {
+		expect(pitchFocus(new Array(RING_BARS).fill(0))).toBe(0);
+		expect(pitchFocus(new Array(RING_BARS).fill(1))).toBeCloseTo(0, 5);
+	});
+
+	test("is fully focused for a single hot bar", () => {
+		const levels = new Array(RING_BARS).fill(0);
+		levels[0] = 1;
+		expect(pitchFocus(levels)).toBeCloseTo(1, 5);
+	});
+
+	test("is near one for a pure tone through barLevels", () => {
+		const spectrum = new Float32Array(RING_BARS * 4).fill(-100);
+		spectrum[10] = -30;
+		expect(pitchFocus(barLevels(spectrum))).toBeGreaterThan(0.9);
 	});
 });
 
