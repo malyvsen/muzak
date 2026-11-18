@@ -287,13 +287,13 @@ describe("Engine", () => {
 
 	test("loop interval stays in musical time across genres", async () => {
 		const engine = await startEngine("invention");
-		expect(loopIntervals()).toEqual(["4m"]);
+		expect(loopIntervals()).toEqual(["4n"]);
 		await engine.setGenre("techno");
-		// Same 16 beats despite 100 BPM -> 128 BPM.
-		expect(loopIntervals()).toEqual(["4m", "4m"]);
+		// One-beat slices for every genre despite 100 BPM -> 128 BPM.
+		expect(loopIntervals()).toEqual(["4n", "4n"]);
 		await engine.setGenre("sonatina");
 		await engine.setGenre("jazz");
-		expect(loopIntervals()).toEqual(["4m", "4m", "8m", "4m"]);
+		expect(loopIntervals()).toEqual(["4n", "4n", "4n", "4n"]);
 		engine.stop();
 	});
 
@@ -759,6 +759,27 @@ describe("voices", () => {
 			]);
 		});
 
+		test("one-beat slices cover a full cycle exactly once", () => {
+			for (const genre of genres) {
+				const rate = 60 / genre.bpm;
+				const cycleBeats = LOOP_BEATS[genre.id];
+				for (let seed = 0; seed < 200; seed += 1) {
+					const pattern = patternForGenre(genre.id)(mulberry32(seed));
+					const full = recordDispatch(pattern, 10, rate);
+					const sliced: { event: MusicEvent; time: number }[] = [];
+					for (let slice = 0; slice < cycleBeats; slice += 1) {
+						const sliceEvents = pattern.filter(
+							(event) => event.time >= slice && event.time < slice + 1,
+						);
+						sliced.push(...recordDispatch(sliceEvents, 10, rate));
+					}
+					expect(sliced).toEqual(full);
+					expect(sliced).toHaveLength(pattern.length);
+					expectDispatchedInOrder(sliced);
+				}
+			}
+		});
+
 		test("loop ticks reach every monophonic voice in non-decreasing time", async () => {
 			for (const genre of genres) {
 				toneFakes.nodes.length = 0;
@@ -767,9 +788,15 @@ describe("voices", () => {
 				await engine.start();
 				const tick = loopCallback();
 				const rate = 60 / genre.bpm;
-				const loopLength = LOOP_BEATS[genre.id] * rate;
-				for (let index = 0; index < 60; index += 1) {
-					tick(index * loopLength);
+				const cycleBeats = LOOP_BEATS[genre.id];
+				// Per-beat ticks across several cycles: slice start times advance
+				// one beat at a time from a shared cycle start.
+				let time = 100;
+				for (let cycle = 0; cycle < 4; cycle += 1) {
+					for (let slice = 0; slice < cycleBeats; slice += 1) {
+						tick(time + slice * rate);
+					}
+					time += cycleBeats * rate;
 				}
 				for (const kind of toneFakes.monoKinds) {
 					for (const times of scheduledTimes(kind)) {

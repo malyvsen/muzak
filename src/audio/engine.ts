@@ -174,10 +174,23 @@ export class Engine {
 				throw new Error(`Unknown genre: ${String(exhaustive)}`);
 			}
 		}
+		const cycleBeats = LOOP_BEATS[genre.id];
+		let tick = 0;
+		let cyclePattern: MusicEvent[] | null = null;
+		let cycleStartTime = 0;
 		const loop = new Tone.Loop((time) => {
-			const pattern = patternForGenre(genre.id)(this.rng);
-			dispatchEvents(voices, pattern, time, spb);
-		}, loopInterval(LOOP_BEATS[genre.id]));
+			const slice = tick % cycleBeats;
+			if (slice === 0) {
+				cyclePattern = patternForGenre(genre.id)(this.rng);
+				cycleStartTime = time;
+			}
+			const pattern = cyclePattern ?? [];
+			const sliceEvents = pattern.filter(
+				(event) => event.time >= slice && event.time < slice + 1,
+			);
+			dispatchEvents(voices, sliceEvents, cycleStartTime, spb);
+			tick += 1;
+		}, loopInterval());
 		return {
 			bpm: genre.bpm,
 			dispose: () => {
@@ -220,10 +233,10 @@ export function volumeToDb(value: number): number {
 	return clamped <= 0 ? -Infinity : Tone.gainToDb(clamped / 100);
 }
 
-// Musical time keeps the loop period across BPM switches: a seconds-based
+// Musical time keeps the slice period across BPM switches: a seconds-based
 // interval would freeze the period of whatever BPM was active at build time.
-function loopInterval(beats: number): string {
-	return `${beats / 4}m`;
+function loopInterval(): string {
+	return "4n";
 }
 
 // The single choke point for note scheduling: the Loop callback is the
