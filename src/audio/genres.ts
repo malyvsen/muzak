@@ -12,7 +12,7 @@ export interface Genre {
 export const genres: Genre[] = [
 	{
 		bpm: 60,
-		catalog: "ULR — 000",
+		catalog: "000",
 		id: "classical",
 		name: "クラシック",
 		palette: { a: "#9db8ff", b: "#ffd9e8", c: "#fff7c2" },
@@ -20,7 +20,7 @@ export const genres: Genre[] = [
 	},
 	{
 		bpm: 92,
-		catalog: "ULR — 001",
+		catalog: "001",
 		id: "jazz",
 		name: "ジャズ",
 		palette: { a: "#ffb13d", b: "#2b4bff", c: "#ff5da2" },
@@ -28,7 +28,7 @@ export const genres: Genre[] = [
 	},
 	{
 		bpm: 60,
-		catalog: "ULR — 002",
+		catalog: "002",
 		id: "ambient",
 		name: "アンビエント",
 		palette: { a: "#7db4ff", b: "#ff9de2", c: "#fff7c2" },
@@ -36,7 +36,7 @@ export const genres: Genre[] = [
 	},
 	{
 		bpm: 128,
-		catalog: "ULR — 003",
+		catalog: "003",
 		id: "techno",
 		name: "テクノ",
 		palette: { a: "#3dff9e", b: "#4d6bff", c: "#ff5da2" },
