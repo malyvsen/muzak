@@ -133,6 +133,13 @@ let trumpetSampler: FakeSampler;
 let violinSampler: FakeSampler;
 let fakeBank: Record<SampleInstrument, FakeSampler>;
 
+const ALL_INSTRUMENTS: SampleInstrument[] = [
+	"piano",
+	"bass",
+	"trumpet",
+	"violin",
+];
+
 function toneEvent(midi: number, voice: Voice): MusicEvent {
 	return { duration: 0.45, kind: "tone", midi, time: 0, velocity: 0.6, voice };
 }
@@ -160,8 +167,8 @@ beforeEach(() => {
 	);
 	samplerMocks.ensureAllSamplers.mockImplementation(() =>
 		Promise.all(
-			(["piano", "bass", "trumpet", "violin"] as SampleInstrument[]).map(
-				(instrument) => samplerMocks.ensureSampler(instrument),
+			ALL_INSTRUMENTS.map((instrument) =>
+				samplerMocks.ensureSampler(instrument),
 			),
 		),
 	);
@@ -190,6 +197,14 @@ function loops(): { dispose: Mock; start: Mock; stop: Mock }[] {
 	return toneFakes.nodes
 		.filter((node) => node.kind === "Loop")
 		.map((node) => node.instance);
+}
+
+function liveLoops(): { dispose: Mock; start: Mock; stop: Mock }[] {
+	return loops().filter(
+		(loop) =>
+			loop.start.mock.calls.length === 1 &&
+			loop.dispose.mock.calls.length === 0,
+	);
 }
 
 function loopIntervals(): unknown[] {
@@ -276,7 +291,7 @@ describe("Engine", () => {
 		await Promise.resolve();
 		await Promise.resolve();
 		expect(samplerMocks.ensureAllSamplers).toHaveBeenCalledTimes(1);
-		for (const instrument of ["piano", "bass", "trumpet", "violin"] as const) {
+		for (const instrument of ALL_INSTRUMENTS) {
 			expect(samplerMocks.ensureSampler).toHaveBeenCalledWith(instrument);
 		}
 		expect(toneFakes.transport.start).not.toHaveBeenCalled();
@@ -304,11 +319,7 @@ describe("Engine", () => {
 		expect(loops()[0]?.start.mock.calls[0]).toEqual([0]);
 		await engine.setGenre("techno");
 		expect(loops()).toHaveLength(2);
-		const running = loops().filter(
-			(loop) =>
-				loop.start.mock.calls.length === 1 &&
-				loop.dispose.mock.calls.length === 0,
-		);
+		const running = liveLoops();
 		expect(running).toHaveLength(1);
 		// Replacement starts at the running transport position, not a stale 0.
 		expect(running[0]?.start.mock.calls[0]).toEqual([]);
@@ -317,21 +328,17 @@ describe("Engine", () => {
 		engine.stop();
 	});
 
-	test.each([
-		"invention",
-		"sonatina",
-		"nocturne",
-		"jazz",
-		"ambient",
-		"techno",
-	] as GenreId[])("%s start preloads all four samplers", async (id) => {
-		await startEngine(id);
-		expect(samplerMocks.ensureAllSamplers).toHaveBeenCalledTimes(1);
-		for (const instrument of ["piano", "bass", "trumpet", "violin"] as const) {
-			expect(samplerMocks.ensureSampler).toHaveBeenCalledWith(instrument);
-		}
-		expect(toneFakes.transport.start).toHaveBeenCalledTimes(1);
-	});
+	test.each(genres.map((genre) => genre.id))(
+		"%s start preloads all four samplers",
+		async (id: GenreId) => {
+			await startEngine(id);
+			expect(samplerMocks.ensureAllSamplers).toHaveBeenCalledTimes(1);
+			for (const instrument of ALL_INSTRUMENTS) {
+				expect(samplerMocks.ensureSampler).toHaveBeenCalledWith(instrument);
+			}
+			expect(toneFakes.transport.start).toHaveBeenCalledTimes(1);
+		},
+	);
 
 	test("start failure propagates after logging", async () => {
 		const error = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -363,12 +370,7 @@ describe("Engine", () => {
 			expect(nodesOf("Gain").length).toBeGreaterThan(trimsBefore);
 			// Live loop keeps playing with the new BPM.
 			expect(toneFakes.transport.bpm.value).toBe(92);
-			const live = loops().filter(
-				(loop) =>
-					loop.start.mock.calls.length === 1 &&
-					loop.dispose.mock.calls.length === 0,
-			);
-			expect(live).toHaveLength(1);
+			expect(liveLoops()).toHaveLength(1);
 			await vi.advanceTimersByTimeAsync(RETIRED_TAIL_MS);
 			expect(pianoSampler.disconnect).toHaveBeenCalled();
 			expect(pianoSampler.dispose).not.toHaveBeenCalled();
@@ -441,12 +443,7 @@ describe("Engine", () => {
 		expect(
 			loops().filter((loop) => loop.start.mock.calls.length === 0),
 		).toHaveLength(1);
-		const installed = loops().filter(
-			(loop) =>
-				loop.start.mock.calls.length === 1 &&
-				loop.dispose.mock.calls.length === 0,
-		);
-		expect(installed).toHaveLength(1);
+		expect(liveLoops()).toHaveLength(1);
 	});
 
 	test("switching while playing stops the old loop synchronously", async () => {
@@ -459,12 +456,7 @@ describe("Engine", () => {
 		expect(oldLoop?.dispose).toHaveBeenCalled();
 		await switching;
 		expect(toneFakes.transport.bpm.value).toBe(128);
-		const live = loops().filter(
-			(loop) =>
-				loop.start.mock.calls.length === 1 &&
-				loop.dispose.mock.calls.length === 0,
-		);
-		expect(live).toHaveLength(1);
+		expect(liveLoops()).toHaveLength(1);
 		expect(toneFakes.transport.start).toHaveBeenCalledTimes(1);
 		engine.stop();
 	});
@@ -496,12 +488,7 @@ describe("Engine", () => {
 			expect(pianoSampler.disconnect).not.toHaveBeenCalledWith(liveTrim);
 			expect(liveTrim?.dispose).not.toHaveBeenCalled();
 
-			const live = loops().filter(
-				(loop) =>
-					loop.start.mock.calls.length === 1 &&
-					loop.dispose.mock.calls.length === 0,
-			);
-			expect(live).toHaveLength(1);
+			expect(liveLoops()).toHaveLength(1);
 			expect(toneFakes.transport.bpm.value).toBe(100);
 			engine.stop();
 			vi.useRealTimers();
@@ -541,13 +528,7 @@ describe("Engine", () => {
 		expect(toneFakes.transport.start).toHaveBeenCalledTimes(1);
 		expect(toneFakes.transport.bpm.value).toBe(100);
 		expect(loops()).toHaveLength(2);
-		expect(
-			loops().filter(
-				(loop) =>
-					loop.start.mock.calls.length === 1 &&
-					loop.dispose.mock.calls.length === 0,
-			),
-		).toHaveLength(0);
+		expect(liveLoops()).toHaveLength(0);
 	});
 
 	test("overlapping starts install only the latest genre", async () => {

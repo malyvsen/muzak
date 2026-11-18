@@ -10,6 +10,8 @@ import {
 } from "./patterns";
 import { ensureAllSamplers, ensureSampler } from "./samplerCache";
 
+// Long enough for sampler releases (≤1 s) and the 4 s ambient pad release
+// to ring out; anything left after that is inaudible reverb tail.
 export const RETIRED_TAIL_MS = 5000;
 
 export class Engine {
@@ -22,10 +24,7 @@ export class Engine {
 	private loop: Tone.Loop | null = null;
 	private master: Tone.Gain | null = null;
 	private playing = false;
-	private retired: {
-		timeout: ReturnType<typeof setTimeout>;
-		voices: VoiceSet;
-	}[] = [];
+	private retired: RetiredVoices[] = [];
 	private reverb: Tone.Reverb | null = null;
 	private rng: Rng = mulberry32((Math.random() * 2 ** 31) | 0);
 	private transportRunning = false;
@@ -128,8 +127,8 @@ export class Engine {
 
 	private async rebuild(generation: number): Promise<void> {
 		const genre = genreById(this.genreId);
-		// The old loop was already stopped synchronously; prepare off to the
-		// side so a stale commit disposes what it built instead of installing.
+		// Prepare off to the side so a stale commit disposes what it built
+		// instead of installing.
 		const prepared = await this.prepareGenre(genre);
 		if (generation !== this.generation || !this.playing) {
 			prepared.dispose();
@@ -188,22 +187,20 @@ export class Engine {
 			}
 		}
 		const cycleBeats = LOOP_BEATS[genre.id];
-		let tick = 0;
-		let cyclePattern: MusicEvent[] | null = null;
+		let slice = 0;
+		let cyclePattern: MusicEvent[] = [];
 		let cycleStartTime = 0;
 		const loop = new Tone.Loop((time) => {
-			const slice = tick % cycleBeats;
 			if (slice === 0) {
 				cyclePattern = patternForGenre(genre.id)(this.rng);
 				cycleStartTime = time;
 			}
-			const pattern = cyclePattern ?? [];
-			const sliceEvents = pattern.filter(
+			const sliceEvents = cyclePattern.filter(
 				(event) => event.time >= slice && event.time < slice + 1,
 			);
 			dispatchEvents(voices, sliceEvents, cycleStartTime, spb);
-			tick += 1;
-		}, loopInterval());
+			slice = (slice + 1) % cycleBeats;
+		}, SLICE_INTERVAL);
 		return {
 			bpm: genre.bpm,
 			dispose: () => {
@@ -217,9 +214,11 @@ export class Engine {
 
 	private installPrepared(prepared: PreparedGenre): void {
 		const transport = Tone.getTransport();
-		// The old loop was already stopped synchronously at the switch;
-		// clearing here only guards the start path.
+		// A racing start may have installed first; clear it so only the
+		// latest install survives. Switch/stop paths already detached, so
+		// this is usually a no-op.
 		this.stopLoopScheduling();
+		this.disposeCurrentVoices();
 		this.voices = prepared.voices;
 		this.loop = prepared.loop;
 		transport.bpm.value = prepared.bpm;
@@ -272,11 +271,10 @@ export function volumeToDb(value: number): number {
 	return clamped <= 0 ? -Infinity : Tone.gainToDb(clamped / 100);
 }
 
-// Musical time keeps the slice period across BPM switches: a seconds-based
-// interval would freeze the period of whatever BPM was active at build time.
-function loopInterval(): string {
-	return "4n";
-}
+// One-beat slices in musical time so the period survives BPM switches: a
+// seconds-based interval would freeze the period of whatever BPM was active
+// at build time.
+const SLICE_INTERVAL = "4n";
 
 // The single choke point for note scheduling: the Loop callback is the
 // only caller of VoiceSet.trigger, and it goes through here.
@@ -300,6 +298,11 @@ interface PreparedGenre {
 	bpm: number;
 	dispose(): void;
 	loop: Tone.Loop;
+	voices: VoiceSet;
+}
+
+interface RetiredVoices {
+	timeout: ReturnType<typeof setTimeout>;
 	voices: VoiceSet;
 }
 

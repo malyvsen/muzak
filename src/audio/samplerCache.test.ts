@@ -119,34 +119,36 @@ describe("sampler cache", () => {
 describe("ensureAllSamplers", () => {
 	test("constructs each instrument once", async () => {
 		const pending = ensureAllSamplers();
-		expect(constructed).toHaveLength(4);
+		expect(constructed).toHaveLength(INSTRUMENTS.length);
 		settleAll();
 		const samplers = await pending;
-		expect(samplers).toHaveLength(4);
-		expect(new Set(samplers).size).toBe(4);
+		expect(samplers).toHaveLength(INSTRUMENTS.length);
+		expect(new Set(samplers).size).toBe(INSTRUMENTS.length);
 	});
 
 	test("shares the load across concurrent callers", async () => {
 		const first = ensureAllSamplers();
 		const second = ensureAllSamplers();
-		expect(constructed).toHaveLength(4);
+		expect(constructed).toHaveLength(INSTRUMENTS.length);
 		settleAll();
 		const [firstSamplers, secondSamplers] = await Promise.all([first, second]);
-		expect(firstSamplers).toHaveLength(4);
-		expect(secondSamplers).toHaveLength(4);
-		expect(new Set([...firstSamplers, ...secondSamplers]).size).toBe(4);
-		expect(constructed).toHaveLength(4);
+		expect(firstSamplers).toHaveLength(INSTRUMENTS.length);
+		expect(secondSamplers).toHaveLength(INSTRUMENTS.length);
+		expect(new Set([...firstSamplers, ...secondSamplers]).size).toBe(
+			INSTRUMENTS.length,
+		);
+		expect(constructed).toHaveLength(INSTRUMENTS.length);
 	});
 
 	test("resolves from cache afterwards", async () => {
 		const first = ensureAllSamplers();
 		settleAll();
 		await first;
-		expect(constructed).toHaveLength(4);
+		expect(constructed).toHaveLength(INSTRUMENTS.length);
 		const second = ensureAllSamplers();
 		const samplers = await second;
-		expect(samplers).toHaveLength(4);
-		expect(constructed).toHaveLength(4);
+		expect(samplers).toHaveLength(INSTRUMENTS.length);
+		expect(constructed).toHaveLength(INSTRUMENTS.length);
 		for (const instrument of INSTRUMENTS) {
 			await expect(ensureSampler(instrument)).resolves.toBeDefined();
 		}

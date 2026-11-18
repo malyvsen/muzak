@@ -2,7 +2,7 @@ import * as Tone from "tone";
 import { basePath, SAMPLE_MAPS, type SampleInstrument } from "./samples";
 
 export function ensureAllSamplers(): Promise<readonly Tone.Sampler[]> {
-	const all: SampleInstrument[] = ["piano", "bass", "trumpet", "violin"];
+	const all = Object.keys(SAMPLE_MAPS) as SampleInstrument[];
 	return Promise.all(all.map((instrument) => ensureSampler(instrument)));
 }
 
