@@ -291,50 +291,48 @@ export function trumpetDoubling(events: MusicEvent[]): MusicEvent[] {
 }
 
 export function ambientPattern(rng: Rng): MusicEvent[] {
-	const harmony = ambientHoverHarmony(rng);
-	return [...ambientPadBed(harmony), ...ambientLead(rng)];
+	const harmony = ambientHarmony(rng);
+	return [...ambientPads(harmony), ...ambientLead(rng)];
 }
 
-function ambientHoverHarmony(rng: Rng): PianoFunction[] {
+function ambientHarmony(rng: Rng): PianoFunction[] {
 	const progression = pickPianoProgression(rng, 4);
-	const hover = at(progression, 0);
-	return [hover, hover, at(progression, 2), at(progression, 3)];
+	const home = at(progression, 0);
+	return [home, home, at(progression, 2), at(progression, 3)];
 }
 
-const AMBIENT_FUNCTION_CHORD: Record<PianoFunction, number> = {
-	I: 0,
-	vi: 1,
-	IV: 2,
-	V: 3,
+const FUNCTION_CHORDS: Record<PianoFunction, readonly number[]> = {
+	I: at(CHORDS, 0),
+	vi: at(CHORDS, 1),
+	IV: at(CHORDS, 2),
+	V: at(CHORDS, 3),
 };
 
-function ambientChord(func: PianoFunction): readonly number[] {
-	return at(CHORDS, AMBIENT_FUNCTION_CHORD[func]);
-}
-
-function ambientPadBed(harmony: readonly PianoFunction[]): MusicEvent[] {
+function ambientPads(harmony: readonly PianoFunction[]): MusicEvent[] {
 	const events: MusicEvent[] = [];
-	const droneChord = ambientChord(at(harmony, 0));
+	const home = at(harmony, 0);
 	events.push({
-		duration: 16,
+		duration: LOOP_BEATS.ambient,
 		kind: "tone",
-		midi: ROOT_MIDI - 24 + at(droneChord, 0),
+		midi: ROOT_MIDI - 24 + at(FUNCTION_CHORDS[home], 0),
 		time: 0,
 		velocity: 0.2,
 		voice: "pad",
 	});
-	for (let bar = 0; bar < harmony.length; bar += 1) {
-		const chord = ambientChord(at(harmony, bar));
+	for (const [bar, func] of harmony.entries()) {
+		const chord = FUNCTION_CHORDS[func];
 		const time = bar * 4;
 		const swell = phraseArch(time);
 		const duration = 6 + 2 * swell;
 		const velocity = 0.26 + 0.1 * swell;
-		for (let index = 0; index < chord.length; index += 1) {
+		for (const [index, semis] of chord.entries()) {
+			// Bar 1 restates bar 0's harmony with an inner voice up an octave
+			// so the static bars shimmer instead of standing still.
 			const lift = bar === 1 && index === 1 ? 12 : 0;
 			events.push({
 				duration,
 				kind: "tone",
-				midi: ROOT_MIDI + 12 + at(chord, index) + lift,
+				midi: ROOT_MIDI + 12 + semis + lift,
 				time,
 				velocity,
 				voice: "pad",
@@ -344,40 +342,37 @@ function ambientPadBed(harmony: readonly PianoFunction[]): MusicEvent[] {
 	return events;
 }
 
-const PENTA_STEPS: readonly number[] = [-1, 1];
+const MIN_PING_GAP = 3;
 
-function pentaToMidi(degree: number, base: number): number {
-	const steps = PENTATONIC.length;
-	const octave = Math.floor(degree / steps);
-	const step = ((degree % steps) + steps) % steps;
-	return base + octave * 12 + at(PENTATONIC, step);
-}
+const PENTA_STEPS: readonly number[] = [-1, 1];
 
 function ambientLead(rng: Rng): MusicEvent[] {
 	const count = 1 + Math.floor(rng() * 3);
-	let times: number[];
-	if (count === 1) {
-		times = [Math.floor(rng() * 16)];
-	} else if (count === 2) {
-		const first = Math.floor(rng() * 11);
-		times = [first, first + 3 + Math.floor(rng() * (13 - first))];
-	} else {
-		const first = Math.floor(rng() * 7);
-		const second = first + 3 + Math.floor(rng() * 4);
-		times = [first, second, second + 3 + Math.floor(rng() * (13 - second))];
-	}
+	const times = sparsePingTimes(rng, count);
 	let degree = 5 + Math.floor(rng() * 3);
 	return times.map((time) => {
 		degree += pick(rng, PENTA_STEPS);
 		return {
 			duration: 2 + Math.floor(rng() * 3),
 			kind: "tone",
-			midi: pentaToMidi(degree, ROOT_MIDI + 24),
+			midi: degreeToMidi(degree, ROOT_MIDI + 24, PENTATONIC),
 			time,
 			velocity: 0.2 + 0.1 * phraseArch(time),
 			voice: "lead",
 		} as const;
 	});
+}
+
+function sparsePingTimes(rng: Rng, count: number): number[] {
+	const times: number[] = [];
+	let earliest = 0;
+	for (let remaining = count; remaining > 0; remaining -= 1) {
+		const latest = LOOP_BEATS.ambient - 1 - (remaining - 1) * MIN_PING_GAP;
+		const time = earliest + Math.floor(rng() * (latest - earliest + 1));
+		times.push(time);
+		earliest = time + MIN_PING_GAP;
+	}
+	return times;
 }
 
 const TECHNO_BARS: readonly { chord: readonly number[]; root: number }[] = [
@@ -714,7 +709,11 @@ function at<T>(items: readonly T[], index: number): T {
 	return item;
 }
 
-function degreeToMidi(degree: number, base: number): number {
-	const octave = Math.floor(degree / SCALE.length);
-	return base + octave * 12 + at(SCALE, degree);
+function degreeToMidi(
+	degree: number,
+	base: number,
+	scale: readonly number[] = SCALE,
+): number {
+	const octave = Math.floor(degree / scale.length);
+	return base + octave * 12 + at(scale, degree);
 }

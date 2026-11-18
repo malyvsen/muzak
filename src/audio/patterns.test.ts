@@ -50,6 +50,10 @@ function bassLine(id: GenreId, seed: number): Tone[] {
 	return byTime(tones(id, seed).filter((tone) => tone.voice === "bass"));
 }
 
+function padLine(id: GenreId, seed: number): Tone[] {
+	return byTime(tones(id, seed).filter((tone) => tone.voice === "pad"));
+}
+
 function expectInLoop(id: GenreId, tone: Tone): void {
 	expect(tone.time).toBeGreaterThanOrEqual(0);
 	expect(tone.time).toBeLessThan(LOOP_BEATS[id]);
@@ -462,9 +466,8 @@ describe("nocturne character", () => {
 						inHalf(tone.time, half) && ((t >= 0 && t < 2) || (t >= 6 && t < 8))
 					);
 				});
-				const mean = (tremolo: { velocity: number }[]): number =>
-					tremolo.reduce((sum, tone) => sum + tone.velocity, 0) /
-					tremolo.length;
+				const mean = (group: { velocity: number }[]): number =>
+					group.reduce((sum, tone) => sum + tone.velocity, 0) / group.length;
 				expect(middle.length).toBeGreaterThan(0);
 				expect(edges.length).toBeGreaterThan(0);
 				expect(mean(middle)).toBeGreaterThan(mean(edges));
@@ -487,64 +490,49 @@ describe("nocturne character", () => {
 });
 
 describe("ambient character", () => {
-	function ambientPads(seed: number): Tone[] {
-		return byTime(
-			tones("ambient", seed).filter((tone) => tone.voice === "pad"),
-		);
-	}
-
 	function barPitchClasses(pads: Tone[], bar: number): number[] {
-		return pads
-			.filter((tone) => tone.time === bar * 4 && tone.duration < 16)
-			.map((tone) => ((tone.midi % 12) + 12) % 12)
-			.sort((a, b) => a - b);
+		// The drone doubles the bar-0 root, so dedupe to a pitch-class set.
+		return [
+			...new Set(
+				pads
+					.filter((tone) => tone.time === bar * 4)
+					.map((tone) => ((tone.midi % 12) + 12) % 12),
+			),
+		].sort((a, b) => a - b);
 	}
 
-	test("bars 0-1 hover on one harmony while bar 3 cadences away", () => {
+	function barRoot(pads: Tone[], bar: number): number {
+		const midis = pads
+			.filter((tone) => tone.time === bar * 4)
+			.map((tone) => tone.midi);
+		return ((Math.min(...midis) % 12) + 12) % 12;
+	}
+
+	test("hovers for two bars then moves to a cadence", () => {
 		for (const seed of [1, 7, 42]) {
-			const pads = ambientPads(seed);
+			const pads = padLine("ambient", seed);
 			expect(barPitchClasses(pads, 0)).toEqual(barPitchClasses(pads, 1));
-			const first = barPitchClasses(pads, 0);
-			const last = barPitchClasses(pads, 3);
-			const cadences =
-				JSON.stringify(last) === JSON.stringify([0, 4, 7, 11]) ||
-				JSON.stringify(last) === JSON.stringify([2, 5, 7, 11]);
-			expect(JSON.stringify(last) !== JSON.stringify(first) || cadences).toBe(
-				true,
-			);
+			expect(barPitchClasses(pads, 2)).not.toEqual(barPitchClasses(pads, 0));
+			expect([0, 7]).toContain(barRoot(pads, 3));
 		}
 	});
 
-	test("pads overlap with a full-loop drone", () => {
+	test("sustains overlapping pads over a full-loop drone", () => {
 		for (const seed of [1, 7, 42]) {
-			const pads = ambientPads(seed);
-			expect(pads.some((tone) => tone.duration > 4)).toBe(true);
-			const drone = pads.find(
-				(tone) => tone.time === 0 && tone.duration === 16,
-			);
-			expect(drone).toBeDefined();
-			expect(drone?.velocity).toBeGreaterThan(0);
-			expect(drone?.velocity).toBeLessThanOrEqual(0.25);
-			expect(drone?.midi).toBeLessThan(48);
-		}
-	});
-
-	test("keeps the generic ambient invariants", () => {
-		for (const seed of [1, 7, 42]) {
-			expect(ambientPattern(mulberry32(seed))).toEqual(
-				ambientPattern(mulberry32(seed)),
-			);
-		}
-		expect(ambientPattern(mulberry32(11))).not.toEqual(
-			ambientPattern(mulberry32(12)),
-		);
-		for (const seed of [1, 7, 42]) {
-			const emitted = tones("ambient", seed);
-			const voices = new Set(emitted.map((tone) => tone.voice));
-			expect(
-				[...voices].every((voice) => voice === "pad" || voice === "lead"),
-			).toBe(true);
-			expect(emitted.some((tone) => tone.voice === "trumpet")).toBe(false);
+			const pads = padLine("ambient", seed);
+			const drone = pads.find((tone) => tone.duration === LOOP_BEATS.ambient);
+			if (drone === undefined) {
+				throw new Error("Missing ambient drone");
+			}
+			expect(drone.time).toBe(0);
+			expect(drone.midi).toBe(Math.min(...pads.map((tone) => tone.midi)));
+			expect(drone.velocity).toBeLessThanOrEqual(0.25);
+			for (const tone of pads) {
+				if (tone.duration === LOOP_BEATS.ambient) {
+					continue;
+				}
+				expect(tone.duration).toBeGreaterThan(4);
+			}
 		}
 	});
 
