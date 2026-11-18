@@ -775,7 +775,7 @@ describe("jazz bass", () => {
 });
 
 describe("jazz comp", () => {
-	test("plays two or three stabs per bar with one rest bar", () => {
+	test("plays three or four stabs per bar with one rest bar outside bar zero", () => {
 		for (const seed of [1, 7, 42]) {
 			const stabs = compStabs(seed);
 			expect(stabs.length).toBeGreaterThan(0);
@@ -783,7 +783,10 @@ describe("jazz comp", () => {
 				(stab) => stab.time >= 0 && stab.time < LOOP_BEATS.jazz,
 			);
 			expect(sounded).toHaveLength(stabs.length);
-			expect(emptyJazzBars(stabs.map((stab) => stab.time))).toHaveLength(1);
+			const empty = emptyJazzBars(stabs.map((stab) => stab.time));
+			expect(empty).toHaveLength(1);
+			expect(empty[0]).toBeGreaterThanOrEqual(1);
+			expect(empty[0]).toBeLessThanOrEqual(3);
 			for (let bar = 0; bar < 4; bar += 1) {
 				const inBar = stabs.filter(
 					(stab) => stab.time >= bar * 4 && stab.time < bar * 4 + 4,
@@ -791,12 +794,20 @@ describe("jazz comp", () => {
 				if (inBar.length === 0) {
 					continue;
 				}
-				expect(inBar.length).toBeGreaterThanOrEqual(2);
-				expect(inBar.length).toBeLessThanOrEqual(3);
+				expect(inBar.length).toBeGreaterThanOrEqual(3);
+				expect(inBar.length).toBeLessThanOrEqual(4);
 				for (const stab of inBar) {
 					expect(stab.midi).toHaveLength(3);
 				}
 			}
+		}
+	});
+
+	test("sounds on the bar-zero downbeat", () => {
+		for (let seed = 0; seed < 50; seed += 1) {
+			const stabs = compStabs(seed);
+			const downbeat = stabs.some((stab) => Math.abs(stab.time - 0) < 1e-9);
+			expect(downbeat).toBe(true);
 		}
 	});
 

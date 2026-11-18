@@ -911,11 +911,12 @@ function pickRestBar(rng: Rng, bars: number): number {
 }
 
 const JAZZ_COMP_RHYTHMS: readonly (readonly number[])[] = [
-	[0.5, 1.5],
+	[0, 1.5, 2.5],
+	[0, 0.5, 2.5, 3.5],
+	[0.5, 1.5, 2.5, 3.5],
 	[0.5, 2.5, 3],
-	[1.5, 2.5],
-	[0.5, 2, 3.5],
-	[2.5, 3.5],
+	[1.5, 2.5, 3.5],
+	[0, 1.5, 3.5],
 ];
 
 function jazzCompCandidates(
@@ -1029,16 +1030,20 @@ function compJazzVoicings(
 		func: JazzFunction;
 		rhythm: readonly number[];
 	}[] = [];
-	const restBar = pickRestBar(rng, progression.length);
+	const restBar = 1 + pickRestBar(rng, progression.length - 1);
+	const downbeatRhythms = JAZZ_COMP_RHYTHMS.filter(
+		(rhythm) => at(rhythm, 0) === 0,
+	);
 	for (let bar = 0; bar < progression.length; bar += 1) {
 		if (bar === restBar) {
 			continue;
 		}
 		const func = at(progression, bar);
+		const options = bar === 0 ? downbeatRhythms : JAZZ_COMP_RHYTHMS;
 		sounded.push({
 			bar,
 			func,
-			rhythm: pick(rng, JAZZ_COMP_RHYTHMS),
+			rhythm: pick(rng, options),
 		});
 	}
 	const voicings = chooseJazzCompVoicings(
@@ -1052,7 +1057,7 @@ function compJazzVoicings(
 			const time = swingTime(entry.bar, offset);
 			for (const midi of voicing) {
 				events.push({
-					duration: 0.35,
+					duration: 0.7,
 					kind: "tone",
 					midi,
 					time,
