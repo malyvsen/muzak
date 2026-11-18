@@ -1,10 +1,4 @@
-export type GenreId =
-	| "ambient"
-	| "invention"
-	| "jazz"
-	| "nocturne"
-	| "sonatina"
-	| "techno";
+export type GenreId = "ambient" | "jazz" | "nocturne" | "sonatina" | "techno";
 
 export interface Genre {
 	bpm: number;
@@ -17,16 +11,8 @@ export interface Genre {
 
 export const genres: Genre[] = [
 	{
-		bpm: 100,
-		catalog: "000",
-		id: "invention",
-		name: "インヴェンション",
-		palette: { a: "#9db8ff", b: "#fff7c2", c: "#ffd9e8" },
-		sub: "INVENTION · 100 BPM",
-	},
-	{
 		bpm: 116,
-		catalog: "001",
+		catalog: "000",
 		id: "sonatina",
 		name: "ソナチネ",
 		palette: { a: "#ffe9a3", b: "#9db8ff", c: "#ffb3c7" },
@@ -34,7 +20,7 @@ export const genres: Genre[] = [
 	},
 	{
 		bpm: 58,
-		catalog: "002",
+		catalog: "001",
 		id: "nocturne",
 		name: "ノクターン",
 		palette: { a: "#2b4bff", b: "#8f9bff", c: "#c7d0ff" },
@@ -42,7 +28,7 @@ export const genres: Genre[] = [
 	},
 	{
 		bpm: 92,
-		catalog: "003",
+		catalog: "002",
 		id: "jazz",
 		name: "ジャズ",
 		palette: { a: "#ffb13d", b: "#2b4bff", c: "#ff5da2" },
@@ -50,7 +36,7 @@ export const genres: Genre[] = [
 	},
 	{
 		bpm: 60,
-		catalog: "004",
+		catalog: "003",
 		id: "ambient",
 		name: "アンビエント",
 		palette: { a: "#7db4ff", b: "#ff9de2", c: "#fff7c2" },
@@ -58,7 +44,7 @@ export const genres: Genre[] = [
 	},
 	{
 		bpm: 128,
-		catalog: "005",
+		catalog: "004",
 		id: "techno",
 		name: "テクノ",
 		palette: { a: "#3dff9e", b: "#4d6bff", c: "#ff5da2" },

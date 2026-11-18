@@ -2,7 +2,6 @@ import { describe, expect, test } from "vitest";
 import type { GenreId } from "./genres";
 import {
 	ambientPattern,
-	inventionPattern,
 	JAZZ_CHORD_INTERVALS,
 	JAZZ_ROOT_PCS,
 	JAZZ_SWING,
@@ -30,7 +29,6 @@ import {
 type Tone = Extract<MusicEvent, { kind: "tone" }>;
 
 const patternIds: GenreId[] = [
-	"invention",
 	"sonatina",
 	"nocturne",
 	"jazz",
@@ -182,7 +180,7 @@ function sonatinaDegree(midi: number): number {
 
 describe("generative patterns", () => {
 	test("diatonic patterns stay in-scale", () => {
-		for (const id of ["invention", "sonatina", "ambient", "techno"] as const) {
+		for (const id of ["sonatina", "ambient", "techno"] as const) {
 			for (const seed of [1, 7, 42]) {
 				const emitted = tones(id, seed);
 				expect(emitted.length).toBeGreaterThan(0);
@@ -227,7 +225,6 @@ describe("generative patterns", () => {
 	test("each genre exercises its own voices", () => {
 		const expected: Record<GenreId, Voice[]> = {
 			ambient: ["lead", "pad"],
-			invention: ["bass", "lead"],
 			jazz: ["bass", "lead", "trumpet"],
 			nocturne: ["bass", "lead"],
 			sonatina: ["bass", "lead"],
@@ -257,7 +254,6 @@ describe("generative patterns", () => {
 
 	test("patternForGenre dispatches to the per-genre function", () => {
 		const cases = [
-			{ fn: inventionPattern, id: "invention" as GenreId },
 			{ fn: sonatinaPattern, id: "sonatina" as GenreId },
 			{ fn: nocturnePattern, id: "nocturne" as GenreId },
 			{ fn: jazzPattern, id: "jazz" as GenreId },
@@ -500,49 +496,6 @@ describe("piano helpers", () => {
 				const next = stepPianoMelody(rng, degree, "I", false);
 				expect(Math.abs(next - degree)).toBeLessThanOrEqual(1);
 				degree = next;
-			}
-		}
-	});
-});
-
-describe("invention character", () => {
-	test("stays on the eighth-note grid with both voices", () => {
-		for (const seed of [1, 7, 42]) {
-			const emitted = tones("invention", seed);
-			expect(emitted.length).toBeGreaterThan(0);
-			const voices = new Set(emitted.map((tone) => tone.voice));
-			expect(voices).toContain("bass");
-			expect(voices).toContain("lead");
-			for (const tone of emitted) {
-				expect(
-					Math.abs(tone.time * 2 - Math.round(tone.time * 2)),
-				).toBeLessThan(1e-9);
-			}
-		}
-	});
-
-	test("reuses the bar-1 motif transposed in later bars", () => {
-		for (const seed of [1, 7, 42]) {
-			const leads = leadLine("invention", seed);
-			const bars: number[][] = [];
-			for (let bar = 0; bar < 4; bar += 1) {
-				const pitches = leads
-					.filter((tone) => tone.time >= bar * 4 && tone.time < bar * 4 + 4)
-					.map((tone) => tone.midi);
-				expect(pitches).toHaveLength(8);
-				bars.push(pitches);
-			}
-			const contour = (pitches: number[]): number[] =>
-				pitches.slice(1).map((pitch, index) => {
-					const previous = pitches[index];
-					if (previous === undefined) {
-						throw new Error("Missing motif pitch");
-					}
-					return Math.sign(pitch - previous);
-				});
-			const first = contour(bars[0] ?? []);
-			for (const later of bars.slice(1)) {
-				expect(contour(later)).toEqual(first);
 			}
 		}
 	});

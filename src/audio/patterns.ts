@@ -38,7 +38,6 @@ const CHORDS: readonly (readonly number[])[] = [
 const BASS_ROOTS: readonly number[] = [36, 33, 29, 31];
 
 export const LOOP_BEATS: Record<GenreId, number> = {
-	invention: 16,
 	sonatina: 32,
 	nocturne: 16,
 	jazz: 16,
@@ -48,8 +47,6 @@ export const LOOP_BEATS: Record<GenreId, number> = {
 
 export function patternForGenre(id: GenreId): (rng: Rng) => MusicEvent[] {
 	switch (id) {
-		case "invention":
-			return inventionPattern;
 		case "sonatina":
 			return sonatinaPattern;
 		case "nocturne":
@@ -65,41 +62,6 @@ export function patternForGenre(id: GenreId): (rng: Rng) => MusicEvent[] {
 			throw new Error(`Unknown genre: ${String(exhaustive)}`);
 		}
 	}
-}
-
-export function inventionPattern(rng: Rng): MusicEvent[] {
-	const events: MusicEvent[] = [];
-	const progression = pickPianoProgression(rng, 4);
-	const ascending = rng() < 0.5;
-	const offsets = ascending
-		? [0, 1, 2, 3, 2, 1, 0, -1]
-		: [0, -1, -2, -3, -2, -1, 0, 1];
-	for (let bar = 0; bar < 4; bar += 1) {
-		const tones = SEVENTH_TONES[at(progression, bar)];
-		const leadStart = pickStartDegree(rng, [10, 11], tones);
-		const bassStart = pickStartDegree(rng, [3, 4], tones);
-		for (let step = 0; step < 8; step += 1) {
-			const offset = at(offsets, step);
-			const time = bar * 4 + step * 0.5;
-			events.push({
-				duration: 0.45,
-				kind: "tone",
-				midi: degreeToMidi(leadStart + offset, ROOT_MIDI),
-				time,
-				velocity: step === 0 ? 0.68 : 0.55,
-				voice: "lead",
-			});
-			events.push({
-				duration: 0.4,
-				kind: "tone",
-				midi: degreeToMidi(bassStart - offset, ROOT_MIDI - 12),
-				time,
-				velocity: step === 0 ? 0.6 : 0.5,
-				voice: "bass",
-			});
-		}
-	}
-	return events;
 }
 
 export function sonatinaPattern(rng: Rng): MusicEvent[] {

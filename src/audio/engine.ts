@@ -154,7 +154,6 @@ export class Engine {
 		const spb = 60 / genre.bpm;
 		let voices: VoiceSet;
 		switch (genre.id) {
-			case "invention":
 			case "nocturne": {
 				const piano = await ensureSampler("piano");
 				voices = buildPiano(master, reverb, spb, piano);
