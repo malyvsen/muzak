@@ -700,6 +700,34 @@ describe("jazz comp", () => {
 	});
 });
 
+describe("lead balance", () => {
+	function meanVelocity(id: GenreId, voice: Voice): number {
+		let sum = 0;
+		let count = 0;
+		for (let seed = 1; seed <= 50; seed += 1) {
+			for (const event of patternForGenre(id)(mulberry32(seed))) {
+				if (event.kind === "tone" && event.voice === voice) {
+					sum += event.velocity;
+					count += 1;
+				}
+			}
+		}
+		return sum / count;
+	}
+
+	test("sonatina lead averages above the Alberti bass", () => {
+		expect(meanVelocity("sonatina", "lead")).toBeGreaterThan(
+			meanVelocity("sonatina", "bass"),
+		);
+	});
+
+	test("jazz trumpet averages above the comp stabs", () => {
+		expect(meanVelocity("jazz", "trumpet")).toBeGreaterThan(
+			meanVelocity("jazz", "lead"),
+		);
+	});
+});
+
 describe("nocturne character", () => {
 	function expectCrushedGraces(lead: Tone[]): void {
 		for (let index = 0; index < lead.length; index += 1) {

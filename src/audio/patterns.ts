@@ -123,7 +123,7 @@ export function sonatinaPattern(rng: Rng): MusicEvent[] {
 				kind: "tone",
 				midi: at(alberti, step),
 				time: bar * 4 + step * 0.5,
-				velocity: 0.5 + (middleBar ? 0.08 : 0) + (step === 0 ? 0.1 : 0),
+				velocity: 0.48 + (middleBar ? 0.08 : 0) + (step === 0 ? 0.1 : 0),
 				voice: "bass",
 			});
 		}
@@ -145,7 +145,7 @@ export function sonatinaPattern(rng: Rng): MusicEvent[] {
 				midi: degreeToMidi(degree, ROOT_MIDI),
 				time: bar * 4 + note.offset,
 				velocity:
-					0.55 + (middleBar ? 0.07 : 0) + (note.offset === 0 ? 0.08 : 0),
+					0.58 + (middleBar ? 0.07 : 0) + (note.offset === 0 ? 0.08 : 0),
 				voice: "lead",
 			});
 		}
@@ -835,7 +835,7 @@ function compJazzVoicings(
 					kind: "tone",
 					midi,
 					time,
-					velocity: 0.45,
+					velocity: 0.43,
 					voice: "lead",
 				});
 			}
@@ -1014,7 +1014,7 @@ function leadJazzTrumpet(
 			kind: "tone",
 			midi: slot.note,
 			time: swingTime(slot.bar, slot.offset),
-			velocity: 0.55,
+			velocity: 0.58,
 			voice: "trumpet",
 		} as const;
 	});
