@@ -557,43 +557,90 @@ describe("sonatina character", () => {
 		}
 		expect(meanVelocity(lead)).toBeGreaterThan(meanVelocity(bass));
 	});
-	test("phrases statement, motion, and cadence bars by role", () => {
+	// Lead durations are articulated at 0.9 of the written value.
+	const quarter = 0.9;
+	const halfNote = 1.8;
+	const eighth = 0.45;
+
+	function leadInBar(lead: Tone[], bar: number): Tone[] {
+		return lead
+			.filter((tone) => tone.time >= bar * 4 && tone.time < bar * 4 + 4)
+			.sort((a, b) => a.time - b.time);
+	}
+
+	function trailingRest(lead: Tone[], bar: number): number {
+		const inBar = leadInBar(lead, bar);
+		const last = inBar[inBar.length - 1];
+		if (last === undefined) {
+			throw new Error("Missing cadential final note");
+		}
+		return bar * 4 + 4 - (last.time + last.duration);
+	}
+
+	function widestLeadGap(lead: Tone[]): number {
+		let widest = 0;
+		for (let index = 1; index < lead.length; index += 1) {
+			const prev = lead[index - 1];
+			const next = lead[index];
+			if (prev === undefined || next === undefined) {
+				throw new Error("Missing lead tone");
+			}
+			widest = Math.max(widest, next.time - (prev.time + prev.duration));
+		}
+		const first = lead[0];
+		const last = lead[lead.length - 1];
+		if (first === undefined || last === undefined) {
+			throw new Error("Missing lead tone");
+		}
+		return Math.max(
+			widest,
+			first.time + LOOP_BEATS.sonatina - (last.time + last.duration),
+		);
+	}
+
+	test("sings statement bars in quarters and halves", () => {
 		for (let seed = 1; seed <= 50; seed += 1) {
 			const lead = leadLine("sonatina", seed);
-			for (let bar = 0; bar < 8; bar += 1) {
-				const inBar = lead
-					.filter((tone) => tone.time >= bar * 4 && tone.time < bar * 4 + 4)
-					.sort((a, b) => a.time - b.time);
+			for (const bar of [0, 4]) {
+				const inBar = leadInBar(lead, bar);
 				expect(inBar.length).toBeGreaterThan(0);
-				const isStatement = bar === 0 || bar === 4;
-				if (isStatement) {
-					for (const tone of inBar) {
-						expect(
-							Math.abs(tone.duration - 0.9) < 1e-9 ||
-								Math.abs(tone.duration - 1.8) < 1e-9,
-						).toBe(true);
-					}
-				} else if (bar === 3) {
-					const last = inBar[inBar.length - 1];
-					if (last === undefined) {
-						throw new Error("Missing cadential final note");
-					}
+				for (const tone of inBar) {
 					expect(
-						bar * 4 + 4 - (last.time + last.duration),
-					).toBeGreaterThanOrEqual(1 - 1e-9);
-				} else if (bar === 7) {
-					const last = inBar[inBar.length - 1];
-					if (last === undefined) {
-						throw new Error("Missing cadential final note");
-					}
-					expect(last.duration).toBeGreaterThanOrEqual(1.8);
-				} else {
-					const eighths = inBar.filter(
-						(tone) => Math.abs(tone.duration - 0.45) < 1e-9,
-					);
-					expect(eighths.length).toBeGreaterThanOrEqual(2);
+						Math.abs(tone.duration - quarter) < 1e-9 ||
+							Math.abs(tone.duration - halfNote) < 1e-9,
+					).toBe(true);
 				}
 			}
+		}
+	});
+
+	test("moves motion bars with eighth pairs", () => {
+		for (let seed = 1; seed <= 50; seed += 1) {
+			const lead = leadLine("sonatina", seed);
+			for (const bar of [1, 2, 5, 6]) {
+				const inBar = leadInBar(lead, bar);
+				expect(inBar.length).toBeGreaterThan(0);
+				expect(
+					inBar.filter((tone) => Math.abs(tone.duration - eighth) < 1e-9)
+						.length,
+				).toBeGreaterThanOrEqual(2);
+			}
+		}
+	});
+
+	test("breathes through the half cadence and sustains the final", () => {
+		for (let seed = 1; seed <= 50; seed += 1) {
+			const lead = leadLine("sonatina", seed);
+			expect(trailingRest(lead, 3)).toBeGreaterThanOrEqual(1 - 1e-9);
+			const final = leadInBar(lead, 7);
+			const last = final[final.length - 1];
+			if (last === undefined) {
+				throw new Error("Missing cadential final note");
+			}
+			expect(last.duration).toBeGreaterThanOrEqual(halfNote);
+			expect(
+				Math.max(trailingRest(lead, 3), trailingRest(lead, 7)),
+			).toBeGreaterThanOrEqual(1 - 1e-9);
 		}
 	});
 
@@ -604,26 +651,9 @@ describe("sonatina character", () => {
 				lead.map((tone) => Math.round(tone.duration * 100) / 100),
 			);
 			expect(distinct.size).toBeGreaterThanOrEqual(3);
-			expect(lead.some((tone) => Math.abs(tone.duration - 0.45) < 1e-9)).toBe(
+			expect(lead.some((tone) => Math.abs(tone.duration - eighth) < 1e-9)).toBe(
 				true,
 			);
-		}
-	});
-
-	test("breathes at the end of a cadential bar", () => {
-		for (let seed = 1; seed <= 50; seed += 1) {
-			const lead = leadLine("sonatina", seed);
-			const trailing = [3, 7].map((bar) => {
-				const inBar = lead.filter(
-					(tone) => tone.time >= bar * 4 && tone.time < bar * 4 + 4,
-				);
-				const last = inBar[inBar.length - 1];
-				if (last === undefined) {
-					throw new Error("Missing cadential bar lead");
-				}
-				return bar * 4 + 4 - (last.time + last.duration);
-			});
-			expect(Math.max(...trailing)).toBeGreaterThanOrEqual(1 - 1e-9);
 		}
 	});
 
@@ -631,25 +661,7 @@ describe("sonatina character", () => {
 		for (let seed = 1; seed <= 50; seed += 1) {
 			const lead = leadLine("sonatina", seed);
 			expect(lead.length).toBeGreaterThan(1);
-			let widest = 0;
-			for (let index = 1; index < lead.length; index += 1) {
-				const prev = lead[index - 1];
-				const next = lead[index];
-				if (prev === undefined || next === undefined) {
-					throw new Error("Missing lead tone");
-				}
-				widest = Math.max(widest, next.time - (prev.time + prev.duration));
-			}
-			const first = lead[0];
-			const last = lead[lead.length - 1];
-			if (first === undefined || last === undefined) {
-				throw new Error("Missing lead tone");
-			}
-			widest = Math.max(
-				widest,
-				first.time + LOOP_BEATS.sonatina - (last.time + last.duration),
-			);
-			expect(widest).toBeLessThanOrEqual(1.5 + 1e-9);
+			expect(widestLeadGap(lead)).toBeLessThanOrEqual(1.5 + 1e-9);
 		}
 	});
 
