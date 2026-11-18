@@ -399,6 +399,9 @@ describe("voices", () => {
 		for (const node of nodesOf("MonoSynth")) {
 			expect(node.triggerAttackRelease).not.toHaveBeenCalled();
 		}
+		for (const node of nodesOf("Synth")) {
+			expect(node.triggerAttackRelease).not.toHaveBeenCalled();
+		}
 		for (const node of nodesOf("MembraneSynth")) {
 			expect(node.triggerAttackRelease).not.toHaveBeenCalled();
 		}
@@ -438,6 +441,9 @@ describe("voices", () => {
 			expect(node.dispose).toHaveBeenCalledTimes(1);
 		}
 		for (const node of nodesOf("MonoSynth")) {
+			expect(node.dispose).toHaveBeenCalledTimes(1);
+		}
+		for (const node of nodesOf("Synth")) {
 			expect(node.dispose).toHaveBeenCalledTimes(1);
 		}
 	});

@@ -486,7 +486,7 @@ describe("nocturne character", () => {
 });
 
 describe("techno character", () => {
-	const TECHNO_ROOTS = [33, 29, 36, 31];
+	const TECHNO_BASS_ROOTS = [33, 29, 36, 31];
 	const TECHNO_TRIADS: Record<number, number[]> = {
 		0: [81, 84, 88],
 		1: [77, 81, 84],
@@ -497,18 +497,6 @@ describe("techno character", () => {
 
 	function technoEvents(seed: number): MusicEvent[] {
 		return technoPattern(mulberry32(seed));
-	}
-
-	function kicks(seed: number): MusicEvent[] {
-		return technoEvents(seed).filter((event) => event.kind === "kick");
-	}
-
-	function claps(seed: number): MusicEvent[] {
-		return technoEvents(seed).filter((event) => event.kind === "clap");
-	}
-
-	function hats(seed: number): MusicEvent[] {
-		return technoEvents(seed).filter((event) => event.kind === "hat");
 	}
 
 	test("spans the full 16-beat loop", () => {
@@ -527,11 +515,10 @@ describe("techno character", () => {
 
 	test("kick lands on every quarter with bar accents", () => {
 		for (const seed of [1, 7, 42]) {
-			const times = kicks(seed)
-				.map((event) => event.time)
-				.sort((a, b) => a - b);
+			const kicks = technoEvents(seed).filter((event) => event.kind === "kick");
+			const times = kicks.map((event) => event.time).sort((a, b) => a - b);
 			expect(times).toEqual(Array.from({ length: 16 }, (_, beat) => beat));
-			for (const event of kicks(seed)) {
+			for (const event of kicks) {
 				expect(event.velocity).toBe(event.time % 4 === 0 ? 1 : 0.9);
 			}
 		}
@@ -539,11 +526,10 @@ describe("techno character", () => {
 
 	test("claps exactly on the 2 and 4 of each bar", () => {
 		for (const seed of [1, 7, 42]) {
-			const times = claps(seed)
-				.map((event) => event.time)
-				.sort((a, b) => a - b);
+			const claps = technoEvents(seed).filter((event) => event.kind === "clap");
+			const times = claps.map((event) => event.time).sort((a, b) => a - b);
 			expect(times).toEqual([1, 3, 5, 7, 9, 11, 13, 15]);
-			for (const event of claps(seed)) {
+			for (const event of claps) {
 				expect(event.velocity).toBe(0.8);
 			}
 		}
@@ -551,7 +537,9 @@ describe("techno character", () => {
 
 	test("hats sit on every offbeat 8th with accents", () => {
 		for (const seed of [1, 7, 42]) {
-			const sorted = hats(seed).sort((a, b) => a.time - b.time);
+			const sorted = technoEvents(seed)
+				.filter((event) => event.kind === "hat")
+				.sort((a, b) => a.time - b.time);
 			expect(sorted).toHaveLength(16);
 			expect(sorted.map((event) => event.time)).toEqual(
 				Array.from({ length: 16 }, (_, beat) => beat + 0.5),
@@ -574,7 +562,7 @@ describe("techno character", () => {
 				if (tone === undefined) {
 					throw new Error(`Missing bass 16th at step ${step}`);
 				}
-				const root = TECHNO_ROOTS[Math.floor(step / 16)];
+				const root = TECHNO_BASS_ROOTS[Math.floor(step / 16)];
 				if (root === undefined) {
 					throw new Error("Missing techno bar root");
 				}

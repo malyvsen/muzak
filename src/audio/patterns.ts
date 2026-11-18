@@ -321,24 +321,15 @@ export function ambientPattern(rng: Rng): MusicEvent[] {
 	return events;
 }
 
-const TECHNO_CHORDS: readonly (readonly number[])[] = [
-	at(CHORDS, 1),
-	at(CHORDS, 2),
-	at(CHORDS, 0),
-	at(CHORDS, 3),
-];
-
-const TECHNO_BASS_ROOTS: readonly number[] = [
-	at(BASS_ROOTS, 1),
-	at(BASS_ROOTS, 2),
-	at(BASS_ROOTS, 0),
-	at(BASS_ROOTS, 3),
+const TECHNO_BARS: readonly { chord: readonly number[]; root: number }[] = [
+	{ chord: at(CHORDS, 1), root: at(BASS_ROOTS, 1) },
+	{ chord: at(CHORDS, 2), root: at(BASS_ROOTS, 2) },
+	{ chord: at(CHORDS, 0), root: at(BASS_ROOTS, 0) },
+	{ chord: at(CHORDS, 3), root: at(BASS_ROOTS, 3) },
 ];
 
 export function technoPattern(rng: Rng): MusicEvent[] {
-	const events: MusicEvent[] = [];
-	events.push(...technoDrums(), ...technoBass(rng), ...technoStabs(rng));
-	return events;
+	return [...technoDrums(), ...technoBass(rng), ...technoStabs(rng)];
 }
 
 function technoDrums(): MusicEvent[] {
@@ -350,7 +341,7 @@ function technoDrums(): MusicEvent[] {
 			velocity: beat % 4 === 0 ? 1 : 0.9,
 		});
 	}
-	for (let bar = 0; bar < 4; bar += 1) {
+	for (let bar = 0; bar < TECHNO_BARS.length; bar += 1) {
 		for (const offset of [1, 3]) {
 			drums.push({ kind: "clap", time: bar * 4 + offset, velocity: 0.8 });
 		}
@@ -368,7 +359,7 @@ function technoDrums(): MusicEvent[] {
 function technoBass(rng: Rng): MusicEvent[] {
 	const bass: MusicEvent[] = [];
 	for (let step = 0; step < 64; step += 1) {
-		const root = at(TECHNO_BASS_ROOTS, Math.floor(step / 16));
+		const root = at(TECHNO_BARS, Math.floor(step / 16)).root;
 		const lift = step % 8 === 7 || rng() < 0.1 ? 12 : 0;
 		bass.push({
 			duration: 0.22,
@@ -384,8 +375,7 @@ function technoBass(rng: Rng): MusicEvent[] {
 
 function technoStabs(rng: Rng): MusicEvent[] {
 	const slots: { chord: readonly number[]; time: number }[] = [];
-	for (let bar = 0; bar < 4; bar += 1) {
-		const chord = at(TECHNO_CHORDS, bar);
+	for (const [bar, { chord }] of TECHNO_BARS.entries()) {
 		for (const offset of [1.5, 3.5]) {
 			slots.push({ chord, time: bar * 4 + offset });
 		}

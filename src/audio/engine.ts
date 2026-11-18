@@ -335,14 +335,14 @@ export function buildTechno(
 		volume: -14,
 	});
 	const clapFilter = new Tone.Filter(1800, "bandpass");
-	clap.connect(clapFilter);
-	clapFilter.connect(master);
-	clapFilter.connect(reverb);
 	bass.connect(master);
 	stab.connect(master);
 	stab.connect(reverb);
 	kick.connect(master);
 	hat.connect(master);
+	clap.connect(clapFilter);
+	clapFilter.connect(master);
+	clapFilter.connect(reverb);
 	return {
 		dispose: () => {
 			bass.dispose();
