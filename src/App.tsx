@@ -136,14 +136,14 @@ export function App() {
 			<div className="device" onMouseDown={dragWindow} style={palette}>
 				<div className="display">
 					<div className="pixels" aria-hidden="true">
-						<i />
-						<i />
-						<i />
-						<i />
-						<i />
-						<i className={playing ? "on" : undefined} />
-						<i />
-						<i />
+						{genres.map((candidate) => (
+							<i
+								key={candidate.id}
+								className={
+									playing && candidate.id === genreId ? "on" : undefined
+								}
+							/>
+						))}
 					</div>
 					<div className="catalog">{`${genre.catalog} · GENERATIVE`}</div>
 					<div className="viz">
