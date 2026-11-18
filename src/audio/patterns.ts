@@ -737,17 +737,17 @@ function popPianoStabs(
 	rng: Rng,
 	progression: readonly PianoFunction[],
 ): MusicEvent[] {
+	const voicings = choosePopCompVoicings(progression, rng);
 	const stabs: MusicEvent[] = [];
 	for (let bar = 0; bar < 4; bar += 1) {
-		const chord = FUNCTION_CHORDS[at(progression, bar)].slice(0, 3);
-		const rhythm = pick(rng, POP_STAB_RHYTHMS);
-		for (const offset of rhythm) {
+		const voicing = at(voicings, bar);
+		for (const offset of pick(rng, POP_STAB_RHYTHMS)) {
 			const time = bar * 4 + offset;
-			for (const semis of chord) {
+			for (const midi of voicing) {
 				stabs.push({
 					duration: 0.35,
 					kind: "tone",
-					midi: ROOT_MIDI + semis,
+					midi,
 					time,
 					velocity: 0.43,
 					voice: "pad",
@@ -758,45 +758,186 @@ function popPianoStabs(
 	return stabs;
 }
 
-// Stepwise violin line: strong-beat chord tones, long resolve in the bar.
+// Triad shells in the C4–C5 piano register; the odometer below keeps
+// consecutive bars (around the loop) gliding within a fourth like jazz.
+function popCompBarCandidates(func: PianoFunction): number[][] {
+	const pcs = FUNCTION_CHORDS[func].slice(0, 3).map((semis) => semis % 12);
+	const options = pcs.map((pc) => {
+		const list: number[] = [];
+		for (let midi = 60; midi <= 72; midi += 1) {
+			if (midi % 12 === pc) {
+				list.push(midi);
+			}
+		}
+		return list;
+	});
+	const combos: number[][] = [];
+	for (const a of at(options, 0)) {
+		for (const b of at(options, 1)) {
+			for (const c of at(options, 2)) {
+				combos.push([a, b, c].sort((x, y) => x - y));
+			}
+		}
+	}
+	return combos;
+}
+
+function choosePopCompVoicings(
+	funcs: readonly PianoFunction[],
+	rng: Rng,
+): number[][] {
+	const candidates = funcs.map(popCompBarCandidates);
+	// Odometer over the per-bar candidate lists with the first bar fastest;
+	// enumeration order feeds the random pick below, so keep it stable.
+	const indices = candidates.map(() => 0);
+	let bestMax = Number.POSITIVE_INFINITY;
+	let bestTotal = Number.POSITIVE_INFINITY;
+	const total = candidates.reduce((acc, list) => acc * list.length, 1);
+	const optima: number[][][] = [];
+	for (let n = 0; n < total; n += 1) {
+		const voicings = candidates.map((list, index) =>
+			at(list, at(indices, index)),
+		);
+		const { max, sum } = compVoicingCost(voicings);
+		if (max < bestMax || (max === bestMax && sum < bestTotal)) {
+			bestMax = max;
+			bestTotal = sum;
+			optima.length = 0;
+		}
+		if (max === bestMax && sum === bestTotal) {
+			optima.push(voicings.map((voicing) => [...voicing]));
+		}
+		for (let index = 0; index < indices.length; index += 1) {
+			const next = at(indices, index) + 1;
+			if (next < at(candidates, index).length) {
+				indices[index] = next;
+				break;
+			}
+			indices[index] = 0;
+		}
+	}
+	if (optima.length === 0) {
+		throw new Error("No pop comp voicing in range");
+	}
+	return pick(rng, optima);
+}
+
+// Stepwise violin line: strong-beat chord tones, long tonic resolve in
+// the final bar.
 function popViolinLine(
 	rng: Rng,
 	progression: readonly PianoFunction[],
 ): MusicEvent[] {
-	const line: MusicEvent[] = [];
-	let degree = pickStartDegree(
-		rng,
-		[9, 10, 11],
-		triadTones(at(progression, 0)),
-	);
-	for (let bar = 0; bar < 4; bar += 1) {
-		const func = at(progression, bar);
-		if (bar === 3) {
-			degree = pick(rng, RESOLVE_DEGREES);
-			line.push({
-				duration: 3.5,
-				kind: "tone",
-				midi: degreeToMidi(degree, ROOT_MIDI),
-				time: bar * 4,
-				velocity: 0.62,
-				voice: "lead",
-			});
-			continue;
-		}
-		for (const offset of [0, 2]) {
-			degree = stepPianoMelody(rng, degree, func, true);
-			line.push({
-				duration: 1.7,
-				kind: "tone",
-				midi: degreeToMidi(degree, ROOT_MIDI),
-				time: bar * 4 + offset,
-				velocity: 0.58,
-				voice: "lead",
+	const slots: PopLeadSlot[] = [];
+	for (let bar = 0; bar < 3; bar += 1) {
+		for (const offset of pick(rng, POP_LEAD_SHAPES)) {
+			slots.push({
+				bar,
+				final: false,
+				offset,
+				strong: offset === 0 || offset === 2,
 			});
 		}
 	}
-	return line;
+	slots.push({ bar: 3, final: true, offset: 0, strong: true });
+	// Anchors first: every strong beat lands on the closest triad tone,
+	// the final note resolves to the tonic.
+	let prev: number | undefined;
+	for (const slot of slots) {
+		if (!slot.strong && !slot.final) {
+			continue;
+		}
+		if (slot.final) {
+			const anchor = prev;
+			if (anchor === undefined) {
+				throw new Error("Pop lead has no anchor before resolve");
+			}
+			const pool = RESOLVE_DEGREES.filter((candidate) =>
+				sonatinaWithinFourth(candidate, anchor),
+			);
+			if (pool.length === 0) {
+				throw new Error("No pop resolve without leap");
+			}
+			slot.note = pickClosestDegree(rng, pool, anchor);
+		} else if (prev === undefined) {
+			slot.note = pickStartDegree(
+				rng,
+				[9, 10, 11],
+				triadTones(at(progression, slot.bar)),
+			);
+		} else {
+			slot.note = nearbyChordTone(
+				rng,
+				prev,
+				triadTones(at(progression, slot.bar)),
+			);
+		}
+		prev = slot.note;
+	}
+	// Then fill the weak beats so each one steps from its predecessor
+	// toward the next anchor.
+	for (const [index, slot] of slots.entries()) {
+		if (slot.note !== undefined) {
+			continue;
+		}
+		const before = slots
+			.slice(0, index)
+			.reverse()
+			.find((later) => later.note !== undefined)?.note;
+		const after = slots
+			.slice(index + 1)
+			.find((later) => later.note !== undefined)?.note;
+		if (before === undefined || after === undefined) {
+			throw new Error("Pop lead weak has no surrounding anchors");
+		}
+		slot.note = popWeakDegree(rng, before, after);
+	}
+	return slots.map((slot) => {
+		if (slot.note === undefined) {
+			throw new Error("Unfilled pop lead slot");
+		}
+		return {
+			duration: slot.final ? 3.5 : slot.strong ? 1.7 : 0.45,
+			kind: "tone",
+			midi: degreeToMidi(slot.note, ROOT_MIDI),
+			time: slot.bar * 4 + slot.offset,
+			velocity: slot.final ? 0.62 : slot.strong ? 0.58 : 0.5,
+			voice: "lead",
+		} as const;
+	});
 }
+
+function popWeakDegree(rng: Rng, prev: number, next: number): number {
+	if (prev === next) {
+		const options = [prev - 1, prev + 1].filter(
+			(candidate) => candidate >= MELODY_MIN && candidate <= MELODY_MAX,
+		);
+		if (options.length === 0) {
+			throw new Error("Pop neighbor out of range");
+		}
+		return pick(rng, options);
+	}
+	if (Math.abs(prev - next) === 2) {
+		return (prev + next) / 2;
+	}
+	return prev + Math.sign(next - prev);
+}
+
+interface PopLeadSlot {
+	bar: number;
+	final: boolean;
+	note?: number;
+	offset: number;
+	strong: boolean;
+}
+
+const POP_LEAD_SHAPES: readonly (readonly number[])[] = [
+	[0],
+	[2],
+	[0, 2],
+	[0, 1],
+	[2, 3],
+];
 
 const POP_STAB_RHYTHMS: readonly (readonly number[])[] = [
 	[0.5, 2.5],

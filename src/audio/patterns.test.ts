@@ -1135,6 +1135,257 @@ describe("ambient character", () => {
 	});
 });
 
+describe("pop character", () => {
+	const POP_BASS_ROOTS: Record<PianoFunction, number> = {
+		I: 48,
+		vi: 45,
+		IV: 41,
+		V: 43,
+	};
+	const POP_TRIADS: Record<PianoFunction, Set<number>> = {
+		I: new Set([0, 4, 7]),
+		vi: new Set([9, 0, 4]),
+		IV: new Set([5, 9, 0]),
+		V: new Set([7, 11, 2]),
+	};
+
+	function popCompStabs(seed: number): { midi: number[]; time: number }[] {
+		const byTime = new Map<number, number[]>();
+		for (const tone of padLine("pop", seed)) {
+			const group = byTime.get(tone.time) ?? [];
+			group.push(tone.midi);
+			byTime.set(tone.time, group);
+		}
+		return [...byTime.entries()]
+			.sort((a, b) => a[0] - b[0])
+			.map(([time, midi]) => ({ midi: [...midi].sort((a, b) => a - b), time }));
+	}
+
+	function isPopStrong(offset: number): boolean {
+		return Math.abs(offset) < 1e-9 || Math.abs(offset - 2) < 1e-9;
+	}
+
+	test("spans the full 16-beat loop", () => {
+		expect(LOOP_BEATS.pop).toBe(16);
+		for (const seed of [1, 7, 42]) {
+			const events = popPattern(mulberry32(seed));
+			expect(events.length).toBeGreaterThan(0);
+			const times = events.map((event) => event.time);
+			expect(Math.max(...times)).toBeGreaterThanOrEqual(14);
+			expect(Math.max(...times)).toBeLessThan(16);
+			const lastBar = events.filter((event) => event.time >= 12);
+			expect(lastBar.length).toBeGreaterThan(0);
+		}
+	});
+
+	test("cello rolls eighth-note roots with octave motion", () => {
+		for (const seed of [1, 7, 42]) {
+			const bass = bassLine("pop", seed);
+			expect(bass).toHaveLength(32);
+			const progression = pickPianoProgression(mulberry32(seed), 4);
+			for (let bar = 0; bar < 4; bar += 1) {
+				const root = POP_BASS_ROOTS[progression[bar] as PianoFunction];
+				const inBar = bass.filter(
+					(tone) => tone.time >= bar * 4 && tone.time < bar * 4 + 4,
+				);
+				expect(inBar).toHaveLength(8);
+				const downbeat = inBar[0];
+				if (downbeat === undefined) {
+					throw new Error(`Missing pop downbeat in bar ${bar}`);
+				}
+				expect(downbeat.midi).toBe(root);
+				for (const [step, tone] of inBar.entries()) {
+					expect(Math.abs(tone.time - (bar * 4 + step * 0.5))).toBeLessThan(
+						1e-9,
+					);
+					expect([root, root + 7, root + 12]).toContain(tone.midi);
+					expect(tone.midi).toBeGreaterThanOrEqual(36);
+					expect(tone.midi).toBeLessThanOrEqual(60);
+					if (step > 0) {
+						expect(downbeat.velocity).toBeGreaterThan(tone.velocity);
+					}
+				}
+			}
+		}
+	});
+
+	test("piano comps two or three stabs per bar from the bar triad", () => {
+		for (const seed of [1, 7, 42]) {
+			const progression = pickPianoProgression(mulberry32(seed), 4);
+			const stabs = popCompStabs(seed);
+			expect(stabs.length).toBeGreaterThanOrEqual(8);
+			expect(stabs.length).toBeLessThanOrEqual(12);
+			for (let bar = 0; bar < 4; bar += 1) {
+				const inBar = stabs.filter(
+					(stab) => stab.time >= bar * 4 && stab.time < bar * 4 + 4,
+				);
+				expect(inBar.length).toBeGreaterThanOrEqual(2);
+				expect(inBar.length).toBeLessThanOrEqual(3);
+				const allowed = POP_TRIADS[progression[bar] as PianoFunction];
+				for (const stab of inBar) {
+					expect(stab.midi).toHaveLength(3);
+					for (const midi of stab.midi) {
+						expect(midi).toBeGreaterThanOrEqual(60);
+						expect(midi).toBeLessThanOrEqual(72);
+						expect(allowed.has(pitchClass(midi))).toBe(true);
+					}
+				}
+			}
+		}
+	});
+
+	test("voice-leads smoothly between consecutive stabs", () => {
+		for (let seed = 1; seed <= 50; seed += 1) {
+			const stabs = popCompStabs(seed);
+			expect(stabs.length).toBeGreaterThan(1);
+			for (let index = 1; index <= stabs.length; index += 1) {
+				const prev = stabs[index - 1]?.midi ?? [];
+				const next = stabs[index % stabs.length]?.midi ?? [];
+				for (const [voice, midi] of next.entries()) {
+					expect(Math.abs(midi - (prev[voice] ?? NaN))).toBeLessThanOrEqual(4);
+				}
+			}
+		}
+	});
+
+	test("stabs vary by seed but never go silent", () => {
+		const slotsBySeed = new Set<string>();
+		for (const seed of [1, 7, 42, 11, 12, 13]) {
+			const stabs = popCompStabs(seed);
+			expect(stabs.length).toBeGreaterThanOrEqual(8);
+			slotsBySeed.add(
+				JSON.stringify(stabs.map((stab) => stab.time).sort((a, b) => a - b)),
+			);
+		}
+		expect(slotsBySeed.size).toBeGreaterThan(1);
+	});
+
+	test("sings one or two notes per bar", () => {
+		for (const seed of [1, 7, 42]) {
+			const lead = leadLine("pop", seed);
+			for (let bar = 0; bar < 4; bar += 1) {
+				const inBar = lead.filter(
+					(tone) => tone.time >= bar * 4 && tone.time < bar * 4 + 4,
+				);
+				expect(inBar.length).toBeGreaterThanOrEqual(1);
+				expect(inBar.length).toBeLessThanOrEqual(2);
+			}
+		}
+	});
+
+	test("lands triad chord tones on strong beats", () => {
+		let strongCount = 0;
+		for (let seed = 1; seed <= 50; seed += 1) {
+			const progression = pickPianoProgression(mulberry32(seed), 4);
+			for (const tone of leadLine("pop", seed)) {
+				if (tone.time === 12) {
+					continue;
+				}
+				const bar = Math.floor(tone.time / 4);
+				const offset = tone.time - bar * 4;
+				if (!isPopStrong(offset)) {
+					continue;
+				}
+				strongCount += 1;
+				const allowed = POP_TRIADS[progression[bar] as PianoFunction];
+				expect(allowed.has(pitchClass(tone.midi))).toBe(true);
+			}
+		}
+		expect(strongCount).toBeGreaterThan(0);
+	});
+
+	test("fills weak beats stepwise from the previous note", () => {
+		let weakCount = 0;
+		for (let seed = 1; seed <= 50; seed += 1) {
+			const lead = leadLine("pop", seed);
+			for (const [index, tone] of lead.entries()) {
+				const bar = Math.floor(tone.time / 4);
+				const offset = tone.time - bar * 4;
+				if (isPopStrong(offset)) {
+					continue;
+				}
+				weakCount += 1;
+				const prev = lead[index - 1];
+				if (prev === undefined) {
+					throw new Error("Pop weak has no previous note");
+				}
+				expect(Math.abs(tone.midi - prev.midi)).toBeLessThanOrEqual(2);
+			}
+		}
+		expect(weakCount).toBeGreaterThan(0);
+	});
+
+	test("resolves the loop with a long tonic note", () => {
+		for (const seed of [1, 7, 42]) {
+			const lead = leadLine("pop", seed);
+			const last = lead[lead.length - 1];
+			if (last === undefined) {
+				throw new Error("Missing final pop note");
+			}
+			expect(last.time).toBe(12);
+			expect(last.duration).toBeGreaterThanOrEqual(3);
+			for (const tone of lead.slice(0, -1)) {
+				expect(last.duration).toBeGreaterThan(tone.duration);
+			}
+		}
+	});
+
+	test("drums keep a soft backbeat on the grid", () => {
+		for (const seed of [1, 7, 42]) {
+			const events = popPattern(mulberry32(seed));
+			const kicks = events
+				.filter((event) => event.kind === "kick")
+				.sort((a, b) => a.time - b.time);
+			expect(kicks.map((event) => event.time)).toEqual([
+				0, 2, 4, 6, 8, 10, 12, 14,
+			]);
+			for (const event of kicks) {
+				expect(event.velocity).toBe(event.time % 4 === 0 ? 0.7 : 0.6);
+			}
+			const claps = events
+				.filter((event) => event.kind === "clap")
+				.sort((a, b) => a.time - b.time);
+			expect(claps.map((event) => event.time)).toEqual([
+				1, 3, 5, 7, 9, 11, 13, 15,
+			]);
+			for (const event of claps) {
+				expect(event.velocity).toBe(0.5);
+			}
+			const hats = events
+				.filter((event) => event.kind === "hat")
+				.sort((a, b) => a.time - b.time);
+			expect(hats).toHaveLength(16);
+			expect(hats.map((event) => event.time)).toEqual(
+				Array.from({ length: 16 }, (_, beat) => beat + 0.5),
+			);
+			for (const event of hats) {
+				const oddBeat = Math.floor(event.time) % 2 === 1;
+				expect(event.velocity).toBe(oddBeat ? 0.45 : 0.35);
+			}
+		}
+	});
+
+	test("keeps the groove softer than techno", () => {
+		for (const seed of [1, 7, 42]) {
+			const pop = popPattern(mulberry32(seed));
+			const techno = technoPattern(mulberry32(seed));
+			for (const kind of ["kick", "hat", "clap"] as const) {
+				const popMax = Math.max(
+					...pop
+						.filter((event) => event.kind === kind)
+						.map((event) => event.velocity),
+				);
+				const technoMin = Math.min(
+					...techno
+						.filter((event) => event.kind === kind)
+						.map((event) => event.velocity),
+				);
+				expect(popMax).toBeLessThan(technoMin);
+			}
+		}
+	});
+});
+
 describe("techno character", () => {
 	const TECHNO_BASS_ROOTS = [33, 29, 36, 31];
 	const TECHNO_TRIADS: Record<number, number[]> = {
