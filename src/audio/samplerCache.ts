@@ -44,7 +44,7 @@ function loadSampler(instrument: SampleInstrument): Promise<Tone.Sampler> {
 	});
 }
 
-const SAMPLER_CONFIGS: Record<
+export const SAMPLER_CONFIGS: Record<
 	SampleInstrument,
 	{ attack: number; release: number; volume: number }
 > = {
@@ -55,10 +55,9 @@ const SAMPLER_CONFIGS: Record<
 	violin: { attack: 0, release: 1, volume: -6 },
 };
 
-const cache: Record<SampleInstrument, Promise<Tone.Sampler> | null> = {
-	bass: null,
-	cello: null,
-	piano: null,
-	trumpet: null,
-	violin: null,
-};
+const cache = Object.fromEntries(
+	(Object.keys(SAMPLE_MAPS) as SampleInstrument[]).map((instrument) => [
+		instrument,
+		null,
+	]),
+) as Record<SampleInstrument, Promise<Tone.Sampler> | null>;

@@ -7,6 +7,7 @@ export type SampleInstrument =
 
 export type SampleMap = Record<string, string>;
 
+// Map keys keep musical "#" while files use "s" because "#" is unsafe in filenames and URLs.
 const PIANO_MAP: SampleMap = {
 	C3: "C3.mp3",
 	"D#3": "Ds3.mp3",
@@ -145,28 +146,27 @@ function sampleMidis(map: SampleMap): number[] {
 		.sort((a, b) => a - b);
 }
 
-const SEMITONE_OFFSETS: Record<string, number> = {
+const SEMITONE_OFFSETS = {
+	A: 9,
+	B: 11,
 	C: 0,
 	D: 2,
 	E: 4,
 	F: 5,
 	G: 7,
-	A: 9,
-	B: 11,
-};
+} as const;
+
+type NoteLetter = keyof typeof SEMITONE_OFFSETS;
 
 function noteNameToMidi(note: string): number {
 	const match = /^([A-G])([#b]?)(-?\d+)$/.exec(note);
 	if (match === null) {
 		throw new Error(`Invalid note name: ${note}`);
 	}
-	const letter = match[1] as string;
+	const letter = match[1] as NoteLetter;
 	const accidental = match[2] as string;
 	const octave = Number(match[3]);
 	const base = SEMITONE_OFFSETS[letter];
-	if (base === undefined) {
-		throw new Error(`Invalid note name: ${note}`);
-	}
 	const shift = accidental === "#" ? 1 : accidental === "b" ? -1 : 0;
 	return (octave + 1) * 12 + base + shift;
 }
