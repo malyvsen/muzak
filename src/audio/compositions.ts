@@ -1,6 +1,7 @@
+import type { GenreId } from "./genres";
+
 // "lead" is the upper line (melody or chordal stabs) and "pad" the sustained
-// comp; "bass" is the low line. "trumpet" is the independent jazz lead,
-// emitted by the pattern itself.
+// comp; "bass" is the low line; "trumpet" is the independent jazz lead.
 export type Voice = "bass" | "lead" | "pad" | "trumpet";
 
 export type MusicEvent =
@@ -14,13 +15,11 @@ export type MusicEvent =
 	  }
 	| { kind: "clap" | "hat" | "kick"; time: number; velocity: number };
 
-// Patterns emit in any order, but Tone's monophonic voices assert
+// Events are listed in any order, but Tone's monophonic voices assert
 // non-decreasing start times, so the engine dispatches through this sort.
 export function orderEventsByTime(events: readonly MusicEvent[]): MusicEvent[] {
 	return [...events].sort((a, b) => a.time - b.time);
 }
-
-import type { GenreId } from "./genres";
 
 export interface Composition {
 	beats: number;
@@ -52,26 +51,32 @@ export function compositionForGenre(id: GenreId): Composition {
 
 function sonatinaComposition(): Composition {
 	const events: MusicEvent[] = [];
-	const roots = [36, 33, 29, 31, 36, 29, 31, 36];
-	const thirds = [4, 3, 4, 4, 4, 4, 4, 4];
-	for (let bar = 0; bar < 8; bar += 1) {
-		const root = roots[bar] as number;
-		const third = thirds[bar] as number;
-		const shape = [
-			root,
-			root + 7,
-			root + third,
-			root + 7,
-			root,
-			root + 7,
-			root + third,
-			root + 7,
+	const progression = [
+		{ root: 36, third: 4 },
+		{ root: 33, third: 3 },
+		{ root: 29, third: 4 },
+		{ root: 31, third: 4 },
+		{ root: 36, third: 4 },
+		{ root: 29, third: 4 },
+		{ root: 31, third: 4 },
+		{ root: 36, third: 4 },
+	];
+	for (const [bar, chord] of progression.entries()) {
+		const line = [
+			chord.root,
+			chord.root + 7,
+			chord.root + chord.third,
+			chord.root + 7,
+			chord.root,
+			chord.root + 7,
+			chord.root + chord.third,
+			chord.root + 7,
 		];
-		for (let step = 0; step < 8; step += 1) {
+		for (const [step, midi] of line.entries()) {
 			events.push({
 				duration: 0.4,
 				kind: "tone",
-				midi: shape[step] as number,
+				midi,
 				time: bar * 4 + step * 0.5,
 				velocity: step === 0 ? 0.58 : 0.48,
 				voice: "bass",
@@ -103,18 +108,24 @@ function sonatinaComposition(): Composition {
 
 function nocturneComposition(): Composition {
 	const events: MusicEvent[] = [];
-	const roots = [36, 33, 29, 31];
-	const thirds = [4, 3, 4, 4];
-	for (let bar = 0; bar < 4; bar += 1) {
-		const root = roots[bar] as number;
-		const third = thirds[bar] as number;
-		const tones = [root, root + 7, root + third + 12];
+	const progression = [
+		{ root: 36, third: 4 },
+		{ root: 33, third: 3 },
+		{ root: 29, third: 4 },
+		{ root: 31, third: 4 },
+	];
+	for (const [bar, chord] of progression.entries()) {
+		const arpeggio = [
+			chord.root,
+			chord.root + 7,
+			chord.root + chord.third + 12,
+		];
 		for (let beat = 0; beat < 4; beat += 1) {
-			for (let sub = 0; sub < 3; sub += 1) {
+			for (const [sub, midi] of arpeggio.entries()) {
 				events.push({
 					duration: 1.5,
 					kind: "tone",
-					midi: tones[sub] as number,
+					midi,
 					time: bar * 4 + beat + sub / 3,
 					velocity: sub === 0 ? 0.38 : 0.32,
 					voice: "bass",
@@ -293,18 +304,18 @@ function technoComposition(): Composition {
 	for (const time of [1, 3, 5, 7, 9, 11, 13, 15]) {
 		events.push({ kind: "clap", time, velocity: 0.8 });
 	}
-	const roots = [33, 29, 36, 31];
-	for (let step = 0; step < 64; step += 1) {
-		const root = roots[Math.floor(step / 16)] as number;
-		const lift = step % 8 === 7 ? 12 : 0;
-		events.push({
-			duration: 0.22,
-			kind: "tone",
-			midi: root + lift,
-			time: step * 0.25,
-			velocity: step % 4 === 0 ? 0.7 : 0.45,
-			voice: "bass",
-		});
+	const bassRoots = [33, 29, 36, 31];
+	for (const [bar, root] of bassRoots.entries()) {
+		for (let step = 0; step < 16; step += 1) {
+			events.push({
+				duration: 0.22,
+				kind: "tone",
+				midi: root + (step % 8 === 7 ? 12 : 0),
+				time: bar * 4 + step * 0.25,
+				velocity: step % 4 === 0 ? 0.7 : 0.45,
+				voice: "bass",
+			});
+		}
 	}
 	const stabs: { chord: readonly number[]; time: number }[] = [
 		{ chord: [81, 84, 88], time: 1.5 },
@@ -348,15 +359,23 @@ function popComposition(): Composition {
 			velocity: beat % 2 === 1 ? 0.45 : 0.35,
 		});
 	}
-	const roots = [48, 45, 41, 43];
-	for (let bar = 0; bar < 4; bar += 1) {
-		const root = roots[bar] as number;
-		const shape = [root, root + 7, root + 12, root + 7];
-		for (let step = 0; step < 8; step += 1) {
+	const bassRoots = [48, 45, 41, 43];
+	for (const [bar, root] of bassRoots.entries()) {
+		const line = [
+			root,
+			root + 7,
+			root + 12,
+			root + 7,
+			root,
+			root + 7,
+			root + 12,
+			root + 7,
+		];
+		for (const [step, midi] of line.entries()) {
 			events.push({
 				duration: 0.35,
 				kind: "tone",
-				midi: shape[step % shape.length] as number,
+				midi,
 				time: bar * 4 + step * 0.5,
 				velocity: step === 0 ? 0.62 : 0.48,
 				voice: "bass",
@@ -369,8 +388,7 @@ function popComposition(): Composition {
 		[60, 65, 69],
 		[60, 64, 67],
 	];
-	for (let bar = 0; bar < 4; bar += 1) {
-		const voicing = voicings[bar] as readonly number[];
+	for (const [bar, voicing] of voicings.entries()) {
 		for (const offset of [0.5, 2.5]) {
 			const time = bar * 4 + offset;
 			for (const midi of voicing) {
