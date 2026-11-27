@@ -1,6 +1,10 @@
 import type * as Tone from "tone";
 import { beforeEach, describe, expect, type Mock, test, vi } from "vitest";
-import type { MusicEvent, Voice } from "./compositions";
+import {
+	compositionForGenre,
+	type MusicEvent,
+	type Voice,
+} from "./compositions";
 import {
 	dispatchEvents,
 	Engine,
@@ -9,13 +13,6 @@ import {
 	volumeToDb,
 } from "./engine";
 import { type GenreId, genres } from "./genres";
-import {
-	jazzPattern,
-	LOOP_BEATS,
-	mulberry32,
-	patternForGenre,
-	popPattern,
-} from "./patterns";
 import type { SampleInstrument } from "./samples";
 import {
 	buildAmbient,
@@ -778,7 +775,7 @@ describe("voices", () => {
 			piano: toSampler(pianoSampler),
 			trumpet: toSampler(trumpetSampler),
 		});
-		const events = jazzPattern(mulberry32(7));
+		const events = compositionForGenre("jazz").events;
 		dispatchEvents(voices, events, 0, spb);
 		const bass = events.filter(
 			(event) => event.kind === "tone" && event.voice === "bass",
@@ -818,7 +815,7 @@ describe("voices", () => {
 			piano: toSampler(pianoSampler),
 			violin: toSampler(violinSampler),
 		});
-		const events = popPattern(mulberry32(7));
+		const events = compositionForGenre("pop").events;
 		expect(() => dispatchEvents(voices, events, 0, spb)).not.toThrow();
 		const bass = events.filter(
 			(event) => event.kind === "tone" && event.voice === "bass",
@@ -898,12 +895,10 @@ describe("voices", () => {
 		test("dispatches every genre in non-decreasing time per voice", () => {
 			for (const genre of genres) {
 				const rate = 60 / genre.bpm;
-				for (let seed = 0; seed < 300; seed += 1) {
-					const pattern = patternForGenre(genre.id)(mulberry32(seed));
-					const seen = recordDispatch(pattern, 10, rate);
-					expect(seen).toHaveLength(pattern.length);
-					expectDispatchedInOrder(seen);
-				}
+				const composition = compositionForGenre(genre.id);
+				const seen = recordDispatch(composition.events, 10, rate);
+				expect(seen).toHaveLength(composition.events.length);
+				expectDispatchedInOrder(seen);
 			}
 		});
 
@@ -936,21 +931,18 @@ describe("voices", () => {
 		test("one-beat slices cover a full cycle exactly once", () => {
 			for (const genre of genres) {
 				const rate = 60 / genre.bpm;
-				const cycleBeats = LOOP_BEATS[genre.id];
-				for (let seed = 0; seed < 200; seed += 1) {
-					const pattern = patternForGenre(genre.id)(mulberry32(seed));
-					const full = recordDispatch(pattern, 10, rate);
-					const sliced: { event: MusicEvent; time: number }[] = [];
-					for (let slice = 0; slice < cycleBeats; slice += 1) {
-						const sliceEvents = pattern.filter(
-							(event) => event.time >= slice && event.time < slice + 1,
-						);
-						sliced.push(...recordDispatch(sliceEvents, 10, rate));
-					}
-					expect(sliced).toEqual(full);
-					expect(sliced).toHaveLength(pattern.length);
-					expectDispatchedInOrder(sliced);
+				const composition = compositionForGenre(genre.id);
+				const full = recordDispatch(composition.events, 10, rate);
+				const sliced: { event: MusicEvent; time: number }[] = [];
+				for (let slice = 0; slice < composition.beats; slice += 1) {
+					const sliceEvents = composition.events.filter(
+						(event) => event.time >= slice && event.time < slice + 1,
+					);
+					sliced.push(...recordDispatch(sliceEvents, 10, rate));
 				}
+				expect(sliced).toEqual(full);
+				expect(sliced).toHaveLength(composition.events.length);
+				expectDispatchedInOrder(sliced);
 			}
 		});
 
@@ -962,7 +954,7 @@ describe("voices", () => {
 				await engine.start();
 				const tick = loopCallback();
 				const rate = 60 / genre.bpm;
-				const cycleBeats = LOOP_BEATS[genre.id];
+				const cycleBeats = compositionForGenre(genre.id).beats;
 				// Per-beat ticks across several cycles: slice start times advance
 				// one beat at a time from a shared cycle start.
 				let time = 100;
@@ -1051,18 +1043,16 @@ describe("voices", () => {
 	});
 
 	test("techno stab chords dispatch without breaking mono start-time order", () => {
-		for (let seed = 0; seed < 20; seed += 1) {
-			toneFakes.nodes.length = 0;
-			const techno = buildTechno(ctx);
-			const events = patternForGenre("techno")(mulberry32(seed));
-			expect(() => dispatchEvents(techno, events, 100, spb)).not.toThrow();
-			for (const kind of toneFakes.monoKinds) {
-				for (const times of scheduledTimes(kind)) {
-					expect(times).toEqual([...times].sort((a, b) => a - b));
-				}
+		toneFakes.nodes.length = 0;
+		const techno = buildTechno(ctx);
+		const events = compositionForGenre("techno").events;
+		expect(() => dispatchEvents(techno, events, 100, spb)).not.toThrow();
+		for (const kind of toneFakes.monoKinds) {
+			for (const times of scheduledTimes(kind)) {
+				expect(times).toEqual([...times].sort((a, b) => a - b));
 			}
-			techno.dispose();
 		}
+		techno.dispose();
 	});
 
 	test("techno dispose tears down the clap chain", () => {

@@ -1,7 +1,10 @@
 import * as Tone from "tone";
-import { type MusicEvent, orderEventsByTime } from "./compositions";
+import {
+	compositionForGenre,
+	type MusicEvent,
+	orderEventsByTime,
+} from "./compositions";
 import { type Genre, type GenreId, genreById } from "./genres";
-import { LOOP_BEATS, mulberry32, patternForGenre, type Rng } from "./patterns";
 import { ensureAllSamplers, ensureSampler } from "./samplerCache";
 import {
 	buildAmbient,
@@ -32,7 +35,6 @@ export class Engine {
 	private playing = false;
 	private retired: RetiredVoices[] = [];
 	private reverb: Tone.Reverb | null = null;
-	private rng: Rng = mulberry32((Math.random() * 2 ** 31) | 0);
 	private transportRunning = false;
 	private volume = 70;
 
@@ -212,20 +214,18 @@ export class Engine {
 				throw new Error(`Unknown genre: ${String(exhaustive)}`);
 			}
 		}
-		const cycleBeats = LOOP_BEATS[genre.id];
+		const composition = compositionForGenre(genre.id);
 		let slice = 0;
-		let cyclePattern: MusicEvent[] = [];
 		let cycleStartTime = 0;
 		const loop = new Tone.Loop((time) => {
 			if (slice === 0) {
-				cyclePattern = patternForGenre(genre.id)(this.rng);
 				cycleStartTime = time;
 			}
-			const sliceEvents = cyclePattern.filter(
+			const sliceEvents = composition.events.filter(
 				(event) => event.time >= slice && event.time < slice + 1,
 			);
 			dispatchEvents(voices, sliceEvents, cycleStartTime, spb);
-			slice = (slice + 1) % cycleBeats;
+			slice = (slice + 1) % composition.beats;
 		}, SLICE_INTERVAL);
 		return {
 			bpm: genre.bpm,
