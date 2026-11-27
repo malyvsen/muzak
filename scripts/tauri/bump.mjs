@@ -1,15 +1,14 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { requireArgs } from "./lib/args.mjs";
 
 const KINDS = new Set(["patch", "minor", "major"]);
-const [kind, appDirArg, ...extraArgs] = process.argv.slice(2);
-if (
-	!KINDS.has(kind) ||
-	appDirArg === undefined ||
-	appDirArg === "" ||
-	extraArgs.length > 0
-) {
+const [kind, appDirArg] = requireArgs(
+	2,
+	"usage: bump.mjs <patch|minor|major> <app-dir>",
+);
+if (!KINDS.has(kind)) {
 	throw new Error("usage: bump.mjs <patch|minor|major> <app-dir>");
 }
 

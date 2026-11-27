@@ -1,15 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdirSync, readdirSync, rmSync } from "node:fs";
+import { mkdirSync, readdirSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { requireArgs } from "./lib/args.mjs";
+import { copyDir } from "./lib/copy.mjs";
 
-const [artifactDirArg, ...extraArgs] = process.argv.slice(2);
-if (
-	artifactDirArg === undefined ||
-	artifactDirArg === "" ||
-	extraArgs.length > 0
-) {
-	throw new Error("usage: build.mjs <artifact-dir>");
-}
+const [artifactDirArg] = requireArgs(1, "usage: build.mjs <artifact-dir>");
 
 const workspace = execFileSync("git", ["rev-parse", "--show-toplevel"], {
 	encoding: "utf8",
@@ -58,8 +53,4 @@ if (outputs.length === 0) {
 
 rmSync(artifactDir, { force: true, recursive: true });
 mkdirSync(dirname(artifactDir), { recursive: true });
-if (process.platform === "darwin") {
-	execFileSync("ditto", [bundle, artifactDir]);
-} else {
-	cpSync(bundle, artifactDir, { recursive: true });
-}
+copyDir(bundle, artifactDir);

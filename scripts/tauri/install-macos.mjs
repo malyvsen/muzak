@@ -1,17 +1,12 @@
-import { execFileSync } from "node:child_process";
 import { accessSync, constants, readdirSync } from "node:fs";
 import { basename, join } from "node:path";
+import { requireArgs } from "./lib/args.mjs";
+import { copyDir } from "./lib/copy.mjs";
 
-const [artifactDir, applicationsDir, ...extraArgs] = process.argv.slice(2);
-if (
-	artifactDir === undefined ||
-	artifactDir === "" ||
-	applicationsDir === undefined ||
-	applicationsDir === "" ||
-	extraArgs.length > 0
-) {
-	throw new Error("usage: install-macos.mjs <artifact-dir> <applications-dir>");
-}
+const [artifactDir, applicationsDir] = requireArgs(
+	2,
+	"usage: install-macos.mjs <artifact-dir> <applications-dir>",
+);
 
 const apps = findApps(artifactDir);
 if (apps.length !== 1) {
@@ -21,7 +16,7 @@ if (apps.length !== 1) {
 accessSync(applicationsDir, constants.W_OK);
 const app = apps[0];
 const destination = join(applicationsDir, basename(app));
-execFileSync("ditto", [app, destination], { stdio: "inherit" });
+copyDir(app, destination);
 
 function findApps(directory) {
 	const apps = [];

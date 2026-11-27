@@ -1,17 +1,12 @@
 import { createReadStream, promises as fs } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { requireArgs } from "./lib/args.mjs";
 
-const [identifier, fileName, ...extraArgs] = process.argv.slice(2);
-if (
-	identifier === undefined ||
-	identifier === "" ||
-	fileName === undefined ||
-	fileName === "" ||
-	extraArgs.length > 0
-) {
-	throw new Error("usage: logs.mjs <bundle-identifier> <file-name>");
-}
+const [identifier, fileName] = requireArgs(
+	2,
+	"usage: logs.mjs <bundle-identifier> <file-name>",
+);
 
 await follow(resolveLogFile(identifier, fileName));
 
