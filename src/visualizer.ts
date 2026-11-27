@@ -2,6 +2,27 @@ export const PITCH_CLASSES = 12;
 export const BARS_PER_SEMITONE = 8;
 export const RING_BARS = PITCH_CLASSES * BARS_PER_SEMITONE;
 
+const BAR_BASE_LENGTH = 6;
+const BAR_LENGTH_RANGE = 44;
+const GUIDE_RADIUS = 154;
+const BAR_START_RADIUS = 168;
+
+const SMOOTHING = 0.25;
+
+const MIN_FOLD_HZ = 25;
+const FOLDED_FLOOR_DB = -90;
+const FOLDED_SPAN_DB = 60;
+const FOLDED_EPSILON = 1e-12;
+
+const LINEAR_FLOOR_DB = -100;
+const LINEAR_SPAN_DB = 70;
+
+const SILENCE: readonly number[] = new Array<number>(RING_BARS).fill(0);
+
+// Offset of the IEC 61672 curve so 1 kHz reads 0 dB; computed from the
+// same formula instead of a magic constant.
+const A_WEIGHTING_REF_LOG = 20 * Math.log10(aWeightingRa(1000));
+
 export interface VisualState {
 	bars: number[];
 	blur: number;
@@ -176,27 +197,6 @@ export function pitchClassPosition(frequencyHz: number): number {
 	const semitonesFromA = 12 * Math.log2(frequencyHz / 440);
 	return ((semitonesFromA % PITCH_CLASSES) + PITCH_CLASSES) % PITCH_CLASSES;
 }
-
-const BAR_BASE_LENGTH = 6;
-const BAR_LENGTH_RANGE = 44;
-const GUIDE_RADIUS = 154;
-const BAR_START_RADIUS = 168;
-
-const SMOOTHING = 0.25;
-
-const MIN_FOLD_HZ = 25;
-const FOLDED_FLOOR_DB = -90;
-const FOLDED_SPAN_DB = 60;
-const FOLDED_EPSILON = 1e-12;
-
-const LINEAR_FLOOR_DB = -100;
-const LINEAR_SPAN_DB = 70;
-
-const SILENCE: readonly number[] = new Array<number>(RING_BARS).fill(0);
-
-// Offset of the IEC 61672 curve so 1 kHz reads 0 dB; computed from the
-// same formula instead of a magic constant.
-const A_WEIGHTING_REF_LOG = 20 * Math.log10(aWeightingRa(1000));
 
 function aWeightingRa(frequencyHz: number): number {
 	const f2 = frequencyHz * frequencyHz;

@@ -3,9 +3,8 @@ import {
 	ensureAllSamplers,
 	ensureSampler,
 	resetSamplerCache,
-	SAMPLER_CONFIGS,
 } from "./samplerCache";
-import { basePath, SAMPLE_MAPS, type SampleInstrument } from "./samples";
+import { basePath, INSTRUMENTS, SAMPLE_MAPS, SAMPLER_CONFIGS } from "./samples";
 
 const constructed = vi.hoisted<
 	{
@@ -48,8 +47,6 @@ function settleAll(): void {
 		sampler.settle();
 	}
 }
-
-const INSTRUMENTS = Object.keys(SAMPLE_MAPS) as SampleInstrument[];
 
 for (const instrument of INSTRUMENTS) {
 	describe(`ensureSampler("${instrument}")`, () => {

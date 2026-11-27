@@ -4,14 +4,12 @@ import { describe, expect, test } from "vitest";
 import {
 	basePath,
 	coverageGaps,
+	INSTRUMENTS,
 	nearestSampleMidi,
 	SAMPLE_BUDGET_BYTES,
 	SAMPLE_MAPS,
 	SAMPLE_RANGES,
-	type SampleInstrument,
 } from "./samples";
-
-const INSTRUMENTS = Object.keys(SAMPLE_MAPS) as SampleInstrument[];
 
 function onDisk(instrument: string, file: string): string {
 	return join(process.cwd(), "public", "samples", instrument, file);

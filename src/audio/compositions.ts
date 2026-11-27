@@ -28,25 +28,17 @@ export interface Composition {
 
 // compositionForGenre is the seam where future long-form generative
 // composers plug in: today it returns one frozen piece per genre.
+const COMPOSITIONS: Record<GenreId, () => Composition> = {
+	ambient: ambientComposition,
+	jazz: jazzComposition,
+	nocturne: nocturneComposition,
+	pop: popComposition,
+	sonatina: sonatinaComposition,
+	techno: technoComposition,
+};
+
 export function compositionForGenre(id: GenreId): Composition {
-	switch (id) {
-		case "sonatina":
-			return sonatinaComposition();
-		case "nocturne":
-			return nocturneComposition();
-		case "jazz":
-			return jazzComposition();
-		case "ambient":
-			return ambientComposition();
-		case "techno":
-			return technoComposition();
-		case "pop":
-			return popComposition();
-		default: {
-			const exhaustive: never = id;
-			throw new Error(`Unknown genre: ${String(exhaustive)}`);
-		}
-	}
+	return COMPOSITIONS[id]();
 }
 
 function sonatinaComposition(): Composition {

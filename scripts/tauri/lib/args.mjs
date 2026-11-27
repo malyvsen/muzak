@@ -1,9 +1,6 @@
 export function requireArgs(count, usage) {
 	const args = process.argv.slice(2);
-	if (
-		args.length !== count ||
-		args.some((arg) => arg === undefined || arg === "")
-	) {
+	if (args.length !== count || args.some((arg) => arg === "")) {
 		throw new Error(usage);
 	}
 	return args;

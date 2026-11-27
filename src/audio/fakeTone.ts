@@ -3,15 +3,11 @@ import { expect, type Mock, vi } from "vitest";
 import { type MusicEvent, orderEventsByTime } from "./compositions";
 import type { VoiceSet } from "./voices";
 
-export interface FakeNode {
-	connect: Mock;
-	disconnect: Mock;
-	dispose: Mock;
+export interface FakeNode extends FakeSampler {
 	fan: Mock;
 	gain: { rampTo: Mock; value: number };
 	start: Mock;
 	stop: Mock;
-	triggerAttackRelease: Mock;
 }
 
 export interface FakeSampler {
@@ -32,7 +28,6 @@ export const MONO_KINDS = new Set(["MonoSynth", "MembraneSynth", "NoiseSynth"]);
 export function createFakeNodeClass(
 	kind: string,
 	nodes: FakeToneRecord[],
-	monoKinds: Set<string> = MONO_KINDS,
 ): new (
 	...args: unknown[]
 ) => FakeNode {
@@ -45,10 +40,9 @@ export function createFakeNodeClass(
 		readonly stop = vi.fn();
 		lastTime = -Infinity;
 		readonly triggerAttackRelease = vi.fn((...args: unknown[]) => {
-			if (monoKinds.has(kind)) {
+			if (MONO_KINDS.has(kind)) {
 				// NoiseSynth omits duration: (note, time, velocity).
-				const timeIndex = kind === "NoiseSynth" ? 1 : 2;
-				const time = args[timeIndex];
+				const time = args[timeIndexFor(kind)];
 				if (typeof time === "number") {
 					if (!(time > this.lastTime)) {
 						throw new Error(
@@ -82,12 +76,15 @@ export function scheduledTimes(
 	nodes: FakeToneRecord[],
 	kind: string,
 ): number[][] {
-	const timeIndex = kind === "NoiseSynth" ? 1 : 2;
 	return nodesOf(nodes, kind).map((node) =>
 		node.triggerAttackRelease.mock.calls.map(
-			(call) => call[timeIndex] as number,
+			(call) => call[timeIndexFor(kind)] as number,
 		),
 	);
+}
+
+function timeIndexFor(kind: string): number {
+	return kind === "NoiseSynth" ? 1 : 2;
 }
 
 export function makeSampler(): FakeSampler {

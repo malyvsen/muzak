@@ -1,9 +1,16 @@
 import * as Tone from "tone";
-import { basePath, SAMPLE_MAPS, type SampleInstrument } from "./samples";
+import {
+	basePath,
+	INSTRUMENTS,
+	SAMPLE_MAPS,
+	SAMPLER_CONFIGS,
+	type SampleInstrument,
+} from "./samples";
 
 export function ensureAllSamplers(): Promise<readonly Tone.Sampler[]> {
-	const all = Object.keys(SAMPLE_MAPS) as SampleInstrument[];
-	return Promise.all(all.map((instrument) => ensureSampler(instrument)));
+	return Promise.all(
+		INSTRUMENTS.map((instrument) => ensureSampler(instrument)),
+	);
 }
 
 export function ensureSampler(
@@ -22,7 +29,7 @@ export function ensureSampler(
 }
 
 export function resetSamplerCache(): void {
-	for (const instrument of Object.keys(cache) as SampleInstrument[]) {
+	for (const instrument of INSTRUMENTS) {
 		cache[instrument] = null;
 	}
 }
@@ -44,20 +51,6 @@ function loadSampler(instrument: SampleInstrument): Promise<Tone.Sampler> {
 	});
 }
 
-export const SAMPLER_CONFIGS: Record<
-	SampleInstrument,
-	{ attack: number; release: number; volume: number }
-> = {
-	bass: { attack: 0, release: 0.5, volume: -6 },
-	cello: { attack: 0, release: 0.5, volume: -8 },
-	piano: { attack: 0, release: 1, volume: -10 },
-	trumpet: { attack: 0, release: 1, volume: -5 },
-	violin: { attack: 0, release: 1, volume: -6 },
-};
-
 const cache = Object.fromEntries(
-	(Object.keys(SAMPLE_MAPS) as SampleInstrument[]).map((instrument) => [
-		instrument,
-		null,
-	]),
+	INSTRUMENTS.map((instrument) => [instrument, null]),
 ) as Record<SampleInstrument, Promise<Tone.Sampler> | null>;

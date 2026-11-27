@@ -77,6 +77,19 @@ export const SAMPLE_MAPS: Record<SampleInstrument, SampleMap> = {
 	violin: VIOLIN_MAP,
 };
 
+export const INSTRUMENTS = Object.keys(SAMPLE_MAPS) as SampleInstrument[];
+
+export const SAMPLER_CONFIGS: Record<
+	SampleInstrument,
+	{ attack: number; release: number; volume: number }
+> = {
+	bass: { attack: 0, release: 0.5, volume: -6 },
+	cello: { attack: 0, release: 0.5, volume: -8 },
+	piano: { attack: 0, release: 1, volume: -10 },
+	trumpet: { attack: 0, release: 1, volume: -5 },
+	violin: { attack: 0, release: 1, volume: -6 },
+};
+
 // Lowest and highest MIDI each instrument must render. Piano covers the
 // keyboard parts (lines, Alberti bass, comp stabs); bass covers the jazz
 // walk; cello covers the pop ostinato (C2–C4); trumpet covers the jazz lead;

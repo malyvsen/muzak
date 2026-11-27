@@ -30,17 +30,16 @@ const SLICE_INTERVAL = "4n";
 
 // One entry per genre: the samplers it needs plus the builder that wires
 // them. Adding a GenreId fails compilation until this table grows.
-const GENRE_VOICES: Record<
-	GenreId,
-	{
-		build: (
-			ctx: VoiceContext,
-			samplers: Record<SampleInstrument, Tone.Sampler>,
-		) => VoiceSet;
-		samplers: readonly SampleInstrument[];
-	}
-> = {
-	ambient: { build: (ctx) => buildAmbient(ctx), samplers: [] },
+interface GenreVoices {
+	build: (
+		ctx: VoiceContext,
+		samplers: Record<SampleInstrument, Tone.Sampler>,
+	) => VoiceSet;
+	samplers: readonly SampleInstrument[];
+}
+
+const GENRE_VOICES: Record<GenreId, GenreVoices> = {
+	ambient: { build: buildAmbient, samplers: [] },
 	jazz: {
 		build: (ctx, samplers) =>
 			buildJazz(ctx, {
@@ -71,8 +70,24 @@ const GENRE_VOICES: Record<
 			}),
 		samplers: ["piano", "violin"],
 	},
-	techno: { build: (ctx) => buildTechno(ctx), samplers: [] },
+	techno: { build: buildTechno, samplers: [] },
 };
+
+interface Generation {
+	out: Tone.Gain;
+	verb: Tone.Gain;
+	voices: VoiceSet;
+}
+
+interface PreparedGenre extends Generation {
+	bpm: number;
+	dispose(): void;
+	loop: Tone.Loop;
+}
+
+interface RetiredVoices extends Generation {
+	timeout: ReturnType<typeof setTimeout>;
+}
 
 export class Engine {
 	private analysers: {
@@ -222,6 +237,8 @@ export class Engine {
 		const setup = GENRE_VOICES[genre.id];
 		let voices: VoiceSet;
 		if (setup.samplers.length === 0) {
+			// Sampler-less genres build synchronously: no async hop, so a
+			// racing start keeps its relative order.
 			voices = setup.build(ctx, {} as Record<SampleInstrument, Tone.Sampler>);
 		} else {
 			const loaded = await Promise.all(
@@ -355,20 +372,4 @@ export function dispatchEvents(
 	for (const event of orderEventsByTime(events)) {
 		voices.trigger(event, baseTime + event.time * spb);
 	}
-}
-
-interface Generation {
-	out: Tone.Gain;
-	verb: Tone.Gain;
-	voices: VoiceSet;
-}
-
-interface PreparedGenre extends Generation {
-	bpm: number;
-	dispose(): void;
-	loop: Tone.Loop;
-}
-
-interface RetiredVoices extends Generation {
-	timeout: ReturnType<typeof setTimeout>;
 }

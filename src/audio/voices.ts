@@ -15,6 +15,17 @@ export interface VoiceSet {
 	trigger(event: MusicEvent, time: number): void;
 }
 
+type ToneEvent = Extract<MusicEvent, { kind: "tone" }>;
+
+interface Triggerable {
+	triggerAttackRelease(
+		note: string,
+		duration: number,
+		time: number,
+		velocity: number,
+	): void;
+}
+
 export function buildPiano(ctx: VoiceContext, piano: Tone.Sampler): VoiceSet {
 	const disposeTrim = attachPianoTrim(piano, ctx, 0);
 	const bassMono = monoVoice("bass");
@@ -27,26 +38,10 @@ export function buildPiano(ctx: VoiceContext, piano: Tone.Sampler): VoiceSet {
 				return;
 			}
 			if (event.voice === "bass") {
-				bassMono(time, () =>
-					triggerTone(
-						piano,
-						event.midi,
-						event.duration,
-						ctx.spb,
-						time,
-						event.velocity,
-					),
-				);
+				bassMono(time, () => triggerTone(piano, ctx, event, time));
 				return;
 			}
-			triggerTone(
-				piano,
-				event.midi,
-				event.duration,
-				ctx.spb,
-				time,
-				event.velocity,
-			);
+			triggerTone(piano, ctx, event, time);
 		},
 	};
 }
@@ -69,26 +64,10 @@ export function buildSonatina(
 				return;
 			}
 			if (event.voice === "bass") {
-				bassMono(time, () =>
-					triggerTone(
-						piano,
-						event.midi,
-						event.duration,
-						ctx.spb,
-						time,
-						event.velocity,
-					),
-				);
+				bassMono(time, () => triggerTone(piano, ctx, event, time));
 				return;
 			}
-			triggerTone(
-				violin,
-				event.midi,
-				event.duration,
-				ctx.spb,
-				time,
-				event.velocity,
-			);
+			triggerTone(violin, ctx, event, time);
 		},
 	};
 }
@@ -114,39 +93,14 @@ export function buildJazz(
 				return;
 			}
 			if (event.voice === "bass") {
-				bassMono(time, () =>
-					triggerTone(
-						bass,
-						event.midi,
-						event.duration,
-						ctx.spb,
-						time,
-						event.velocity,
-					),
-				);
+				bassMono(time, () => triggerTone(bass, ctx, event, time));
 				return;
 			}
 			if (event.voice === "trumpet") {
-				trumpetMono(time, () =>
-					triggerTone(
-						trumpet,
-						event.midi,
-						event.duration,
-						ctx.spb,
-						time,
-						event.velocity,
-					),
-				);
+				trumpetMono(time, () => triggerTone(trumpet, ctx, event, time));
 				return;
 			}
-			triggerTone(
-				piano,
-				event.midi,
-				event.duration,
-				ctx.spb,
-				time,
-				event.velocity,
-			);
+			triggerTone(piano, ctx, event, time);
 		},
 	};
 }
@@ -176,37 +130,14 @@ export function buildPop(
 		trigger: (event, time) => {
 			if (event.kind === "tone") {
 				if (event.voice === "bass") {
-					bassMono(time, () =>
-						triggerTone(
-							cello,
-							event.midi,
-							event.duration,
-							ctx.spb,
-							time,
-							event.velocity,
-						),
-					);
+					bassMono(time, () => triggerTone(cello, ctx, event, time));
 					return;
 				}
 				if (event.voice === "pad") {
-					triggerTone(
-						piano,
-						event.midi,
-						event.duration,
-						ctx.spb,
-						time,
-						event.velocity,
-					);
+					triggerTone(piano, ctx, event, time);
 					return;
 				}
-				triggerTone(
-					violin,
-					event.midi,
-					event.duration,
-					ctx.spb,
-					time,
-					event.velocity,
-				);
+				triggerTone(violin, ctx, event, time);
 				return;
 			}
 			groove.trigger(event, time);
@@ -225,10 +156,8 @@ export function buildAmbient(ctx: VoiceContext): VoiceSet {
 		oscillator: { type: "sine" },
 		volume: -16,
 	});
-	pad.connect(ctx.out);
-	pad.connect(ctx.verb);
-	lead.connect(ctx.out);
-	lead.connect(ctx.verb);
+	connectBoth(pad, ctx);
+	connectBoth(lead, ctx);
 	return {
 		dispose: () => {
 			pad.dispose();
@@ -239,14 +168,7 @@ export function buildAmbient(ctx: VoiceContext): VoiceSet {
 				return;
 			}
 			const synth = event.voice === "pad" ? pad : lead;
-			triggerTone(
-				synth,
-				event.midi,
-				event.duration,
-				ctx.spb,
-				time,
-				event.velocity,
-			);
+			triggerTone(synth, ctx, event, time);
 		},
 	};
 }
@@ -272,8 +194,7 @@ export function buildTechno(ctx: VoiceContext): VoiceSet {
 		kick: -8,
 	});
 	bass.connect(ctx.out);
-	stab.connect(ctx.out);
-	stab.connect(ctx.verb);
+	connectBoth(stab, ctx);
 	const bassMono = monoVoice("bass");
 	return {
 		dispose: () => {
@@ -284,26 +205,10 @@ export function buildTechno(ctx: VoiceContext): VoiceSet {
 		trigger: (event, time) => {
 			if (event.kind === "tone") {
 				if (event.voice === "bass") {
-					bassMono(time, () =>
-						triggerTone(
-							bass,
-							event.midi,
-							event.duration,
-							ctx.spb,
-							time,
-							event.velocity,
-						),
-					);
+					bassMono(time, () => triggerTone(bass, ctx, event, time));
 					return;
 				}
-				triggerTone(
-					stab,
-					event.midi,
-					event.duration,
-					ctx.spb,
-					time,
-					event.velocity,
-				);
+				triggerTone(stab, ctx, event, time);
 				return;
 			}
 			groove.trigger(event, time);
@@ -311,28 +216,17 @@ export function buildTechno(ctx: VoiceContext): VoiceSet {
 	};
 }
 
-interface Triggerable {
-	triggerAttackRelease(
-		note: string,
-		duration: number,
-		time: number,
-		velocity: number,
-	): void;
-}
-
 function triggerTone(
 	source: Triggerable,
-	midi: number,
-	beats: number,
-	spb: number,
+	ctx: VoiceContext,
+	event: ToneEvent,
 	time: number,
-	velocity: number,
 ): void {
 	source.triggerAttackRelease(
-		Tone.Frequency(midi, "midi").toNote(),
-		beats * spb,
+		Tone.Frequency(event.midi, "midi").toNote(),
+		event.duration * ctx.spb,
 		time,
-		velocity,
+		event.velocity,
 	);
 }
 
@@ -370,6 +264,16 @@ function connectSampler(
 	};
 }
 
+// Owned synths fan to both buses; shared samplers use connectSampler
+// above so dispose disconnects instead of disposing the cache's node.
+function connectBoth(
+	node: { connect(destination: Tone.Gain): void },
+	ctx: VoiceContext,
+): void {
+	node.connect(ctx.out);
+	node.connect(ctx.verb);
+}
+
 // Per-generation trim keeps the shared piano's connections isolated:
 // disposing one generation disconnects only its own trim. A negative level
 // tucks comp under the lead.
@@ -380,8 +284,7 @@ function attachPianoTrim(
 ): () => void {
 	const trim = new Tone.Gain(Tone.dbToGain(db));
 	piano.connect(trim);
-	trim.connect(ctx.out);
-	trim.connect(ctx.verb);
+	connectBoth(trim, ctx);
 	return () => {
 		piano.disconnect(trim);
 		trim.dispose();
@@ -391,7 +294,7 @@ function attachPianoTrim(
 function createGroove(
 	ctx: VoiceContext,
 	volumes: { clap: number; hat: number; kick: number },
-): { dispose(): void; trigger(event: MusicEvent, time: number): void } {
+): VoiceSet {
 	const kick = new Tone.MembraneSynth({
 		envelope: { attack: 0.001, decay: 0.3, sustain: 0.1, release: 0.4 },
 		octaves: 6,

@@ -1,11 +1,7 @@
 import { describe, expect, test } from "vitest";
-import {
-	compositionForGenre,
-	type MusicEvent,
-	orderEventsByTime,
-} from "./compositions";
+import { compositionForGenre } from "./compositions";
+import { expectDispatchedInOrder, recordDispatch } from "./fakeTone";
 import type { GenreId } from "./genres";
-import type { VoiceSet } from "./voices";
 
 const ids: GenreId[] = [
 	"sonatina",
@@ -54,33 +50,8 @@ describe("compositions", () => {
 
 	test.each(ids)("%s dispatches in order and covers every event", (id) => {
 		const { events } = compositionForGenre(id);
-		const spb = 0.5;
-		const base = 100;
-		const seen: { event: MusicEvent; time: number }[] = [];
-		const voices: VoiceSet = {
-			dispose: () => {},
-			trigger: (event, time) => {
-				seen.push({ event, time });
-			},
-		};
-		for (const event of orderEventsByTime(events)) {
-			voices.trigger(event, base + event.time * spb);
-		}
+		const seen = recordDispatch(events, 100, 0.5);
 		expect(seen).toHaveLength(events.length);
-		const times = seen.map((entry) => entry.time);
-		expect(times).toEqual([...times].sort((a, b) => a - b));
-		const byVoice = new Map<string, number[]>();
-		for (const entry of seen) {
-			const key =
-				entry.event.kind === "tone"
-					? `tone:${entry.event.voice}`
-					: entry.event.kind;
-			const group = byVoice.get(key) ?? [];
-			group.push(entry.time);
-			byVoice.set(key, group);
-		}
-		for (const group of byVoice.values()) {
-			expect(group).toEqual([...group].sort((a, b) => a - b));
-		}
+		expectDispatchedInOrder(seen);
 	});
 });

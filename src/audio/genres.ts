@@ -67,14 +67,8 @@ export const genres: Genre[] = SPECS.map((spec, index) => ({
 	sub: `${spec.id.toUpperCase()} · ${spec.bpm} BPM`,
 }));
 
-const byId = new Map<GenreId, Genre>(genres.map((genre) => [genre.id, genre]));
-
 export function genreById(id: GenreId): Genre {
-	const genre = byId.get(id);
-	if (genre === undefined) {
-		throw new Error(`Unknown genre: ${id}`);
-	}
-	return genre;
+	return genres[genreIndexById(id)] as Genre;
 }
 
 export function genreAt(index: number): Genre {
