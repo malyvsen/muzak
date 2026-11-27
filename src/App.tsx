@@ -2,7 +2,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { CSSProperties, MouseEvent as ReactMouseEvent } from "react";
 import { useEffect, useRef, useState } from "react";
 import { Engine } from "./audio/engine";
-import { type GenreId, genreAt, genreById, genres } from "./audio/genres";
+import { type GenreId, genreById, genres, neighborGenre } from "./audio/genres";
 import {
 	createVisualState,
 	drawRing,
@@ -72,8 +72,7 @@ export function App() {
 	}, [playing]);
 
 	const stepGenre = (delta: number) => {
-		const index = genres.findIndex((candidate) => candidate.id === genreId);
-		const next = genreAt(index + delta);
+		const next = neighborGenre(genreId, delta);
 		setGenreId(next.id);
 		void engine.setGenre(next.id);
 	};
@@ -126,9 +125,9 @@ export function App() {
 	};
 
 	const palette = {
-		"--orb-a": genre.palette.a,
-		"--orb-b": genre.palette.b,
-		"--orb-c": genre.palette.c,
+		"--orb-a": genre.palette.orbA,
+		"--orb-b": genre.palette.orbB,
+		"--orb-c": genre.palette.orbC,
 	} as CSSProperties;
 
 	return (

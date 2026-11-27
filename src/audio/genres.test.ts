@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { genreAt, genreById, genres } from "./genres";
+import { genreAt, genreById, genres, neighborGenre } from "./genres";
 
 describe("genre catalog", () => {
 	test("holds the six genres", () => {
@@ -15,6 +15,11 @@ describe("genre catalog", () => {
 			expect(genre.name.length).toBeGreaterThan(0);
 			expect(genre.sub).toContain(`${genre.bpm} BPM`);
 			expect(genre.catalog).toMatch(/^\d{3}$/);
+			expect(Object.keys(genre.palette).sort()).toEqual([
+				"orbA",
+				"orbB",
+				"orbC",
+			]);
 			for (const color of Object.values(genre.palette)) {
 				expect(color).toMatch(/^#[0-9a-f]{6}$/);
 			}
@@ -31,5 +36,11 @@ describe("genre catalog", () => {
 		expect(genreAt(0)).toBe(genres[0]);
 		expect(genreAt(genres.length)).toBe(genres[0]);
 		expect(genreAt(-1)).toBe(genres[genres.length - 1]);
+	});
+
+	test("neighborGenre steps relative to an id", () => {
+		expect(neighborGenre("sonatina", 1)?.id).toBe("nocturne");
+		expect(neighborGenre("sonatina", -1)?.id).toBe("pop");
+		expect(neighborGenre("pop", 1)?.id).toBe("sonatina");
 	});
 });
