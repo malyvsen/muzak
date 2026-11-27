@@ -6,6 +6,7 @@ import {
 } from "./compositions";
 import { type Genre, type GenreId, genreById } from "./genres";
 import { ensureAllSamplers, ensureSampler } from "./samplerCache";
+import type { SampleInstrument } from "./samples";
 import {
 	buildAmbient,
 	buildJazz,
@@ -13,6 +14,7 @@ import {
 	buildPop,
 	buildSonatina,
 	buildTechno,
+	type VoiceContext,
 	type VoiceSet,
 } from "./voices";
 
@@ -20,6 +22,57 @@ import {
 // ring out; anything left after that is inaudible reverb tail.
 export const SWITCH_FADE_SECONDS = 0.2;
 export const RETIRED_TAIL_MS = 500;
+
+// One-beat slices in musical time so the period survives BPM switches: a
+// seconds-based interval would freeze the period of whatever BPM was active
+// at build time.
+const SLICE_INTERVAL = "4n";
+
+// One entry per genre: the samplers it needs plus the builder that wires
+// them. Adding a GenreId fails compilation until this table grows.
+const GENRE_VOICES: Record<
+	GenreId,
+	{
+		build: (
+			ctx: VoiceContext,
+			samplers: Record<SampleInstrument, Tone.Sampler>,
+		) => VoiceSet;
+		samplers: readonly SampleInstrument[];
+	}
+> = {
+	ambient: { build: (ctx) => buildAmbient(ctx), samplers: [] },
+	jazz: {
+		build: (ctx, samplers) =>
+			buildJazz(ctx, {
+				bass: samplers.bass,
+				piano: samplers.piano,
+				trumpet: samplers.trumpet,
+			}),
+		samplers: ["bass", "piano", "trumpet"],
+	},
+	nocturne: {
+		build: (ctx, samplers) => buildPiano(ctx, samplers.piano),
+		samplers: ["piano"],
+	},
+	pop: {
+		build: (ctx, samplers) =>
+			buildPop(ctx, {
+				cello: samplers.cello,
+				piano: samplers.piano,
+				violin: samplers.violin,
+			}),
+		samplers: ["cello", "piano", "violin"],
+	},
+	sonatina: {
+		build: (ctx, samplers) =>
+			buildSonatina(ctx, {
+				piano: samplers.piano,
+				violin: samplers.violin,
+			}),
+		samplers: ["piano", "violin"],
+	},
+	techno: { build: (ctx) => buildTechno(ctx), samplers: [] },
+};
 
 export class Engine {
 	private analysers: {
@@ -102,13 +155,16 @@ export class Engine {
 	}
 
 	setVolume(value: number): void {
-		this.volume = Math.min(100, Math.max(0, value));
+		this.volume = clampVolume(value);
 		if (this.master !== null) {
 			this.master.gain.value = volumeToDb(this.volume);
 		}
 	}
 
 	getAnalyser(): { fft: Tone.Analyser; waveform: Tone.Analyser } | null {
+		if (!this.playing) {
+			return null;
+		}
 		return this.analysers;
 	}
 
@@ -163,55 +219,20 @@ export class Engine {
 		out.connect(master);
 		verb.connect(reverb);
 		const ctx = { out, spb, verb };
+		const setup = GENRE_VOICES[genre.id];
 		let voices: VoiceSet;
-		switch (genre.id) {
-			case "sonatina": {
-				const [piano, violin] = await Promise.all([
-					ensureSampler("piano"),
-					ensureSampler("violin"),
-				]);
-				voices = buildSonatina(ctx, { piano, violin });
-				break;
-			}
-			case "nocturne": {
-				const piano = await ensureSampler("piano");
-				voices = buildPiano(ctx, piano);
-				break;
-			}
-			case "jazz": {
-				const [piano, bass, trumpet] = await Promise.all([
-					ensureSampler("piano"),
-					ensureSampler("bass"),
-					ensureSampler("trumpet"),
-				]);
-				voices = buildJazz(ctx, {
-					bass,
-					piano,
-					trumpet,
-				});
-				break;
-			}
-			case "ambient": {
-				voices = buildAmbient(ctx);
-				break;
-			}
-			case "techno": {
-				voices = buildTechno(ctx);
-				break;
-			}
-			case "pop": {
-				const [cello, piano, violin] = await Promise.all([
-					ensureSampler("cello"),
-					ensureSampler("piano"),
-					ensureSampler("violin"),
-				]);
-				voices = buildPop(ctx, { cello, piano, violin });
-				break;
-			}
-			default: {
-				const exhaustive: never = genre.id;
-				throw new Error(`Unknown genre: ${String(exhaustive)}`);
-			}
+		if (setup.samplers.length === 0) {
+			voices = setup.build(ctx, {} as Record<SampleInstrument, Tone.Sampler>);
+		} else {
+			const loaded = await Promise.all(
+				setup.samplers.map((name) => ensureSampler(name)),
+			);
+			voices = setup.build(
+				ctx,
+				Object.fromEntries(
+					setup.samplers.map((name, index) => [name, loaded[index]]),
+				) as Record<SampleInstrument, Tone.Sampler>,
+			);
 		}
 		const composition = compositionForGenre(genre.id);
 		let slice = 0;
@@ -315,14 +336,13 @@ export class Engine {
 }
 
 export function volumeToDb(value: number): number {
-	const clamped = Math.min(100, Math.max(0, value));
+	const clamped = clampVolume(value);
 	return clamped <= 0 ? -Infinity : Tone.gainToDb(clamped / 100);
 }
 
-// One-beat slices in musical time so the period survives BPM switches: a
-// seconds-based interval would freeze the period of whatever BPM was active
-// at build time.
-const SLICE_INTERVAL = "4n";
+function clampVolume(value: number): number {
+	return Math.min(100, Math.max(0, value));
+}
 
 // The single choke point for note scheduling: the Loop callback is the
 // only caller of VoiceSet.trigger, and it goes through here.

@@ -36,7 +36,7 @@ export function App() {
 		let frame = 0;
 		const render = () => {
 			frame = window.requestAnimationFrame(render);
-			const analysers = playing ? engine.getAnalyser() : null;
+			const analysers = engine.getAnalyser();
 			const spectrum = analysers?.fft.getValue() ?? null;
 			const samples = analysers?.waveform.getValue() ?? null;
 			updateVisuals(
@@ -57,7 +57,7 @@ export function App() {
 		return () => {
 			window.cancelAnimationFrame(frame);
 		};
-	}, [engine, playing]);
+	}, [engine]);
 
 	useEffect(() => {
 		if (!playing) {
