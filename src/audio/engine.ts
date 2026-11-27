@@ -1,13 +1,7 @@
 import * as Tone from "tone";
+import { type MusicEvent, orderEventsByTime } from "./compositions";
 import { type Genre, type GenreId, genreById } from "./genres";
-import {
-	LOOP_BEATS,
-	type MusicEvent,
-	mulberry32,
-	orderEventsByTime,
-	patternForGenre,
-	type Rng,
-} from "./patterns";
+import { LOOP_BEATS, mulberry32, patternForGenre, type Rng } from "./patterns";
 import { ensureAllSamplers, ensureSampler } from "./samplerCache";
 
 // Long enough for sampler releases (≤1 s) and the 4 s ambient pad release

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { type MusicEvent, orderEventsByTime, type Voice } from "./compositions";
 import type { GenreId } from "./genres";
 import {
 	ambientPattern,
@@ -8,10 +9,8 @@ import {
 	type JazzFunction,
 	jazzPattern,
 	LOOP_BEATS,
-	type MusicEvent,
 	mulberry32,
 	nocturnePattern,
-	orderEventsByTime,
 	PENTATONIC,
 	type PianoFunction,
 	POLYPHONIC_VOICES,
@@ -24,7 +23,6 @@ import {
 	sonatinaPattern,
 	stepPianoMelody,
 	technoPattern,
-	type Voice,
 } from "./patterns";
 
 type Tone = Extract<MusicEvent, { kind: "tone" }>;

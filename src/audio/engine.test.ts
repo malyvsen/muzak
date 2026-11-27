@@ -1,5 +1,6 @@
 import type * as Tone from "tone";
 import { beforeEach, describe, expect, type Mock, test, vi } from "vitest";
+import type { MusicEvent, Voice } from "./compositions";
 import {
 	buildAmbient,
 	buildJazz,
@@ -17,11 +18,9 @@ import { type GenreId, genres } from "./genres";
 import {
 	jazzPattern,
 	LOOP_BEATS,
-	type MusicEvent,
 	mulberry32,
 	patternForGenre,
 	popPattern,
-	type Voice,
 } from "./patterns";
 import type { SampleInstrument } from "./samples";
 
