@@ -28,8 +28,7 @@ export class Engine {
 	} | null = null;
 	private generation = 0;
 	private genreId: GenreId = "ambient";
-	private live: { out: Tone.Gain; verb: Tone.Gain; voices: VoiceSet } | null =
-		null;
+	private live: Generation | null = null;
 	private loop: Tone.Loop | null = null;
 	private master: Tone.Gain | null = null;
 	private playing = false;
@@ -338,18 +337,18 @@ export function dispatchEvents(
 	}
 }
 
-interface PreparedGenre {
-	bpm: number;
-	dispose(): void;
-	loop: Tone.Loop;
+interface Generation {
 	out: Tone.Gain;
 	verb: Tone.Gain;
 	voices: VoiceSet;
 }
 
-interface RetiredVoices {
-	out: Tone.Gain;
+interface PreparedGenre extends Generation {
+	bpm: number;
+	dispose(): void;
+	loop: Tone.Loop;
+}
+
+interface RetiredVoices extends Generation {
 	timeout: ReturnType<typeof setTimeout>;
-	verb: Tone.Gain;
-	voices: VoiceSet;
 }

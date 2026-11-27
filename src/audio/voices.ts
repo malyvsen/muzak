@@ -15,124 +15,6 @@ export interface VoiceSet {
 	trigger(event: MusicEvent, time: number): void;
 }
 
-interface Triggerable {
-	triggerAttackRelease(
-		note: string,
-		duration: number,
-		time: number,
-		velocity: number,
-	): void;
-}
-
-function triggerTone(
-	source: Triggerable,
-	midi: number,
-	beats: number,
-	spb: number,
-	time: number,
-	velocity: number,
-): void {
-	source.triggerAttackRelease(
-		Tone.Frequency(midi, "midi").toNote(),
-		beats * spb,
-		time,
-		velocity,
-	);
-}
-
-// Monophonic Tone voices throw on shared start times; track the last time
-// here so a chord routed to one fails fast with the voice name attached.
-function monoVoice(voice: string): (time: number, play: () => void) => void {
-	let last = -Infinity;
-	return (time, play) => {
-		if (!(time > last)) {
-			throw new Error(
-				`Mono voice ${voice} received non-increasing time (${String(time)} <= ${String(last)})`,
-			);
-		}
-		last = time;
-		play();
-	};
-}
-
-// Per-generation trim keeps the shared piano's connections isolated:
-// disposing one generation disconnects only its own trim. A negative level
-// tucks comp under the lead.
-function attachPianoTrim(
-	piano: Tone.Sampler,
-	ctx: VoiceContext,
-	db: number,
-): () => void {
-	const trim = new Tone.Gain(Tone.dbToGain(db));
-	piano.connect(trim);
-	trim.connect(ctx.out);
-	trim.connect(ctx.verb);
-	return () => {
-		piano.disconnect(trim);
-		trim.dispose();
-	};
-}
-
-function createGroove(
-	ctx: VoiceContext,
-	volumes: { clap: number; hat: number; kick: number },
-): { dispose(): void; trigger(event: MusicEvent, time: number): boolean } {
-	const kick = new Tone.MembraneSynth({
-		envelope: { attack: 0.001, decay: 0.3, sustain: 0.1, release: 0.4 },
-		octaves: 6,
-		pitchDecay: 0.02,
-		volume: volumes.kick,
-	});
-	const hat = new Tone.NoiseSynth({
-		envelope: { attack: 0.001, decay: 0.03, sustain: 0 },
-		noise: { type: "white" },
-		volume: volumes.hat,
-	});
-	const clap = new Tone.NoiseSynth({
-		envelope: { attack: 0.001, decay: 0.15, sustain: 0 },
-		noise: { type: "white" },
-		volume: volumes.clap,
-	});
-	const clapFilter = new Tone.Filter(1800, "bandpass");
-	kick.connect(ctx.out);
-	hat.connect(ctx.out);
-	clap.connect(clapFilter);
-	clapFilter.connect(ctx.out);
-	clapFilter.connect(ctx.verb);
-	const kickMono = monoVoice("kick");
-	const hatMono = monoVoice("hat");
-	const clapMono = monoVoice("clap");
-	return {
-		dispose: () => {
-			kick.dispose();
-			hat.dispose();
-			clap.dispose();
-			clapFilter.dispose();
-		},
-		trigger: (event, time) => {
-			if (event.kind === "kick") {
-				kickMono(time, () =>
-					kick.triggerAttackRelease("C1", 0.4, time, event.velocity),
-				);
-				return true;
-			}
-			if (event.kind === "hat") {
-				hatMono(time, () =>
-					hat.triggerAttackRelease("16n", time, event.velocity),
-				);
-				return true;
-			}
-			if (event.kind === "clap") {
-				clapMono(time, () =>
-					clap.triggerAttackRelease("16n", time, event.velocity),
-				);
-				return true;
-			}
-			return false;
-		},
-	};
-}
-
 export function buildPiano(ctx: VoiceContext, piano: Tone.Sampler): VoiceSet {
 	const disposeTrim = attachPianoTrim(piano, ctx, 0);
 	const bassMono = monoVoice("bass");
@@ -431,6 +313,124 @@ export function buildTechno(ctx: VoiceContext): VoiceSet {
 				return;
 			}
 			groove.trigger(event, time);
+		},
+	};
+}
+
+interface Triggerable {
+	triggerAttackRelease(
+		note: string,
+		duration: number,
+		time: number,
+		velocity: number,
+	): void;
+}
+
+function triggerTone(
+	source: Triggerable,
+	midi: number,
+	beats: number,
+	spb: number,
+	time: number,
+	velocity: number,
+): void {
+	source.triggerAttackRelease(
+		Tone.Frequency(midi, "midi").toNote(),
+		beats * spb,
+		time,
+		velocity,
+	);
+}
+
+// Monophonic Tone voices throw on shared start times; track the last time
+// here so a chord routed to one fails fast with the voice name attached.
+function monoVoice(voice: string): (time: number, play: () => void) => void {
+	let last = -Infinity;
+	return (time, play) => {
+		if (!(time > last)) {
+			throw new Error(
+				`Mono voice ${voice} received non-increasing time (${String(time)} <= ${String(last)})`,
+			);
+		}
+		last = time;
+		play();
+	};
+}
+
+// Per-generation trim keeps the shared piano's connections isolated:
+// disposing one generation disconnects only its own trim. A negative level
+// tucks comp under the lead.
+function attachPianoTrim(
+	piano: Tone.Sampler,
+	ctx: VoiceContext,
+	db: number,
+): () => void {
+	const trim = new Tone.Gain(Tone.dbToGain(db));
+	piano.connect(trim);
+	trim.connect(ctx.out);
+	trim.connect(ctx.verb);
+	return () => {
+		piano.disconnect(trim);
+		trim.dispose();
+	};
+}
+
+function createGroove(
+	ctx: VoiceContext,
+	volumes: { clap: number; hat: number; kick: number },
+): { dispose(): void; trigger(event: MusicEvent, time: number): boolean } {
+	const kick = new Tone.MembraneSynth({
+		envelope: { attack: 0.001, decay: 0.3, sustain: 0.1, release: 0.4 },
+		octaves: 6,
+		pitchDecay: 0.02,
+		volume: volumes.kick,
+	});
+	const hat = new Tone.NoiseSynth({
+		envelope: { attack: 0.001, decay: 0.03, sustain: 0 },
+		noise: { type: "white" },
+		volume: volumes.hat,
+	});
+	const clap = new Tone.NoiseSynth({
+		envelope: { attack: 0.001, decay: 0.15, sustain: 0 },
+		noise: { type: "white" },
+		volume: volumes.clap,
+	});
+	const clapFilter = new Tone.Filter(1800, "bandpass");
+	kick.connect(ctx.out);
+	hat.connect(ctx.out);
+	clap.connect(clapFilter);
+	clapFilter.connect(ctx.out);
+	clapFilter.connect(ctx.verb);
+	const kickMono = monoVoice("kick");
+	const hatMono = monoVoice("hat");
+	const clapMono = monoVoice("clap");
+	return {
+		dispose: () => {
+			kick.dispose();
+			hat.dispose();
+			clap.dispose();
+			clapFilter.dispose();
+		},
+		trigger: (event, time) => {
+			if (event.kind === "kick") {
+				kickMono(time, () =>
+					kick.triggerAttackRelease("C1", 0.4, time, event.velocity),
+				);
+				return true;
+			}
+			if (event.kind === "hat") {
+				hatMono(time, () =>
+					hat.triggerAttackRelease("16n", time, event.velocity),
+				);
+				return true;
+			}
+			if (event.kind === "clap") {
+				clapMono(time, () =>
+					clap.triggerAttackRelease("16n", time, event.velocity),
+				);
+				return true;
+			}
+			return false;
 		},
 	};
 }
