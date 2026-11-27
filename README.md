@@ -2,7 +2,7 @@
 
 <img src="src-tauri/icons/icon.png" width="128" alt="Muzak icon">
 
-Generative music box.
+Looping music box.
 
 ## Usage
 

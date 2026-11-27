@@ -146,7 +146,7 @@ export function App() {
 							/>
 						))}
 					</div>
-					<div className="catalog">{`${genre.catalog} · GENERATIVE`}</div>
+					<div className="catalog">{genre.catalog}</div>
 					<div className="viz">
 						<canvas ref={canvasRef} width={500} height={500} />
 						<div ref={orbRef} className="orb" aria-hidden="true" />
