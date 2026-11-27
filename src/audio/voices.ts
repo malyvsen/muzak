@@ -57,14 +57,12 @@ export function buildSonatina(
 ): VoiceSet {
 	const { piano, violin } = samplers;
 	const disposeTrim = attachPianoTrim(piano, ctx, -5);
-	violin.connect(ctx.out);
-	violin.connect(ctx.verb);
+	const disposeViolin = connectSampler(violin, ctx, { verb: true });
 	const bassMono = monoVoice("bass");
 	return {
 		dispose: () => {
 			disposeTrim();
-			violin.disconnect(ctx.out);
-			violin.disconnect(ctx.verb);
+			disposeViolin();
 		},
 		trigger: (event, time) => {
 			if (event.kind !== "tone") {
@@ -101,17 +99,15 @@ export function buildJazz(
 ): VoiceSet {
 	const { bass, piano, trumpet } = samplers;
 	const disposeTrim = attachPianoTrim(piano, ctx, -2);
-	bass.connect(ctx.out);
-	trumpet.connect(ctx.out);
-	trumpet.connect(ctx.verb);
+	const disposeBass = connectSampler(bass, ctx, { verb: false });
+	const disposeTrumpet = connectSampler(trumpet, ctx, { verb: true });
 	const bassMono = monoVoice("bass");
 	const trumpetMono = monoVoice("trumpet");
 	return {
 		dispose: () => {
 			disposeTrim();
-			bass.disconnect(ctx.out);
-			trumpet.disconnect(ctx.out);
-			trumpet.disconnect(ctx.verb);
+			disposeBass();
+			disposeTrumpet();
 		},
 		trigger: (event, time) => {
 			if (event.kind !== "tone") {
@@ -161,9 +157,8 @@ export function buildPop(
 ): VoiceSet {
 	const { cello, piano, violin } = samplers;
 	const disposeTrim = attachPianoTrim(piano, ctx, -5);
-	cello.connect(ctx.out);
-	violin.connect(ctx.out);
-	violin.connect(ctx.verb);
+	const disposeCello = connectSampler(cello, ctx, { verb: false });
+	const disposeViolin = connectSampler(violin, ctx, { verb: true });
 	// Soft electronic groove under the classical voices, quieter than techno.
 	const groove = createGroove(ctx, {
 		clap: -18,
@@ -174,9 +169,8 @@ export function buildPop(
 	return {
 		dispose: () => {
 			disposeTrim();
-			cello.disconnect(ctx.out);
-			violin.disconnect(ctx.out);
-			violin.disconnect(ctx.verb);
+			disposeCello();
+			disposeViolin();
 			groove.dispose();
 		},
 		trigger: (event, time) => {
@@ -357,6 +351,25 @@ function monoVoice(voice: string): (time: number, play: () => void) => void {
 	};
 }
 
+// Shared samplers stay owned by the cache: connect here, disconnect on
+// dispose. `verb: true` routes to both buses, otherwise dry only.
+function connectSampler(
+	sampler: Tone.Sampler,
+	ctx: VoiceContext,
+	opts: { verb: boolean },
+): () => void {
+	sampler.connect(ctx.out);
+	if (opts.verb) {
+		sampler.connect(ctx.verb);
+	}
+	return () => {
+		sampler.disconnect(ctx.out);
+		if (opts.verb) {
+			sampler.disconnect(ctx.verb);
+		}
+	};
+}
+
 // Per-generation trim keeps the shared piano's connections isolated:
 // disposing one generation disconnects only its own trim. A negative level
 // tucks comp under the lead.
@@ -378,7 +391,7 @@ function attachPianoTrim(
 function createGroove(
 	ctx: VoiceContext,
 	volumes: { clap: number; hat: number; kick: number },
-): { dispose(): void; trigger(event: MusicEvent, time: number): boolean } {
+): { dispose(): void; trigger(event: MusicEvent, time: number): void } {
 	const kick = new Tone.MembraneSynth({
 		envelope: { attack: 0.001, decay: 0.3, sustain: 0.1, release: 0.4 },
 		octaves: 6,
@@ -416,21 +429,20 @@ function createGroove(
 				kickMono(time, () =>
 					kick.triggerAttackRelease("C1", 0.4, time, event.velocity),
 				);
-				return true;
+				return;
 			}
 			if (event.kind === "hat") {
 				hatMono(time, () =>
 					hat.triggerAttackRelease("16n", time, event.velocity),
 				);
-				return true;
+				return;
 			}
 			if (event.kind === "clap") {
 				clapMono(time, () =>
 					clap.triggerAttackRelease("16n", time, event.velocity),
 				);
-				return true;
+				return;
 			}
-			return false;
 		},
 	};
 }
