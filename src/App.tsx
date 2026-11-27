@@ -1,6 +1,6 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { CSSProperties, MouseEvent as ReactMouseEvent } from "react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Engine } from "./audio/engine";
 import { type GenreId, genreById, genres, neighborGenre } from "./audio/genres";
 import {
@@ -11,7 +11,7 @@ import {
 } from "./visualizer";
 
 export function App() {
-	const [engine] = useState(() => new Engine());
+	const engine = useMemo(() => new Engine(), []);
 	const canvasRef = useRef<HTMLCanvasElement | null>(null);
 	const orbRef = useRef<HTMLDivElement | null>(null);
 	const vizRef = useRef<VisualState | null>(null);
@@ -213,6 +213,7 @@ export function App() {
 	);
 }
 
+// Suzhou numerals for the volume readout.
 const SUZHOU = ["〇", "〡", "〢", "〣", "〤", "〥", "〦", "〧", "〨", "〩"];
 
 function warnWindow(action: string, error: unknown): void {

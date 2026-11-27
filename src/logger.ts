@@ -10,7 +10,8 @@ import {
 type ConsoleMethod = "log" | "debug" | "info" | "warn" | "error";
 
 // Mirror console output into the Rust log while keeping devtools output.
-// Plugin rejections are swallowed so importing this module is safe outside Tauri.
+// Plugin rejections are swallowed because the original console.* already
+// emitted to devtools, so importing this module is safe outside Tauri.
 export function initLogging(): void {
 	attachConsole().catch(() => {});
 	// The plugin has no `log` level, so `console.log` maps to `trace`.

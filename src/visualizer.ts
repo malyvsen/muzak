@@ -65,9 +65,9 @@ export function drawRing(
 	ctx.lineCap = "round";
 	for (const [index, level] of levels.entries()) {
 		const angle = (index / levels.length) * Math.PI * 2 - Math.PI / 2;
-		const tip = BAR_INNER + REST_BAR + level * BAR_SPAN;
-		const x1 = center + Math.cos(angle) * BAR_INNER;
-		const y1 = center + Math.sin(angle) * BAR_INNER;
+		const tip = BAR_START_RADIUS + BAR_BASE_LENGTH + level * BAR_LENGTH_RANGE;
+		const x1 = center + Math.cos(angle) * BAR_START_RADIUS;
+		const y1 = center + Math.sin(angle) * BAR_START_RADIUS;
 		const x2 = center + Math.cos(angle) * tip;
 		const y2 = center + Math.sin(angle) * tip;
 		ctx.lineWidth = index % BARS_PER_SEMITONE === 0 ? 5 : 3;
@@ -177,10 +177,12 @@ export function pitchClassPosition(frequencyHz: number): number {
 	return ((semitonesFromA % PITCH_CLASSES) + PITCH_CLASSES) % PITCH_CLASSES;
 }
 
-const REST_BAR = 6;
-const BAR_SPAN = 44;
+const BAR_BASE_LENGTH = 6;
+const BAR_LENGTH_RANGE = 44;
 const GUIDE_RADIUS = 154;
-const BAR_INNER = 168;
+const BAR_START_RADIUS = 168;
+
+const SMOOTHING = 0.25;
 
 const MIN_FOLD_HZ = 25;
 const FOLDED_FLOOR_DB = -90;
@@ -218,5 +220,5 @@ function easeBars(bars: number[], targets: readonly number[]): void {
 }
 
 function approach(current: number, target: number): number {
-	return current + (target - current) * 0.25;
+	return current + (target - current) * SMOOTHING;
 }
