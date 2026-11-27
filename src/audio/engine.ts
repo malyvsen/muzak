@@ -3,10 +3,20 @@ import { type MusicEvent, orderEventsByTime } from "./compositions";
 import { type Genre, type GenreId, genreById } from "./genres";
 import { LOOP_BEATS, mulberry32, patternForGenre, type Rng } from "./patterns";
 import { ensureAllSamplers, ensureSampler } from "./samplerCache";
+import {
+	buildAmbient,
+	buildJazz,
+	buildPiano,
+	buildPop,
+	buildSonatina,
+	buildTechno,
+	type VoiceSet,
+} from "./voices";
 
-// Long enough for sampler releases (≤1 s) and the 4 s ambient pad release
-// to ring out; anything left after that is inaudible reverb tail.
-export const RETIRED_TAIL_MS = 5000;
+// Retired generations fade fast, then dispose after the tail so releases
+// ring out; anything left after that is inaudible reverb tail.
+export const SWITCH_FADE_SECONDS = 0.2;
+export const RETIRED_TAIL_MS = 500;
 
 export class Engine {
 	private analysers: {
@@ -15,6 +25,8 @@ export class Engine {
 	} | null = null;
 	private generation = 0;
 	private genreId: GenreId = "ambient";
+	private live: { out: Tone.Gain; verb: Tone.Gain; voices: VoiceSet } | null =
+		null;
 	private loop: Tone.Loop | null = null;
 	private master: Tone.Gain | null = null;
 	private playing = false;
@@ -22,7 +34,6 @@ export class Engine {
 	private reverb: Tone.Reverb | null = null;
 	private rng: Rng = mulberry32((Math.random() * 2 ** 31) | 0);
 	private transportRunning = false;
-	private voices: VoiceSet | null = null;
 	private volume = 70;
 
 	async start(): Promise<void> {
@@ -146,6 +157,11 @@ export class Engine {
 			throw new Error("Audio graph not ready");
 		}
 		const spb = 60 / genre.bpm;
+		const out = new Tone.Gain(1);
+		const verb = new Tone.Gain(1);
+		out.connect(master);
+		verb.connect(reverb);
+		const ctx = { out, spb, verb };
 		let voices: VoiceSet;
 		switch (genre.id) {
 			case "sonatina": {
@@ -153,12 +169,12 @@ export class Engine {
 					ensureSampler("piano"),
 					ensureSampler("violin"),
 				]);
-				voices = buildSonatina(master, reverb, spb, { piano, violin });
+				voices = buildSonatina(ctx, { piano, violin });
 				break;
 			}
 			case "nocturne": {
 				const piano = await ensureSampler("piano");
-				voices = buildPiano(master, reverb, spb, piano);
+				voices = buildPiano(ctx, piano);
 				break;
 			}
 			case "jazz": {
@@ -167,7 +183,7 @@ export class Engine {
 					ensureSampler("bass"),
 					ensureSampler("trumpet"),
 				]);
-				voices = buildJazz(master, reverb, spb, {
+				voices = buildJazz(ctx, {
 					bass,
 					piano,
 					trumpet,
@@ -175,11 +191,11 @@ export class Engine {
 				break;
 			}
 			case "ambient": {
-				voices = buildAmbient(master, reverb, spb);
+				voices = buildAmbient(ctx);
 				break;
 			}
 			case "techno": {
-				voices = buildTechno(master, reverb, spb);
+				voices = buildTechno(ctx);
 				break;
 			}
 			case "pop": {
@@ -188,7 +204,7 @@ export class Engine {
 					ensureSampler("piano"),
 					ensureSampler("violin"),
 				]);
-				voices = buildPop(master, reverb, spb, { cello, piano, violin });
+				voices = buildPop(ctx, { cello, piano, violin });
 				break;
 			}
 			default: {
@@ -216,8 +232,12 @@ export class Engine {
 			dispose: () => {
 				loop.dispose();
 				voices.dispose();
+				out.dispose();
+				verb.dispose();
 			},
 			loop,
+			out,
+			verb,
 			voices,
 		};
 	}
@@ -229,7 +249,11 @@ export class Engine {
 		// this is usually a no-op.
 		this.stopLoopScheduling();
 		this.disposeCurrentVoices();
-		this.voices = prepared.voices;
+		this.live = {
+			out: prepared.out,
+			verb: prepared.verb,
+			voices: prepared.voices,
+		};
 		this.loop = prepared.loop;
 		transport.bpm.value = prepared.bpm;
 		if (this.transportRunning) {
@@ -250,27 +274,42 @@ export class Engine {
 	}
 
 	private disposeCurrentVoices(): void {
-		this.voices?.dispose();
-		this.voices = null;
+		this.live?.voices.dispose();
+		this.live?.out.dispose();
+		this.live?.verb.dispose();
+		this.live = null;
 	}
 
 	private retireCurrentVoices(): void {
-		const voices = this.voices;
-		this.voices = null;
-		if (voices === null) {
+		const live = this.live;
+		this.live = null;
+		if (live === null) {
 			return;
 		}
+		live.out.gain.rampTo(0, SWITCH_FADE_SECONDS);
+		live.verb.gain.rampTo(0, SWITCH_FADE_SECONDS);
 		const timeout = setTimeout(() => {
-			voices.dispose();
-			this.retired = this.retired.filter((entry) => entry.voices !== voices);
+			live.voices.dispose();
+			live.out.dispose();
+			live.verb.dispose();
+			this.retired = this.retired.filter(
+				(entry) => entry.voices !== live.voices,
+			);
 		}, RETIRED_TAIL_MS);
-		this.retired.push({ timeout, voices });
+		this.retired.push({
+			out: live.out,
+			timeout,
+			verb: live.verb,
+			voices: live.voices,
+		});
 	}
 
 	private flushRetired(): void {
 		for (const entry of this.retired) {
 			clearTimeout(entry.timeout);
 			entry.voices.dispose();
+			entry.out.dispose();
+			entry.verb.dispose();
 		}
 		this.retired = [];
 	}
@@ -299,439 +338,18 @@ export function dispatchEvents(
 	}
 }
 
-export interface VoiceSet {
-	dispose(): void;
-	trigger(event: MusicEvent, time: number): void;
-}
-
 interface PreparedGenre {
 	bpm: number;
 	dispose(): void;
 	loop: Tone.Loop;
+	out: Tone.Gain;
+	verb: Tone.Gain;
 	voices: VoiceSet;
 }
 
 interface RetiredVoices {
+	out: Tone.Gain;
 	timeout: ReturnType<typeof setTimeout>;
+	verb: Tone.Gain;
 	voices: VoiceSet;
-}
-
-interface Triggerable {
-	triggerAttackRelease(
-		note: string,
-		duration: number,
-		time: number,
-		velocity: number,
-	): void;
-}
-
-function triggerTone(
-	source: Triggerable,
-	midi: number,
-	beats: number,
-	spb: number,
-	time: number,
-	velocity: number,
-): void {
-	source.triggerAttackRelease(
-		Tone.Frequency(midi, "midi").toNote(),
-		beats * spb,
-		time,
-		velocity,
-	);
-}
-
-// Monophonic Tone voices throw on shared start times; track the last time
-// here so a chord routed to one fails fast with the voice name attached.
-function monoVoice(voice: string): (time: number, play: () => void) => void {
-	let last = -Infinity;
-	return (time, play) => {
-		if (!(time > last)) {
-			throw new Error(
-				`Mono voice ${voice} received non-increasing time (${String(time)} <= ${String(last)})`,
-			);
-		}
-		last = time;
-		play();
-	};
-}
-
-// Per-generation trim keeps the shared piano's connections isolated:
-// disposing one generation disconnects only its own trim. A negative level
-// tucks comp under the lead.
-function attachPianoTrim(
-	piano: Tone.Sampler,
-	master: Tone.Gain,
-	reverb: Tone.Reverb,
-	db: number,
-): () => void {
-	const trim = new Tone.Gain(Tone.dbToGain(db));
-	piano.connect(trim);
-	trim.connect(master);
-	trim.connect(reverb);
-	return () => {
-		piano.disconnect(trim);
-		trim.dispose();
-	};
-}
-
-function createGroove(
-	master: Tone.Gain,
-	reverb: Tone.Reverb,
-	volumes: { clap: number; hat: number; kick: number },
-): { dispose(): void; trigger(event: MusicEvent, time: number): boolean } {
-	const kick = new Tone.MembraneSynth({
-		envelope: { attack: 0.001, decay: 0.3, sustain: 0.1, release: 0.4 },
-		octaves: 6,
-		pitchDecay: 0.02,
-		volume: volumes.kick,
-	});
-	const hat = new Tone.NoiseSynth({
-		envelope: { attack: 0.001, decay: 0.03, sustain: 0 },
-		noise: { type: "white" },
-		volume: volumes.hat,
-	});
-	const clap = new Tone.NoiseSynth({
-		envelope: { attack: 0.001, decay: 0.15, sustain: 0 },
-		noise: { type: "white" },
-		volume: volumes.clap,
-	});
-	const clapFilter = new Tone.Filter(1800, "bandpass");
-	kick.connect(master);
-	hat.connect(master);
-	clap.connect(clapFilter);
-	clapFilter.connect(master);
-	clapFilter.connect(reverb);
-	const kickMono = monoVoice("kick");
-	const hatMono = monoVoice("hat");
-	const clapMono = monoVoice("clap");
-	return {
-		dispose: () => {
-			kick.dispose();
-			hat.dispose();
-			clap.dispose();
-			clapFilter.dispose();
-		},
-		trigger: (event, time) => {
-			if (event.kind === "kick") {
-				kickMono(time, () =>
-					kick.triggerAttackRelease("C1", 0.4, time, event.velocity),
-				);
-				return true;
-			}
-			if (event.kind === "hat") {
-				hatMono(time, () =>
-					hat.triggerAttackRelease("16n", time, event.velocity),
-				);
-				return true;
-			}
-			if (event.kind === "clap") {
-				clapMono(time, () =>
-					clap.triggerAttackRelease("16n", time, event.velocity),
-				);
-				return true;
-			}
-			return false;
-		},
-	};
-}
-
-export function buildPiano(
-	master: Tone.Gain,
-	reverb: Tone.Reverb,
-	spb: number,
-	piano: Tone.Sampler,
-): VoiceSet {
-	const disposeTrim = attachPianoTrim(piano, master, reverb, 0);
-	const bassMono = monoVoice("bass");
-	return {
-		dispose: () => {
-			disposeTrim();
-		},
-		trigger: (event, time) => {
-			if (event.kind !== "tone") {
-				return;
-			}
-			if (event.voice === "bass") {
-				bassMono(time, () =>
-					triggerTone(
-						piano,
-						event.midi,
-						event.duration,
-						spb,
-						time,
-						event.velocity,
-					),
-				);
-				return;
-			}
-			triggerTone(piano, event.midi, event.duration, spb, time, event.velocity);
-		},
-	};
-}
-
-export function buildSonatina(
-	master: Tone.Gain,
-	reverb: Tone.Reverb,
-	spb: number,
-	samplers: { piano: Tone.Sampler; violin: Tone.Sampler },
-): VoiceSet {
-	const { piano, violin } = samplers;
-	const disposeTrim = attachPianoTrim(piano, master, reverb, -5);
-	violin.connect(master);
-	violin.connect(reverb);
-	const bassMono = monoVoice("bass");
-	return {
-		dispose: () => {
-			disposeTrim();
-			violin.disconnect(master);
-			violin.disconnect(reverb);
-		},
-		trigger: (event, time) => {
-			if (event.kind !== "tone") {
-				return;
-			}
-			if (event.voice === "bass") {
-				bassMono(time, () =>
-					triggerTone(
-						piano,
-						event.midi,
-						event.duration,
-						spb,
-						time,
-						event.velocity,
-					),
-				);
-				return;
-			}
-			triggerTone(
-				violin,
-				event.midi,
-				event.duration,
-				spb,
-				time,
-				event.velocity,
-			);
-		},
-	};
-}
-
-export function buildJazz(
-	master: Tone.Gain,
-	reverb: Tone.Reverb,
-	spb: number,
-	samplers: { bass: Tone.Sampler; piano: Tone.Sampler; trumpet: Tone.Sampler },
-): VoiceSet {
-	const { bass, piano, trumpet } = samplers;
-	const disposeTrim = attachPianoTrim(piano, master, reverb, -2);
-	bass.connect(master);
-	trumpet.connect(master);
-	trumpet.connect(reverb);
-	const bassMono = monoVoice("bass");
-	const trumpetMono = monoVoice("trumpet");
-	return {
-		dispose: () => {
-			disposeTrim();
-			bass.disconnect(master);
-			trumpet.disconnect(master);
-			trumpet.disconnect(reverb);
-		},
-		trigger: (event, time) => {
-			if (event.kind !== "tone") {
-				return;
-			}
-			if (event.voice === "bass") {
-				bassMono(time, () =>
-					triggerTone(
-						bass,
-						event.midi,
-						event.duration,
-						spb,
-						time,
-						event.velocity,
-					),
-				);
-				return;
-			}
-			if (event.voice === "trumpet") {
-				trumpetMono(time, () =>
-					triggerTone(
-						trumpet,
-						event.midi,
-						event.duration,
-						spb,
-						time,
-						event.velocity,
-					),
-				);
-				return;
-			}
-			triggerTone(piano, event.midi, event.duration, spb, time, event.velocity);
-		},
-	};
-}
-
-export function buildPop(
-	master: Tone.Gain,
-	reverb: Tone.Reverb,
-	spb: number,
-	samplers: { cello: Tone.Sampler; piano: Tone.Sampler; violin: Tone.Sampler },
-): VoiceSet {
-	const { cello, piano, violin } = samplers;
-	const disposeTrim = attachPianoTrim(piano, master, reverb, -5);
-	cello.connect(master);
-	violin.connect(master);
-	violin.connect(reverb);
-	// Soft electronic groove under the classical voices, quieter than techno.
-	const groove = createGroove(master, reverb, {
-		clap: -18,
-		hat: -24,
-		kick: -12,
-	});
-	const bassMono = monoVoice("bass");
-	return {
-		dispose: () => {
-			disposeTrim();
-			cello.disconnect(master);
-			violin.disconnect(master);
-			violin.disconnect(reverb);
-			groove.dispose();
-		},
-		trigger: (event, time) => {
-			if (event.kind === "tone") {
-				if (event.voice === "bass") {
-					bassMono(time, () =>
-						triggerTone(
-							cello,
-							event.midi,
-							event.duration,
-							spb,
-							time,
-							event.velocity,
-						),
-					);
-					return;
-				}
-				if (event.voice === "pad") {
-					triggerTone(
-						piano,
-						event.midi,
-						event.duration,
-						spb,
-						time,
-						event.velocity,
-					);
-					return;
-				}
-				triggerTone(
-					violin,
-					event.midi,
-					event.duration,
-					spb,
-					time,
-					event.velocity,
-				);
-				return;
-			}
-			groove.trigger(event, time);
-		},
-	};
-}
-
-export function buildAmbient(
-	master: Tone.Gain,
-	reverb: Tone.Reverb,
-	spb: number,
-): VoiceSet {
-	const pad = new Tone.PolySynth(Tone.Synth, {
-		envelope: { attack: 1.5, decay: 1.5, sustain: 0.8, release: 4 },
-		oscillator: { type: "sine" },
-		volume: -14,
-	});
-	const lead = new Tone.PolySynth(Tone.Synth, {
-		envelope: { attack: 0.05, decay: 0.5, sustain: 0.3, release: 2 },
-		oscillator: { type: "sine" },
-		volume: -16,
-	});
-	pad.connect(master);
-	pad.connect(reverb);
-	lead.connect(master);
-	lead.connect(reverb);
-	return {
-		dispose: () => {
-			pad.dispose();
-			lead.dispose();
-		},
-		trigger: (event, time) => {
-			if (event.kind !== "tone") {
-				return;
-			}
-			const synth = event.voice === "pad" ? pad : lead;
-			triggerTone(synth, event.midi, event.duration, spb, time, event.velocity);
-		},
-	};
-}
-
-export function buildTechno(
-	master: Tone.Gain,
-	reverb: Tone.Reverb,
-	spb: number,
-): VoiceSet {
-	const bass = new Tone.MonoSynth({
-		envelope: { attack: 0.005, decay: 0.15, sustain: 0.4, release: 0.2 },
-		filter: { Q: 4, rolloff: -24, type: "lowpass" },
-		filterEnvelope: { attack: 0.005, decay: 0.1, sustain: 0.3, release: 0.2 },
-		oscillator: { type: "sawtooth" },
-		volume: -12,
-	});
-	// Stabs are three-note chords sharing one time; a monophonic Synth would
-	// throw its strictly-greater start-time assert on the second note.
-	const stab = new Tone.PolySynth(Tone.Synth, {
-		envelope: { attack: 0.005, decay: 0.12, sustain: 0, release: 0.1 },
-		oscillator: { type: "square" },
-		volume: -14,
-	});
-	const groove = createGroove(master, reverb, {
-		clap: -14,
-		hat: -20,
-		kick: -8,
-	});
-	bass.connect(master);
-	stab.connect(master);
-	stab.connect(reverb);
-	const bassMono = monoVoice("bass");
-	return {
-		dispose: () => {
-			bass.dispose();
-			stab.dispose();
-			groove.dispose();
-		},
-		trigger: (event, time) => {
-			if (event.kind === "tone") {
-				if (event.voice === "bass") {
-					bassMono(time, () =>
-						triggerTone(
-							bass,
-							event.midi,
-							event.duration,
-							spb,
-							time,
-							event.velocity,
-						),
-					);
-					return;
-				}
-				triggerTone(
-					stab,
-					event.midi,
-					event.duration,
-					spb,
-					time,
-					event.velocity,
-				);
-				return;
-			}
-			groove.trigger(event, time);
-		},
-	};
 }

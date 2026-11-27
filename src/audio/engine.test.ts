@@ -2,16 +2,10 @@ import type * as Tone from "tone";
 import { beforeEach, describe, expect, type Mock, test, vi } from "vitest";
 import type { MusicEvent, Voice } from "./compositions";
 import {
-	buildAmbient,
-	buildJazz,
-	buildPiano,
-	buildPop,
-	buildSonatina,
-	buildTechno,
 	dispatchEvents,
 	Engine,
 	RETIRED_TAIL_MS,
-	type VoiceSet,
+	SWITCH_FADE_SECONDS,
 	volumeToDb,
 } from "./engine";
 import { type GenreId, genres } from "./genres";
@@ -23,13 +17,22 @@ import {
 	popPattern,
 } from "./patterns";
 import type { SampleInstrument } from "./samples";
+import {
+	buildAmbient,
+	buildJazz,
+	buildPiano,
+	buildPop,
+	buildSonatina,
+	buildTechno,
+	type VoiceSet,
+} from "./voices";
 
 interface FakeNode {
 	connect: Mock;
 	disconnect: Mock;
 	dispose: Mock;
 	fan: Mock;
-	gain: { value: number };
+	gain: { rampTo: Mock; value: number };
 	start: Mock;
 	stop: Mock;
 	triggerAttackRelease: Mock;
@@ -73,7 +76,7 @@ vi.mock("tone", async (importOriginal) => {
 					}
 				}
 			});
-			gain = { value: 1 };
+			gain = { rampTo: vi.fn(), value: 1 };
 			constructor(...args: unknown[]) {
 				if (kind === "Gain" && typeof args[0] === "number") {
 					this.gain.value = args[0];
@@ -365,14 +368,26 @@ describe("Engine", () => {
 		vi.useFakeTimers();
 		try {
 			const engine = await startEngine("nocturne");
-			const trimsBefore = nodesOf("Gain").length;
+			const gainsBefore = nodesOf("Gain");
+			const oldOut = gainsBefore[1];
+			const oldVerb = gainsBefore[2];
+			const gainsCountBefore = gainsBefore.length;
 			await engine.setGenre("jazz");
 			expect(pianoSampler.dispose).not.toHaveBeenCalled();
 			expect(bassSampler.dispose).not.toHaveBeenCalled();
 			expect(trumpetSampler.dispose).not.toHaveBeenCalled();
 			// Old voices ring out: nothing disconnected synchronously.
 			expect(pianoSampler.disconnect).not.toHaveBeenCalled();
-			expect(nodesOf("Gain").length).toBeGreaterThan(trimsBefore);
+			expect(nodesOf("Gain").length).toBeGreaterThan(gainsCountBefore);
+			// Old buses fade fast; the live buses never ramp.
+			expect(oldOut?.gain.rampTo).toHaveBeenCalledWith(0, SWITCH_FADE_SECONDS);
+			expect(oldVerb?.gain.rampTo).toHaveBeenCalledWith(0, SWITCH_FADE_SECONDS);
+			const liveGains = nodesOf("Gain").slice(gainsCountBefore);
+			expect(liveGains.length).toBeGreaterThan(0);
+			for (const node of liveGains) {
+				expect(node.gain.rampTo).not.toHaveBeenCalled();
+			}
+			expect(gainsBefore[0]?.gain.rampTo).not.toHaveBeenCalled();
 			// Live loop keeps playing with the new BPM.
 			expect(toneFakes.transport.bpm.value).toBe(92);
 			expect(liveLoops()).toHaveLength(1);
@@ -381,6 +396,8 @@ describe("Engine", () => {
 			expect(pianoSampler.dispose).not.toHaveBeenCalled();
 			expect(bassSampler.dispose).not.toHaveBeenCalled();
 			expect(trumpetSampler.dispose).not.toHaveBeenCalled();
+			expect(oldOut?.dispose).toHaveBeenCalled();
+			expect(oldVerb?.dispose).toHaveBeenCalled();
 		} finally {
 			vi.useRealTimers();
 		}
@@ -471,20 +488,37 @@ describe("Engine", () => {
 		try {
 			const engine = await startEngine("nocturne");
 			const gainsBefore = nodesOf("Gain");
-			// Master plus one nocturne trim.
-			expect(gainsBefore).toHaveLength(2);
+			// Master plus out, verb, and one nocturne trim.
+			expect(gainsBefore).toHaveLength(4);
 			const firstTrim = gainsBefore[gainsBefore.length - 1];
+			const firstOut = gainsBefore[1];
+			const firstVerb = gainsBefore[2];
 
 			await engine.setGenre("techno");
 			expect(toneFakes.transport.bpm.value).toBe(128);
 			await engine.setGenre("nocturne");
 			expect(toneFakes.transport.bpm.value).toBe(58);
 
-			const trims = nodesOf("Gain");
-			// Master plus the retired first trim plus the new live trim.
-			expect(trims).toHaveLength(3);
-			const liveTrim = trims[trims.length - 1];
+			const gains = nodesOf("Gain");
+			// Master plus retired nocturne (out, verb, trim) plus retired
+			// techno (out, verb) plus the new live nocturne (out, verb, trim).
+			expect(gains).toHaveLength(9);
+			const liveTrim = gains[gains.length - 1];
+			const liveOut = gains[gains.length - 3];
+			const liveVerb = gains[gains.length - 2];
 			expect(liveTrim).not.toBe(firstTrim);
+
+			// Retired buses fade; the live buses never ramp.
+			expect(firstOut?.gain.rampTo).toHaveBeenCalledWith(
+				0,
+				SWITCH_FADE_SECONDS,
+			);
+			expect(firstVerb?.gain.rampTo).toHaveBeenCalledWith(
+				0,
+				SWITCH_FADE_SECONDS,
+			);
+			expect(liveOut?.gain.rampTo).not.toHaveBeenCalled();
+			expect(liveVerb?.gain.rampTo).not.toHaveBeenCalled();
 
 			// Firing the first generation's tail must not touch the live one.
 			await vi.advanceTimersByTimeAsync(RETIRED_TAIL_MS);
@@ -492,6 +526,8 @@ describe("Engine", () => {
 			expect(pianoSampler.disconnect).toHaveBeenCalledWith(firstTrim);
 			expect(pianoSampler.disconnect).not.toHaveBeenCalledWith(liveTrim);
 			expect(liveTrim?.dispose).not.toHaveBeenCalled();
+			expect(liveOut?.dispose).not.toHaveBeenCalled();
+			expect(liveVerb?.dispose).not.toHaveBeenCalled();
 
 			expect(liveLoops()).toHaveLength(1);
 			expect(toneFakes.transport.bpm.value).toBe(58);
@@ -499,6 +535,8 @@ describe("Engine", () => {
 			vi.useRealTimers();
 			// Flushing on stop disposes the live voices immediately.
 			expect(liveTrim?.dispose).toHaveBeenCalled();
+			expect(liveOut?.dispose).toHaveBeenCalled();
+			expect(liveVerb?.dispose).toHaveBeenCalled();
 		} finally {
 			vi.useRealTimers();
 		}
@@ -560,11 +598,12 @@ describe("Engine", () => {
 
 describe("voices", () => {
 	const spb = 0.5;
-	const master = {} as Tone.Gain;
-	const reverb = {} as Tone.Reverb;
+	const out = {} as Tone.Gain;
+	const verb = {} as Tone.Gain;
+	const ctx = { out, spb, verb };
 
 	test("piano lead plays through the piano sampler", () => {
-		const voices = buildPiano(master, reverb, spb, toSampler(pianoSampler));
+		const voices = buildPiano(ctx, toSampler(pianoSampler));
 		voices.trigger(toneEvent(60, "lead"), 12.5);
 		expect(pianoSampler.triggerAttackRelease).toHaveBeenCalledTimes(1);
 		expect(pianoSampler.triggerAttackRelease).toHaveBeenCalledWith(
@@ -587,7 +626,7 @@ describe("voices", () => {
 	});
 
 	test("piano voices play both registers through the shared sampler", () => {
-		const voices = buildPiano(master, reverb, spb, toSampler(pianoSampler));
+		const voices = buildPiano(ctx, toSampler(pianoSampler));
 		voices.trigger(toneEvent(60, "lead"), 12.5);
 		voices.trigger(toneEvent(48, "bass"), 12.5);
 		expect(pianoSampler.triggerAttackRelease).toHaveBeenCalledTimes(2);
@@ -600,8 +639,8 @@ describe("voices", () => {
 	});
 
 	test("each piano generation owns a distinct trim", () => {
-		const first = buildPiano(master, reverb, spb, toSampler(pianoSampler));
-		const second = buildPiano(master, reverb, spb, toSampler(pianoSampler));
+		const first = buildPiano(ctx, toSampler(pianoSampler));
+		const second = buildPiano(ctx, toSampler(pianoSampler));
 		const trims = nodesOf("Gain");
 		expect(trims).toHaveLength(2);
 		expect(trims[0]).not.toBe(trims[1]);
@@ -620,13 +659,13 @@ describe("voices", () => {
 	});
 
 	test("piano trim runs at unity gain", () => {
-		buildPiano(master, reverb, spb, toSampler(pianoSampler));
+		buildPiano(ctx, toSampler(pianoSampler));
 		const trims = nodesOf("Gain").map((node) => node.gain.value);
 		expect(trims).toContainEqual(expect.closeTo(1, 5));
 	});
 
 	test("sonatina bass and lead reach piano and violin", () => {
-		const voices = buildSonatina(master, reverb, spb, {
+		const voices = buildSonatina(ctx, {
 			piano: toSampler(pianoSampler),
 			violin: toSampler(violinSampler),
 		});
@@ -662,7 +701,7 @@ describe("voices", () => {
 	});
 
 	test("sonatina accompaniment plays 5 dB under the violin lead", () => {
-		buildSonatina(master, reverb, spb, {
+		buildSonatina(ctx, {
 			piano: toSampler(pianoSampler),
 			violin: toSampler(violinSampler),
 		});
@@ -671,7 +710,7 @@ describe("voices", () => {
 	});
 
 	test("jazz bass, comp, and horn each reach their own sampler", () => {
-		const voices = buildJazz(master, reverb, spb, {
+		const voices = buildJazz(ctx, {
 			bass: toSampler(bassSampler),
 			piano: toSampler(pianoSampler),
 			trumpet: toSampler(trumpetSampler),
@@ -734,7 +773,7 @@ describe("voices", () => {
 	});
 
 	test("a real jazz loop routes bass, comp, and lead to its sampler", () => {
-		const voices = buildJazz(master, reverb, spb, {
+		const voices = buildJazz(ctx, {
 			bass: toSampler(bassSampler),
 			piano: toSampler(pianoSampler),
 			trumpet: toSampler(trumpetSampler),
@@ -764,7 +803,7 @@ describe("voices", () => {
 	});
 
 	test("jazz comp plays 2 dB under the trumpet lead", () => {
-		buildJazz(master, reverb, spb, {
+		buildJazz(ctx, {
 			bass: toSampler(bassSampler),
 			piano: toSampler(pianoSampler),
 			trumpet: toSampler(trumpetSampler),
@@ -774,7 +813,7 @@ describe("voices", () => {
 	});
 
 	test("a real pop loop routes cello, piano, and violin to its sampler", () => {
-		const voices = buildPop(master, reverb, spb, {
+		const voices = buildPop(ctx, {
 			cello: toSampler(celloSampler),
 			piano: toSampler(pianoSampler),
 			violin: toSampler(violinSampler),
@@ -944,7 +983,7 @@ describe("voices", () => {
 	});
 
 	test("ambient and techno keep their synthesized voices", () => {
-		const ambient = buildAmbient(master, reverb, spb);
+		const ambient = buildAmbient(ctx);
 		ambient.trigger(toneEvent(72, "pad"), 0);
 		expect(pianoSampler.triggerAttackRelease).not.toHaveBeenCalled();
 		expect(
@@ -954,7 +993,7 @@ describe("voices", () => {
 		).toBe(true);
 		ambient.dispose();
 
-		const techno = buildTechno(master, reverb, spb);
+		const techno = buildTechno(ctx);
 		techno.trigger(toneEvent(33, "bass"), 0);
 		techno.trigger({ kind: "kick", time: 0, velocity: 0.9 }, 0);
 		expect(pianoSampler.triggerAttackRelease).not.toHaveBeenCalled();
@@ -967,7 +1006,7 @@ describe("voices", () => {
 	});
 
 	test("techno clap reaches only the clap voice", () => {
-		const techno = buildTechno(master, reverb, spb);
+		const techno = buildTechno(ctx);
 		techno.trigger({ kind: "clap", time: 1, velocity: 0.8 }, 5);
 		const noises = nodesOf("NoiseSynth");
 		expect(noises).toHaveLength(2);
@@ -993,7 +1032,7 @@ describe("voices", () => {
 	});
 
 	test("techno drums pass velocity through", () => {
-		const techno = buildTechno(master, reverb, spb);
+		const techno = buildTechno(ctx);
 		techno.trigger({ kind: "hat", time: 0.5, velocity: 0.75 }, 7);
 		expect(
 			nodesOf("NoiseSynth").some((node) =>
@@ -1014,7 +1053,7 @@ describe("voices", () => {
 	test("techno stab chords dispatch without breaking mono start-time order", () => {
 		for (let seed = 0; seed < 20; seed += 1) {
 			toneFakes.nodes.length = 0;
-			const techno = buildTechno(master, reverb, spb);
+			const techno = buildTechno(ctx);
 			const events = patternForGenre("techno")(mulberry32(seed));
 			expect(() => dispatchEvents(techno, events, 100, spb)).not.toThrow();
 			for (const kind of toneFakes.monoKinds) {
@@ -1027,7 +1066,7 @@ describe("voices", () => {
 	});
 
 	test("techno dispose tears down the clap chain", () => {
-		const techno = buildTechno(master, reverb, spb);
+		const techno = buildTechno(ctx);
 		const noises = nodesOf("NoiseSynth");
 		expect(noises).toHaveLength(2);
 		const filters = nodesOf("Filter");
