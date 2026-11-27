@@ -3,9 +3,9 @@ import {
 	compositionForGenre,
 	type MusicEvent,
 	orderEventsByTime,
-	type Voice,
 } from "./compositions";
 import type { GenreId } from "./genres";
+import type { VoiceSet } from "./voices";
 
 const ids: GenreId[] = [
 	"sonatina",
@@ -16,7 +16,7 @@ const ids: GenreId[] = [
 	"pop",
 ];
 
-const expectedVoices: Record<GenreId, Voice[]> = {
+const expectedVoices: Record<GenreId, string[]> = {
 	sonatina: ["bass", "lead"],
 	nocturne: ["bass", "lead"],
 	jazz: ["bass", "lead", "trumpet"],
@@ -43,12 +43,13 @@ describe("compositions", () => {
 
 	test.each(ids)("%s exercises its own voices", (id) => {
 		const { events } = compositionForGenre(id);
-		const voices = new Set(
-			events
-				.filter((event) => event.kind === "tone")
-				.map((event) => (event as Extract<MusicEvent, { kind: "tone" }>).voice),
-		);
-		expect([...voices].sort()).toEqual(expectedVoices[id]);
+		const voices = new Set<string>();
+		for (const event of events) {
+			if (event.kind === "tone") {
+				voices.add(event.voice);
+			}
+		}
+		expect([...voices].sort()).toEqual([...expectedVoices[id]].sort());
 	});
 
 	test.each(ids)("%s dispatches in order and covers every event", (id) => {
@@ -56,9 +57,14 @@ describe("compositions", () => {
 		const spb = 0.5;
 		const base = 100;
 		const seen: { event: MusicEvent; time: number }[] = [];
+		const voices: VoiceSet = {
+			dispose: () => {},
+			trigger: (event, time) => {
+				seen.push({ event, time });
+			},
+		};
 		for (const event of orderEventsByTime(events)) {
-			const time = base + event.time * spb;
-			seen.push({ event, time });
+			voices.trigger(event, base + event.time * spb);
 		}
 		expect(seen).toHaveLength(events.length);
 		const times = seen.map((entry) => entry.time);
