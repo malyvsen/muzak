@@ -1,31 +1,27 @@
-import type * as Tone from "tone";
 import { beforeEach, describe, expect, type Mock, test, vi } from "vitest";
 import { compositionForGenre, type MusicEvent } from "./compositions";
 import {
-	dispatchEvents,
 	Engine,
 	RETIRED_TAIL_MS,
 	SWITCH_FADE_SECONDS,
 	volumeToDb,
 } from "./engine";
+import {
+	expectDispatchedInOrder,
+	type FakeSampler,
+	type FakeToneRecord,
+	MONO_KINDS,
+	makeSampler,
+	nodesOf,
+	recordDispatch,
+	scheduledTimes,
+	toSampler,
+} from "./fakeTone";
 import { type GenreId, genres } from "./genres";
 import type { SampleInstrument } from "./samples";
-import type { VoiceSet } from "./voices";
-
-interface FakeNode {
-	connect: Mock;
-	disconnect: Mock;
-	dispose: Mock;
-	fan: Mock;
-	gain: { rampTo: Mock; value: number };
-	start: Mock;
-	stop: Mock;
-	triggerAttackRelease: Mock;
-}
 
 const toneFakes = vi.hoisted(() => ({
-	monoKinds: new Set(["MonoSynth", "MembraneSynth", "NoiseSynth"]),
-	nodes: [] as { args: unknown[]; instance: FakeNode; kind: string }[],
+	nodes: [] as FakeToneRecord[],
 	start: vi.fn(),
 	transport: {
 		bpm: { value: 0 },
@@ -37,39 +33,8 @@ const toneFakes = vi.hoisted(() => ({
 
 vi.mock("tone", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("tone")>();
-	const node = (kind: string) => {
-		return class {
-			readonly connect = vi.fn();
-			readonly disconnect = vi.fn();
-			readonly dispose = vi.fn();
-			readonly fan = vi.fn();
-			readonly start = vi.fn();
-			readonly stop = vi.fn();
-			lastTime = -Infinity;
-			readonly triggerAttackRelease = vi.fn((...args: unknown[]) => {
-				if (toneFakes.monoKinds.has(kind)) {
-					// NoiseSynth omits duration: (note, time, velocity).
-					const timeIndex = kind === "NoiseSynth" ? 1 : 2;
-					const time = args[timeIndex];
-					if (typeof time === "number") {
-						if (!(time > this.lastTime)) {
-							throw new Error(
-								`Start time must be strictly greater than previous start time (${String(time)} <= ${String(this.lastTime)})`,
-							);
-						}
-						this.lastTime = time;
-					}
-				}
-			});
-			gain = { rampTo: vi.fn(), value: 1 };
-			constructor(...args: unknown[]) {
-				if (kind === "Gain" && typeof args[0] === "number") {
-					this.gain.value = args[0];
-				}
-				toneFakes.nodes.push({ args, instance: this, kind });
-			}
-		};
-	};
+	const { createFakeNodeClass } = await import("./fakeTone");
+	const node = (kind: string) => createFakeNodeClass(kind, toneFakes.nodes);
 	return {
 		...actual,
 		Analyser: node("Analyser"),
@@ -100,22 +65,6 @@ const samplerMocks = vi.hoisted(() => ({
 
 vi.mock("./samplerCache", () => samplerMocks);
 
-interface FakeSampler {
-	connect: Mock;
-	disconnect: Mock;
-	dispose: Mock;
-	triggerAttackRelease: Mock;
-}
-
-function makeSampler(): FakeSampler {
-	return {
-		connect: vi.fn(),
-		disconnect: vi.fn(),
-		dispose: vi.fn(),
-		triggerAttackRelease: vi.fn(),
-	};
-}
-
 let bassSampler: FakeSampler;
 let celloSampler: FakeSampler;
 let pianoSampler: FakeSampler;
@@ -130,10 +79,6 @@ const ALL_INSTRUMENTS: SampleInstrument[] = [
 	"trumpet",
 	"violin",
 ];
-
-function toSampler(fake: FakeSampler): Tone.Sampler {
-	return fake as unknown as Tone.Sampler;
-}
 
 beforeEach(() => {
 	vi.clearAllMocks();
@@ -162,12 +107,6 @@ beforeEach(() => {
 		),
 	);
 });
-
-function nodesOf(kind: string): FakeNode[] {
-	return toneFakes.nodes
-		.filter((node) => node.kind === kind)
-		.map((node) => node.instance);
-}
 
 function loopCallback(): (time: number) => void {
 	const loops = toneFakes.nodes.filter((node) => node.kind === "Loop");
@@ -200,16 +139,6 @@ function loopIntervals(): unknown[] {
 	return toneFakes.nodes
 		.filter((node) => node.kind === "Loop")
 		.map((node) => node.args[1]);
-}
-
-// Per-node trigger times in dispatch order; NoiseSynth omits duration.
-function scheduledTimes(kind: string): number[][] {
-	const timeIndex = kind === "NoiseSynth" ? 1 : 2;
-	return nodesOf(kind).map((node) =>
-		node.triggerAttackRelease.mock.calls.map(
-			(call) => call[timeIndex] as number,
-		),
-	);
 }
 
 function deferSamplerLoads(): () => void {
@@ -349,7 +278,7 @@ describe("Engine", () => {
 		vi.useFakeTimers();
 		try {
 			const engine = await startEngine("nocturne");
-			const gainsBefore = nodesOf("Gain");
+			const gainsBefore = nodesOf(toneFakes.nodes, "Gain");
 			const oldOut = gainsBefore[1];
 			const oldVerb = gainsBefore[2];
 			const gainsCountBefore = gainsBefore.length;
@@ -359,11 +288,15 @@ describe("Engine", () => {
 			expect(trumpetSampler.dispose).not.toHaveBeenCalled();
 			// Old voices ring out: nothing disconnected synchronously.
 			expect(pianoSampler.disconnect).not.toHaveBeenCalled();
-			expect(nodesOf("Gain").length).toBeGreaterThan(gainsCountBefore);
+			expect(nodesOf(toneFakes.nodes, "Gain").length).toBeGreaterThan(
+				gainsCountBefore,
+			);
 			// Old buses fade fast; the live buses never ramp.
 			expect(oldOut?.gain.rampTo).toHaveBeenCalledWith(0, SWITCH_FADE_SECONDS);
 			expect(oldVerb?.gain.rampTo).toHaveBeenCalledWith(0, SWITCH_FADE_SECONDS);
-			const liveGains = nodesOf("Gain").slice(gainsCountBefore);
+			const liveGains = nodesOf(toneFakes.nodes, "Gain").slice(
+				gainsCountBefore,
+			);
 			expect(liveGains.length).toBeGreaterThan(0);
 			for (const node of liveGains) {
 				expect(node.gain.rampTo).not.toHaveBeenCalled();
@@ -468,7 +401,7 @@ describe("Engine", () => {
 		vi.useFakeTimers();
 		try {
 			const engine = await startEngine("nocturne");
-			const gainsBefore = nodesOf("Gain");
+			const gainsBefore = nodesOf(toneFakes.nodes, "Gain");
 			// Master plus out, verb, and one nocturne trim.
 			expect(gainsBefore).toHaveLength(4);
 			const firstTrim = gainsBefore[gainsBefore.length - 1];
@@ -480,7 +413,7 @@ describe("Engine", () => {
 			await engine.setGenre("nocturne");
 			expect(toneFakes.transport.bpm.value).toBe(58);
 
-			const gains = nodesOf("Gain");
+			const gains = nodesOf(toneFakes.nodes, "Gain");
 			// Master plus retired nocturne (out, verb, trim) plus retired
 			// techno (out, verb) plus the new live nocturne (out, verb, trim).
 			expect(gains).toHaveLength(9);
@@ -529,7 +462,7 @@ describe("Engine", () => {
 		const rate = 60 / 128;
 		// First slice only: everything scheduled sits inside one beat.
 		tick(100);
-		const times = nodesOf("MembraneSynth").flatMap((node) =>
+		const times = nodesOf(toneFakes.nodes, "MembraneSynth").flatMap((node) =>
 			node.triggerAttackRelease.mock.calls.map((call) => call[2] as number),
 		);
 		expect(times.length).toBeGreaterThan(0);
@@ -579,43 +512,6 @@ describe("Engine", () => {
 
 describe("ordered scheduling", () => {
 	const spb = 60 / 128;
-
-	function recordDispatch(
-		events: MusicEvent[],
-		baseTime = 100,
-		rate = spb,
-	): { event: MusicEvent; time: number }[] {
-		const seen: { event: MusicEvent; time: number }[] = [];
-		const voices: VoiceSet = {
-			dispose: () => {},
-			trigger: (event, time) => {
-				seen.push({ event, time });
-			},
-		};
-		dispatchEvents(voices, events, baseTime, rate);
-		return seen;
-	}
-
-	function voiceKey(event: MusicEvent): string {
-		return event.kind === "tone" ? `tone:${event.voice}` : event.kind;
-	}
-
-	function expectDispatchedInOrder(
-		seen: { event: MusicEvent; time: number }[],
-	): void {
-		const times = seen.map((entry) => entry.time);
-		expect(times).toEqual([...times].sort((a, b) => a - b));
-		const byVoice = new Map<string, number[]>();
-		for (const entry of seen) {
-			const key = voiceKey(entry.event);
-			const group = byVoice.get(key) ?? [];
-			group.push(entry.time);
-			byVoice.set(key, group);
-		}
-		for (const group of byVoice.values()) {
-			expect(group).toEqual([...group].sort((a, b) => a - b));
-		}
-	}
 
 	test("dispatches every genre in non-decreasing time per voice", () => {
 		for (const genre of genres) {
@@ -689,8 +585,8 @@ describe("ordered scheduling", () => {
 				}
 				time += cycleBeats * rate;
 			}
-			for (const kind of toneFakes.monoKinds) {
-				for (const times of scheduledTimes(kind)) {
+			for (const kind of MONO_KINDS) {
+				for (const times of scheduledTimes(toneFakes.nodes, kind)) {
 					expect(times).toEqual([...times].sort((a, b) => a - b));
 				}
 			}

@@ -1,11 +1,20 @@
 import type * as Tone from "tone";
-import { beforeEach, describe, expect, type Mock, test, vi } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import {
 	compositionForGenre,
 	type MusicEvent,
 	type Voice,
 } from "./compositions";
 import { dispatchEvents } from "./engine";
+import {
+	type FakeSampler,
+	type FakeToneRecord,
+	MONO_KINDS,
+	makeSampler,
+	nodesOf,
+	scheduledTimes,
+	toSampler,
+} from "./fakeTone";
 import {
 	buildAmbient,
 	buildJazz,
@@ -15,57 +24,14 @@ import {
 	buildTechno,
 } from "./voices";
 
-interface FakeNode {
-	connect: Mock;
-	disconnect: Mock;
-	dispose: Mock;
-	fan: Mock;
-	gain: { rampTo: Mock; value: number };
-	start: Mock;
-	stop: Mock;
-	triggerAttackRelease: Mock;
-}
-
 const toneFakes = vi.hoisted(() => ({
-	monoKinds: new Set(["MonoSynth", "MembraneSynth", "NoiseSynth"]),
-	nodes: [] as { args: unknown[]; instance: FakeNode; kind: string }[],
+	nodes: [] as FakeToneRecord[],
 }));
 
 vi.mock("tone", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("tone")>();
-	const node = (kind: string) => {
-		return class {
-			readonly connect = vi.fn();
-			readonly disconnect = vi.fn();
-			readonly dispose = vi.fn();
-			readonly fan = vi.fn();
-			readonly start = vi.fn();
-			readonly stop = vi.fn();
-			lastTime = -Infinity;
-			readonly triggerAttackRelease = vi.fn((...args: unknown[]) => {
-				if (toneFakes.monoKinds.has(kind)) {
-					// NoiseSynth omits duration: (note, time, velocity).
-					const timeIndex = kind === "NoiseSynth" ? 1 : 2;
-					const time = args[timeIndex];
-					if (typeof time === "number") {
-						if (!(time > this.lastTime)) {
-							throw new Error(
-								`Start time must be strictly greater than previous start time (${String(time)} <= ${String(this.lastTime)})`,
-							);
-						}
-						this.lastTime = time;
-					}
-				}
-			});
-			gain = { rampTo: vi.fn(), value: 1 };
-			constructor(...args: unknown[]) {
-				if (kind === "Gain" && typeof args[0] === "number") {
-					this.gain.value = args[0];
-				}
-				toneFakes.nodes.push({ args, instance: this, kind });
-			}
-		};
-	};
+	const { createFakeNodeClass } = await import("./fakeTone");
+	const node = (kind: string) => createFakeNodeClass(kind, toneFakes.nodes);
 	return {
 		...actual,
 		Filter: node("Filter"),
@@ -84,22 +50,6 @@ vi.mock("tone", async (importOriginal) => {
 	};
 });
 
-interface FakeSampler {
-	connect: Mock;
-	disconnect: Mock;
-	dispose: Mock;
-	triggerAttackRelease: Mock;
-}
-
-function makeSampler(): FakeSampler {
-	return {
-		connect: vi.fn(),
-		disconnect: vi.fn(),
-		dispose: vi.fn(),
-		triggerAttackRelease: vi.fn(),
-	};
-}
-
 let bassSampler: FakeSampler;
 let celloSampler: FakeSampler;
 let pianoSampler: FakeSampler;
@@ -108,10 +58,6 @@ let violinSampler: FakeSampler;
 
 function toneEvent(midi: number, voice: Voice): MusicEvent {
 	return { duration: 0.45, kind: "tone", midi, time: 0, velocity: 0.6, voice };
-}
-
-function toSampler(fake: FakeSampler): Tone.Sampler {
-	return fake as unknown as Tone.Sampler;
 }
 
 beforeEach(() => {
@@ -123,22 +69,6 @@ beforeEach(() => {
 	trumpetSampler = makeSampler();
 	violinSampler = makeSampler();
 });
-
-function nodesOf(kind: string): FakeNode[] {
-	return toneFakes.nodes
-		.filter((node) => node.kind === kind)
-		.map((node) => node.instance);
-}
-
-// Per-node trigger times in dispatch order; NoiseSynth omits duration.
-function scheduledTimes(kind: string): number[][] {
-	const timeIndex = kind === "NoiseSynth" ? 1 : 2;
-	return nodesOf(kind).map((node) =>
-		node.triggerAttackRelease.mock.calls.map(
-			(call) => call[timeIndex] as number,
-		),
-	);
-}
 
 describe("voice builders", () => {
 	const spb = 0.5;
@@ -158,7 +88,7 @@ describe("voice builders", () => {
 		);
 		voices.trigger({ kind: "hat", time: 1, velocity: 0.6 }, 2);
 		expect(pianoSampler.triggerAttackRelease).toHaveBeenCalledTimes(1);
-		const trims = nodesOf("Gain");
+		const trims = nodesOf(toneFakes.nodes, "Gain");
 		expect(trims).toHaveLength(1);
 		voices.dispose();
 		expect(pianoSampler.disconnect).toHaveBeenCalledTimes(1);
@@ -174,7 +104,7 @@ describe("voice builders", () => {
 		voices.trigger(toneEvent(60, "lead"), 12.5);
 		voices.trigger(toneEvent(48, "bass"), 12.5);
 		expect(pianoSampler.triggerAttackRelease).toHaveBeenCalledTimes(2);
-		const trims = nodesOf("Gain");
+		const trims = nodesOf(toneFakes.nodes, "Gain");
 		expect(trims).toHaveLength(1);
 		voices.dispose();
 		expect(pianoSampler.disconnect).toHaveBeenCalledTimes(1);
@@ -185,7 +115,7 @@ describe("voice builders", () => {
 	test("each piano generation owns a distinct trim", () => {
 		const first = buildPiano(ctx, toSampler(pianoSampler));
 		const second = buildPiano(ctx, toSampler(pianoSampler));
-		const trims = nodesOf("Gain");
+		const trims = nodesOf(toneFakes.nodes, "Gain");
 		expect(trims).toHaveLength(2);
 		expect(trims[0]).not.toBe(trims[1]);
 		const firstTrim = trims[0];
@@ -204,7 +134,9 @@ describe("voice builders", () => {
 
 	test("piano trim runs at unity gain", () => {
 		buildPiano(ctx, toSampler(pianoSampler));
-		const trims = nodesOf("Gain").map((node) => node.gain.value);
+		const trims = nodesOf(toneFakes.nodes, "Gain").map(
+			(node) => node.gain.value,
+		);
 		expect(trims).toContainEqual(expect.closeTo(1, 5));
 	});
 
@@ -237,7 +169,7 @@ describe("voice builders", () => {
 		expect(violinSampler.dispose).not.toHaveBeenCalled();
 		expect(pianoSampler.disconnect).toHaveBeenCalledTimes(1);
 		expect(violinSampler.disconnect).toHaveBeenCalledTimes(2);
-		const trims = nodesOf("Gain");
+		const trims = nodesOf(toneFakes.nodes, "Gain");
 		expect(trims).toHaveLength(1);
 		for (const node of trims) {
 			expect(node.dispose).toHaveBeenCalled();
@@ -249,7 +181,9 @@ describe("voice builders", () => {
 			piano: toSampler(pianoSampler),
 			violin: toSampler(violinSampler),
 		});
-		const trims = nodesOf("Gain").map((node) => node.gain.value);
+		const trims = nodesOf(toneFakes.nodes, "Gain").map(
+			(node) => node.gain.value,
+		);
 		expect(trims).toContainEqual(expect.closeTo(10 ** (-5 / 20), 5));
 	});
 
@@ -309,7 +243,7 @@ describe("voice builders", () => {
 		expect(pianoSampler.disconnect).toHaveBeenCalledTimes(1);
 		expect(bassSampler.disconnect).toHaveBeenCalledTimes(1);
 		expect(trumpetSampler.disconnect).toHaveBeenCalledTimes(2);
-		const trims = nodesOf("Gain");
+		const trims = nodesOf(toneFakes.nodes, "Gain");
 		expect(trims).toHaveLength(1);
 		for (const node of trims) {
 			expect(node.dispose).toHaveBeenCalled();
@@ -352,7 +286,9 @@ describe("voice builders", () => {
 			piano: toSampler(pianoSampler),
 			trumpet: toSampler(trumpetSampler),
 		});
-		const trims = nodesOf("Gain").map((node) => node.gain.value);
+		const trims = nodesOf(toneFakes.nodes, "Gain").map(
+			(node) => node.gain.value,
+		);
 		expect(trims).toContainEqual(expect.closeTo(10 ** (-2 / 20), 5));
 	});
 
@@ -392,7 +328,7 @@ describe("voice builders", () => {
 		expect(pianoSampler.disconnect).toHaveBeenCalledTimes(1);
 		expect(celloSampler.disconnect).toHaveBeenCalledTimes(1);
 		expect(violinSampler.disconnect).toHaveBeenCalledTimes(2);
-		const trims = nodesOf("Gain");
+		const trims = nodesOf(toneFakes.nodes, "Gain");
 		expect(trims).toHaveLength(1);
 		for (const node of trims) {
 			expect(node.dispose).toHaveBeenCalled();
@@ -404,7 +340,7 @@ describe("voice builders", () => {
 		ambient.trigger(toneEvent(72, "pad"), 0);
 		expect(pianoSampler.triggerAttackRelease).not.toHaveBeenCalled();
 		expect(
-			nodesOf("PolySynth").some(
+			nodesOf(toneFakes.nodes, "PolySynth").some(
 				(node) => node.triggerAttackRelease.mock.calls.length > 0,
 			),
 		).toBe(true);
@@ -415,7 +351,7 @@ describe("voice builders", () => {
 		techno.trigger({ kind: "kick", time: 0, velocity: 0.9 }, 0);
 		expect(pianoSampler.triggerAttackRelease).not.toHaveBeenCalled();
 		expect(
-			nodesOf("MonoSynth").some(
+			nodesOf(toneFakes.nodes, "MonoSynth").some(
 				(node) => node.triggerAttackRelease.mock.calls.length > 0,
 			),
 		).toBe(true);
@@ -425,7 +361,7 @@ describe("voice builders", () => {
 	test("techno clap reaches only the clap voice", () => {
 		const techno = buildTechno(ctx);
 		techno.trigger({ kind: "clap", time: 1, velocity: 0.8 }, 5);
-		const noises = nodesOf("NoiseSynth");
+		const noises = nodesOf(toneFakes.nodes, "NoiseSynth");
 		expect(noises).toHaveLength(2);
 		const triggered = noises.filter(
 			(node) => node.triggerAttackRelease.mock.calls.length > 0,
@@ -436,13 +372,13 @@ describe("voice builders", () => {
 			5,
 			0.8,
 		);
-		for (const node of nodesOf("MonoSynth")) {
+		for (const node of nodesOf(toneFakes.nodes, "MonoSynth")) {
 			expect(node.triggerAttackRelease).not.toHaveBeenCalled();
 		}
-		for (const node of nodesOf("PolySynth")) {
+		for (const node of nodesOf(toneFakes.nodes, "PolySynth")) {
 			expect(node.triggerAttackRelease).not.toHaveBeenCalled();
 		}
-		for (const node of nodesOf("MembraneSynth")) {
+		for (const node of nodesOf(toneFakes.nodes, "MembraneSynth")) {
 			expect(node.triggerAttackRelease).not.toHaveBeenCalled();
 		}
 		techno.dispose();
@@ -452,7 +388,7 @@ describe("voice builders", () => {
 		const techno = buildTechno(ctx);
 		techno.trigger({ kind: "hat", time: 0.5, velocity: 0.75 }, 7);
 		expect(
-			nodesOf("NoiseSynth").some((node) =>
+			nodesOf(toneFakes.nodes, "NoiseSynth").some((node) =>
 				node.triggerAttackRelease.mock.calls.some(
 					(call) => call[0] === "16n" && call[1] === 7 && call[2] === 0.75,
 				),
@@ -460,7 +396,7 @@ describe("voice builders", () => {
 		).toBe(true);
 		techno.trigger({ kind: "kick", time: 0, velocity: 0.9 }, 8);
 		expect(
-			nodesOf("MembraneSynth").some((node) =>
+			nodesOf(toneFakes.nodes, "MembraneSynth").some((node) =>
 				node.triggerAttackRelease.mock.calls.some((call) => call[3] === 0.9),
 			),
 		).toBe(true);
@@ -472,8 +408,8 @@ describe("voice builders", () => {
 		const techno = buildTechno(ctx);
 		const events = compositionForGenre("techno").events;
 		expect(() => dispatchEvents(techno, events, 100, spb)).not.toThrow();
-		for (const kind of toneFakes.monoKinds) {
-			for (const times of scheduledTimes(kind)) {
+		for (const kind of MONO_KINDS) {
+			for (const times of scheduledTimes(toneFakes.nodes, kind)) {
 				expect(times).toEqual([...times].sort((a, b) => a - b));
 			}
 		}
@@ -482,21 +418,21 @@ describe("voice builders", () => {
 
 	test("techno dispose tears down the clap chain", () => {
 		const techno = buildTechno(ctx);
-		const noises = nodesOf("NoiseSynth");
+		const noises = nodesOf(toneFakes.nodes, "NoiseSynth");
 		expect(noises).toHaveLength(2);
-		const filters = nodesOf("Filter");
+		const filters = nodesOf(toneFakes.nodes, "Filter");
 		expect(filters).toHaveLength(1);
 		techno.dispose();
 		for (const node of [...noises, ...filters]) {
 			expect(node.dispose).toHaveBeenCalledTimes(1);
 		}
-		for (const node of nodesOf("MembraneSynth")) {
+		for (const node of nodesOf(toneFakes.nodes, "MembraneSynth")) {
 			expect(node.dispose).toHaveBeenCalledTimes(1);
 		}
-		for (const node of nodesOf("MonoSynth")) {
+		for (const node of nodesOf(toneFakes.nodes, "MonoSynth")) {
 			expect(node.dispose).toHaveBeenCalledTimes(1);
 		}
-		for (const node of nodesOf("PolySynth")) {
+		for (const node of nodesOf(toneFakes.nodes, "PolySynth")) {
 			expect(node.dispose).toHaveBeenCalledTimes(1);
 		}
 	});
