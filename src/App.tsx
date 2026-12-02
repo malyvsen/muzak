@@ -22,6 +22,7 @@ export function App() {
 	const [elapsed, setElapsed] = useState(0);
 	const [loading, setLoading] = useState(false);
 	const [loadError, setLoadError] = useState<string | null>(null);
+	const [liveTempo, setLiveTempo] = useState<number>(() => engine.getTempo());
 
 	const genre = genreById(genreId);
 
@@ -74,13 +75,16 @@ export function App() {
 	const stepGenre = (delta: number) => {
 		const next = neighborGenre(genreId, delta);
 		setGenreId(next.id);
-		void engine.setGenre(next.id);
+		void engine.setGenre(next.id).then(() => {
+			setLiveTempo(engine.getTempo());
+		});
 	};
 
 	const togglePlay = () => {
 		if (playing) {
 			engine.stop();
 			setPlaying(false);
+			setLiveTempo(engine.getTempo());
 			return;
 		}
 		void startPlayback();
@@ -91,6 +95,7 @@ export function App() {
 		setLoadError(null);
 		try {
 			await engine.start();
+			setLiveTempo(engine.getTempo());
 			setPlaying(true);
 		} catch (error: unknown) {
 			setLoadError(
@@ -151,7 +156,7 @@ export function App() {
 						<div ref={orbRef} className="orb" aria-hidden="true" />
 					</div>
 					<div className="genre-name">{genre.name}</div>
-					<div className="genre-sub">{genre.sub}</div>
+					<div className="genre-sub">{`${genre.id.toUpperCase()} · ${liveTempo} BPM`}</div>
 					<div className="clock">{formatClock(elapsed)}</div>
 				</div>
 				<div className="rail">

@@ -194,7 +194,7 @@ export function composeSonatina(seed: number): Composition {
 			});
 		}
 	}
-	return { beats: plans.length * 4, events };
+	return { beats: plans.length * 4, events, tempo: 116 };
 }
 
 function buildForm(

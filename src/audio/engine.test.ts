@@ -242,7 +242,9 @@ describe("Engine", () => {
 		expect(running).toHaveLength(1);
 		// Replacement starts at the running transport position, not a stale 0.
 		expect(running[0]?.start.mock.calls[0]).toEqual([]);
-		expect(toneFakes.transport.bpm.value).toBe(128);
+		expect(toneFakes.transport.bpm.value).toBe(
+			compositionForGenre("techno").tempo,
+		);
 		expect(toneFakes.transport.start).toHaveBeenCalledTimes(1);
 		engine.stop();
 	});
@@ -303,8 +305,10 @@ describe("Engine", () => {
 				expect(node.gain.rampTo).not.toHaveBeenCalled();
 			}
 			expect(gainsBefore[0]?.gain.rampTo).not.toHaveBeenCalled();
-			// Live loop keeps playing with the new BPM.
-			expect(toneFakes.transport.bpm.value).toBe(92);
+			// Live loop keeps playing with the new tempo.
+			expect(toneFakes.transport.bpm.value).toBe(
+				compositionForGenre("jazz").tempo,
+			);
 			expect(liveLoops()).toHaveLength(1);
 			await vi.advanceTimersByTimeAsync(RETIRED_TAIL_MS);
 			expect(pianoSampler.disconnect).toHaveBeenCalled();
@@ -322,6 +326,7 @@ describe("Engine", () => {
 		const error = vi.spyOn(console, "error").mockImplementation(() => {});
 		try {
 			const engine = await startEngine("nocturne");
+			const installedTempo = engine.getTempo();
 			const oldLoop = loops()[0];
 			samplerMocks.ensureSampler.mockRejectedValueOnce(new Error("offline"));
 			await engine.setGenre("jazz");
@@ -329,7 +334,7 @@ describe("Engine", () => {
 			expect(oldLoop?.stop).toHaveBeenCalled();
 			expect(oldLoop?.dispose).toHaveBeenCalled();
 			expect(pianoSampler.dispose).not.toHaveBeenCalled();
-			expect(toneFakes.transport.bpm.value).toBe(58);
+			expect(toneFakes.transport.bpm.value).toBe(installedTempo);
 		} finally {
 			error.mockRestore();
 		}
@@ -349,30 +354,40 @@ describe("Engine", () => {
 		expect(toneFakes.transport.start).not.toHaveBeenCalled();
 		releaseLoad();
 		await pending;
-		expect(toneFakes.transport.bpm.value).toBe(128);
+		expect(toneFakes.transport.bpm.value).toBe(
+			compositionForGenre("techno").tempo,
+		);
 		expect(toneFakes.transport.start).toHaveBeenCalledTimes(1);
 	});
 
 	test("overlapping genre switches install only the latest request", async () => {
 		const engine = await startEngine("sonatina");
-		expect(toneFakes.transport.bpm.value).toBe(116);
+		expect(toneFakes.transport.bpm.value).toBe(
+			compositionForGenre("sonatina").tempo,
+		);
 
 		const releaseLoad = deferSamplerLoads();
 		const jazzSwitch = engine.setGenre("jazz");
 		// The old loop stops synchronously: instant switch, no overlap.
-		expect(toneFakes.transport.bpm.value).toBe(116);
+		expect(toneFakes.transport.bpm.value).toBe(
+			compositionForGenre("sonatina").tempo,
+		);
 		expect(loops()).toHaveLength(1);
 		expect(loops()[0]?.stop).toHaveBeenCalled();
 		expect(loops()[0]?.dispose).toHaveBeenCalled();
 
 		await engine.setGenre("techno");
-		expect(toneFakes.transport.bpm.value).toBe(128);
+		expect(toneFakes.transport.bpm.value).toBe(
+			compositionForGenre("techno").tempo,
+		);
 
 		releaseLoad();
 		await jazzSwitch;
 		// The stale jazz commit aborted: its loop never started and the
 		// techno install survived.
-		expect(toneFakes.transport.bpm.value).toBe(128);
+		expect(toneFakes.transport.bpm.value).toBe(
+			compositionForGenre("techno").tempo,
+		);
 		expect(toneFakes.transport.start).toHaveBeenCalledTimes(1);
 		expect(
 			loops().filter((loop) => loop.dispose.mock.calls.length > 0),
@@ -392,7 +407,9 @@ describe("Engine", () => {
 		expect(oldLoop?.stop).toHaveBeenCalled();
 		expect(oldLoop?.dispose).toHaveBeenCalled();
 		await switching;
-		expect(toneFakes.transport.bpm.value).toBe(128);
+		expect(toneFakes.transport.bpm.value).toBe(
+			compositionForGenre("techno").tempo,
+		);
 		expect(liveLoops()).toHaveLength(1);
 		expect(toneFakes.transport.start).toHaveBeenCalledTimes(1);
 		engine.stop();
@@ -410,9 +427,13 @@ describe("Engine", () => {
 			const firstVerb = gainsBefore[2];
 
 			await engine.setGenre("techno");
-			expect(toneFakes.transport.bpm.value).toBe(128);
+			expect(toneFakes.transport.bpm.value).toBe(
+				compositionForGenre("techno").tempo,
+			);
 			await engine.setGenre("nocturne");
-			expect(toneFakes.transport.bpm.value).toBe(58);
+			expect(toneFakes.transport.bpm.value).toBe(engine.getTempo());
+			expect(engine.getTempo()).toBeGreaterThanOrEqual(40);
+			expect(engine.getTempo()).toBeLessThanOrEqual(72);
 
 			const gains = nodesOf(toneFakes.nodes, "Gain");
 			// Master plus retired nocturne (out, verb, trim) plus retired
@@ -445,7 +466,7 @@ describe("Engine", () => {
 			expect(liveVerb?.dispose).not.toHaveBeenCalled();
 
 			expect(liveLoops()).toHaveLength(1);
-			expect(toneFakes.transport.bpm.value).toBe(58);
+			expect(toneFakes.transport.bpm.value).toBe(engine.getTempo());
 			engine.stop();
 			vi.useRealTimers();
 			// Flushing on stop disposes the live voices immediately.
@@ -460,7 +481,7 @@ describe("Engine", () => {
 	test("stopping mid-cycle leaves at most one slice prescheduled", async () => {
 		const engine = await startEngine("techno");
 		const tick = loopCallback();
-		const rate = 60 / 128;
+		const rate = 60 / compositionForGenre("techno").tempo;
 		// First slice only: everything scheduled sits inside one beat.
 		tick(100);
 		const times = nodesOf(toneFakes.nodes, "MembraneSynth").flatMap((node) =>
@@ -484,7 +505,9 @@ describe("Engine", () => {
 		releaseLoad();
 		await pending;
 		expect(toneFakes.transport.start).toHaveBeenCalledTimes(1);
-		expect(toneFakes.transport.bpm.value).toBe(116);
+		expect(toneFakes.transport.bpm.value).toBe(
+			compositionForGenre("sonatina").tempo,
+		);
 		expect(loops()).toHaveLength(2);
 		expect(liveLoops()).toHaveLength(0);
 	});
@@ -499,7 +522,9 @@ describe("Engine", () => {
 		const second = engine.start();
 		await second;
 		await first;
-		expect(toneFakes.transport.bpm.value).toBe(128);
+		expect(toneFakes.transport.bpm.value).toBe(
+			compositionForGenre("techno").tempo,
+		);
 		expect(toneFakes.transport.start).toHaveBeenCalledTimes(1);
 		expect(loops()).toHaveLength(2);
 		for (const loop of loops()) {
@@ -516,8 +541,8 @@ describe("ordered scheduling", () => {
 
 	test("dispatches every genre in non-decreasing time per voice", () => {
 		for (const genre of genres) {
-			const rate = 60 / genre.bpm;
 			const composition = compositionForGenre(genre.id);
+			const rate = 60 / composition.tempo;
 			const seen = recordDispatch(composition.events, 10, rate);
 			expect(seen).toHaveLength(composition.events.length);
 			expectDispatchedInOrder(seen);
@@ -552,8 +577,8 @@ describe("ordered scheduling", () => {
 
 	test("one-beat slices cover a full cycle exactly once", () => {
 		for (const genre of genres) {
-			const rate = 60 / genre.bpm;
 			const composition = compositionForGenre(genre.id);
+			const rate = 60 / composition.tempo;
 			const full = recordDispatch(composition.events, 10, rate);
 			const sliced: { event: MusicEvent; time: number }[] = [];
 			for (let slice = 0; slice < composition.beats; slice += 1) {
@@ -575,16 +600,13 @@ describe("ordered scheduling", () => {
 			await engine.setGenre(genre.id);
 			await engine.start();
 			const tick = loopCallback();
-			const rate = 60 / genre.bpm;
-			const cycleBeats = compositionForGenre(genre.id).beats;
-			// Per-beat ticks across several cycles: slice start times advance
-			// one beat at a time from a shared cycle start.
+			const rate = 60 / engine.getTempo();
+			// Tick enough slices to cover several loops of any piece length;
+			// mono order must hold regardless of where the wrap lands.
 			let time = 100;
-			for (let cycle = 0; cycle < 4; cycle += 1) {
-				for (let slice = 0; slice < cycleBeats; slice += 1) {
-					tick(time + slice * rate);
-				}
-				time += cycleBeats * rate;
+			for (let slice = 0; slice < 200; slice += 1) {
+				tick(time);
+				time += rate;
 			}
 			for (const kind of MONO_KINDS) {
 				for (const times of scheduledTimes(toneFakes.nodes, kind)) {

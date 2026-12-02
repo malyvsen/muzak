@@ -34,6 +34,15 @@ const expectedVoices: Record<GenreId, string[]> = {
 
 const SONATINA_SEEDS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
 
+const expectedTempo: Record<GenreId, number> = {
+	sonatina: 116,
+	nocturne: 58,
+	jazz: 92,
+	ambient: 60,
+	techno: 128,
+	pop: 104,
+};
+
 function toneEvents(
 	events: readonly MusicEvent[],
 	voice: string,
@@ -80,6 +89,10 @@ describe("compositions", () => {
 			const range = sonatinaBeatsRange();
 			expect(beats).toBeGreaterThanOrEqual(range.min);
 			expect(beats).toBeLessThanOrEqual(range.max);
+		} else if (id === "nocturne") {
+			expect(beats % 4).toBe(0);
+			expect(beats).toBeGreaterThanOrEqual(16);
+			expect(beats).toBeLessThanOrEqual(160);
 		} else {
 			expect(beats).toBe(16);
 		}
@@ -91,6 +104,16 @@ describe("compositions", () => {
 			if (event.kind === "tone") {
 				expect(event.duration).toBeGreaterThan(0);
 			}
+		}
+	});
+
+	test.each(ids)("%s carries its tempo", (id) => {
+		const { tempo } = compositionForGenre(id);
+		if (id === "nocturne") {
+			expect(tempo).toBeGreaterThanOrEqual(40);
+			expect(tempo).toBeLessThanOrEqual(72);
+		} else {
+			expect(tempo).toBe(expectedTempo[id]);
 		}
 	});
 

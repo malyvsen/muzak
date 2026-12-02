@@ -25,6 +25,7 @@ export function orderEventsByTime(events: readonly MusicEvent[]): MusicEvent[] {
 export interface Composition {
 	beats: number;
 	events: MusicEvent[];
+	tempo: number;
 }
 
 // compositionForGenre is the seam where long-form generative composers plug
@@ -99,7 +100,7 @@ function nocturneComposition(): Composition {
 			voice: "lead",
 		});
 	}
-	return { beats: 16, events };
+	return { beats: 16, events, tempo: 58 };
 }
 
 function jazzComposition(): Composition {
@@ -173,7 +174,7 @@ function jazzComposition(): Composition {
 			voice: "trumpet",
 		});
 	}
-	return { beats: 16, events };
+	return { beats: 16, events, tempo: 92 };
 }
 
 function ambientComposition(): Composition {
@@ -223,7 +224,7 @@ function ambientComposition(): Composition {
 			voice: "lead",
 		});
 	}
-	return { beats: 16, events };
+	return { beats: 16, events, tempo: 60 };
 }
 
 function technoComposition(): Composition {
@@ -274,7 +275,7 @@ function technoComposition(): Composition {
 			});
 		}
 	}
-	return { beats: 16, events };
+	return { beats: 16, events, tempo: 128 };
 }
 
 function popComposition(): Composition {
@@ -365,5 +366,5 @@ function popComposition(): Composition {
 			voice: "lead",
 		});
 	}
-	return { beats: 16, events };
+	return { beats: 16, events, tempo: 104 };
 }

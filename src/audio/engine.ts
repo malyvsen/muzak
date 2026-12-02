@@ -98,6 +98,7 @@ export class Engine {
 	} | null = null;
 	private generation = 0;
 	private genreId: GenreId = "ambient";
+	private installedTempo: number | null = null;
 	private live: Generation | null = null;
 	private loop: Tone.Loop | null = null;
 	private master: Tone.Gain | null = null;
@@ -198,6 +199,13 @@ export class Engine {
 		return this.genreId;
 	}
 
+	getTempo(): number {
+		if (this.playing && this.installedTempo !== null) {
+			return this.installedTempo;
+		}
+		return genreById(this.genreId).bpm;
+	}
+
 	private ensureGraph(): void {
 		if (this.master !== null) {
 			return;
@@ -231,7 +239,11 @@ export class Engine {
 		if (master === null || reverb === null) {
 			throw new Error("Audio graph not ready");
 		}
-		const spb = 60 / genre.bpm;
+		const isSonatina = genre.id === "sonatina";
+		let composition: Composition = isSonatina
+			? this.nextSonatina()
+			: compositionForGenre(genre.id);
+		const spb = 60 / composition.tempo;
 		const out = new Tone.Gain(1);
 		const verb = new Tone.Gain(1);
 		out.connect(master);
@@ -254,10 +266,6 @@ export class Engine {
 				) as Record<SampleInstrument, Tone.Sampler>,
 			);
 		}
-		const isSonatina = genre.id === "sonatina";
-		let composition: Composition = isSonatina
-			? this.nextSonatina()
-			: compositionForGenre(genre.id);
 		let slice = 0;
 		let cycleStartTime = 0;
 		const loop = new Tone.Loop((time) => {
@@ -277,7 +285,7 @@ export class Engine {
 			}
 		}, SLICE_INTERVAL);
 		return {
-			bpm: genre.bpm,
+			bpm: composition.tempo,
 			dispose: () => {
 				loop.dispose();
 				voices.dispose();
@@ -312,6 +320,7 @@ export class Engine {
 			voices: prepared.voices,
 		};
 		this.loop = prepared.loop;
+		this.installedTempo = prepared.bpm;
 		transport.bpm.value = prepared.bpm;
 		if (this.transportRunning) {
 			// Join the running transport instead of a stale 0 so switches
