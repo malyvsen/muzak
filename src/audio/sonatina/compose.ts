@@ -29,10 +29,19 @@ const VIOLIN_HIGH = SAMPLE_RANGES.violin.high;
 const PIANO_ROOT_LOW = 60;
 const PIANO_ROOT_HIGH = 72;
 
-const VIOLIN_FLOW_VELOCITY = 0.58;
-const VIOLIN_CADENCE_VELOCITY = 0.62;
-const PIANO_DOWN_VELOCITY = 0.5;
-const PIANO_UP_VELOCITY = 0.42;
+const VIOLIN_BASE_VELOCITY = 0.56;
+const VIOLIN_SWELL_GAIN = 0.08;
+const VIOLIN_DOWNBEAT_BONUS = 0.02;
+const VIOLIN_ARRIVAL_VELOCITY = 0.68;
+const VIOLIN_HOLD_VELOCITY = 0.56;
+const VIOLIN_QUARTER_DURATION = 0.95;
+const VIOLIN_ARRIVAL_DURATION = 1.8;
+const VIOLIN_HOLD_DURATION = 3.8;
+
+const PIANO_BASE_VELOCITY = 0.36;
+const PIANO_SWELL_GAIN = 0.06;
+const PIANO_DOWNBEAT_BONUS = 0.04;
+const PIANO_DURATION = 0.34;
 
 interface ChordSpec {
 	degree: number;
@@ -46,6 +55,26 @@ interface BarPlan {
 	kind: "cadence" | "flow" | "hold" | "silent";
 	motive: boolean;
 	scale: readonly number[];
+	// Phrase swell 0–1: 1 on cadence arrivals, 0 at phrase starts.
+	swell: number;
+}
+
+// Downbeat-accented violin with a swell toward the cadence arrival.
+function violinVelocity(swell: number, slot: number): number {
+	return (
+		VIOLIN_BASE_VELOCITY +
+		VIOLIN_SWELL_GAIN * swell +
+		(slot === 0 ? VIOLIN_DOWNBEAT_BONUS : 0)
+	);
+}
+
+// Detached Alberti under the lead: always below the softest violin.
+function pianoVelocity(swell: number, slot: number): number {
+	return (
+		PIANO_BASE_VELOCITY +
+		PIANO_SWELL_GAIN * swell +
+		(slot === 0 ? PIANO_DOWNBEAT_BONUS : 0)
+	);
 }
 
 export function composeSonatina(seed: number): Composition {
@@ -84,11 +113,11 @@ export function composeSonatina(seed: number): Composition {
 		if (plan.kind === "hold") {
 			const hold = nearestChordTone(violinMidi, [tonicPc]);
 			events.push({
-				duration: 3.5,
+				duration: VIOLIN_HOLD_DURATION,
 				kind: "tone",
 				midi: hold,
 				time: index * 4,
-				velocity: VIOLIN_CADENCE_VELOCITY,
+				velocity: VIOLIN_HOLD_VELOCITY,
 				voice: "lead",
 			});
 			violinMidi = hold;
@@ -102,11 +131,11 @@ export function composeSonatina(seed: number): Composition {
 			const line = playMotive(start, motivePick.deltas, toneSet);
 			for (const [slot, midi] of line.entries()) {
 				events.push({
-					duration: 0.9,
+					duration: VIOLIN_QUARTER_DURATION,
 					kind: "tone",
 					midi,
 					time: index * 4 + slot,
-					velocity: VIOLIN_FLOW_VELOCITY,
+					velocity: violinVelocity(plan.swell, slot),
 					voice: "lead",
 				});
 			}
@@ -117,11 +146,11 @@ export function composeSonatina(seed: number): Composition {
 				rng = step.rng;
 				violinMidi = step.midi;
 				events.push({
-					duration: 0.9,
+					duration: VIOLIN_QUARTER_DURATION,
 					kind: "tone",
 					midi: violinMidi,
 					time: index * 4 + slot,
-					velocity: VIOLIN_FLOW_VELOCITY,
+					velocity: violinVelocity(plan.swell, slot),
 					voice: "lead",
 				});
 			}
@@ -131,22 +160,22 @@ export function composeSonatina(seed: number): Composition {
 				rng = step.rng;
 				violinMidi = step.midi;
 				events.push({
-					duration: 0.9,
+					duration: VIOLIN_QUARTER_DURATION,
 					kind: "tone",
 					midi: violinMidi,
 					time: index * 4 + slot,
-					velocity: VIOLIN_FLOW_VELOCITY,
+					velocity: violinVelocity(plan.swell, slot),
 					voice: "lead",
 				});
 			}
 			const arrival = nearestChordTone(violinMidi, chord.tones);
 			violinMidi = arrival;
 			events.push({
-				duration: 1.8,
+				duration: VIOLIN_ARRIVAL_DURATION,
 				kind: "tone",
 				midi: arrival,
 				time: index * 4 + 2,
-				velocity: VIOLIN_CADENCE_VELOCITY,
+				velocity: VIOLIN_ARRIVAL_VELOCITY,
 				voice: "lead",
 			});
 		}
@@ -158,11 +187,11 @@ export function composeSonatina(seed: number): Composition {
 				: [0, 1, 2, 1, 0, 1, 2, 1];
 		for (const [slot, voice] of pattern.entries()) {
 			events.push({
-				duration: 0.4,
+				duration: PIANO_DURATION,
 				kind: "tone",
 				midi: chord.voicing[voice] as number,
 				time: index * 4 + slot * 0.5,
-				velocity: slot === 0 ? PIANO_DOWN_VELOCITY : PIANO_UP_VELOCITY,
+				velocity: pianoVelocity(plan.swell, slot),
 				voice: "bass",
 			});
 		}
@@ -229,6 +258,8 @@ function buildForm(
 			motive: expoMotive.has(index),
 			scale:
 				index < PRIMARY_BARS + TRANSITION_BARS ? tonicScale : dominantScale,
+			swell:
+				index < SONATINA_EXPOSITION_BARS - 2 ? (index % 4) / 3 : index - 20,
 		});
 	}
 	const fragmentCount = (developmentBars - 2) / 2;
@@ -246,6 +277,7 @@ function buildForm(
 			kind: "flow",
 			motive: true,
 			scale: areaScale,
+			swell: 0,
 		});
 		plans.push({
 			chord: {
@@ -257,6 +289,7 @@ function buildForm(
 			kind: "cadence",
 			motive: false,
 			scale: areaScale,
+			swell: 1,
 		});
 	}
 	plans.push({
@@ -264,12 +297,14 @@ function buildForm(
 		kind: "flow",
 		motive: false,
 		scale: tonicScale,
+		swell: 0,
 	});
 	plans.push({
 		chord: { degree: 5, forceInversion: 0, tonicPc },
 		kind: "cadence",
 		motive: false,
 		scale: tonicScale,
+		swell: 1,
 	});
 	const recap: ChordSpec[] = [
 		...degrees(tonicPc, [1, 5, 1, 5]),
@@ -288,6 +323,7 @@ function buildForm(
 			kind: inRecap || secondaryEnd || transitionEnd ? "cadence" : "flow",
 			motive: recapMotive.has(index),
 			scale: tonicScale,
+			swell: (index % 4) / 3,
 		});
 	}
 	const soundingCoda = codaBars - 1;
@@ -307,6 +343,7 @@ function buildForm(
 			kind: last ? "cadence" : "flow",
 			motive: index === 0,
 			scale: tonicScale,
+			swell: bodyDegrees.length === 1 ? 1 : index / (bodyDegrees.length - 1),
 		});
 	}
 	plans.push({
@@ -314,12 +351,14 @@ function buildForm(
 		kind: "hold",
 		motive: false,
 		scale: tonicScale,
+		swell: 0,
 	});
 	plans.push({
 		chord: { degree: 1, tonicPc },
 		kind: "silent",
 		motive: false,
 		scale: tonicScale,
+		swell: 0,
 	});
 	return plans;
 }

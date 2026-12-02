@@ -68,3 +68,101 @@ describe("composeSonatina", () => {
 		}
 	});
 });
+
+describe("sonatina phrasing", () => {
+	test.each([0, 1, 2, 3, 4, 5, 6, 7])(
+		"seed %i keeps dynamics in musical bounds",
+		(seed) => {
+			const { events } = composeSonatina(seed);
+			for (const event of events) {
+				if (event.kind !== "tone") {
+					continue;
+				}
+				if (event.voice === "lead") {
+					expect(event.velocity).toBeGreaterThanOrEqual(0.5);
+					expect(event.velocity).toBeLessThanOrEqual(0.75);
+					expect(event.duration).toBeGreaterThanOrEqual(0.9);
+					expect(event.duration).toBeLessThanOrEqual(4);
+				} else {
+					expect(event.velocity).toBeGreaterThanOrEqual(0.3);
+					expect(event.velocity).toBeLessThanOrEqual(0.5);
+					expect(event.duration).toBeLessThanOrEqual(0.4);
+				}
+			}
+		},
+	);
+
+	test.each([0, 1, 2, 3, 4, 5, 6, 7])(
+		"seed %i peaks cadence arrivals above their neighbors",
+		(seed) => {
+			const { events } = composeSonatina(seed);
+			const lead = events
+				.flatMap((event) =>
+					event.kind === "tone" && event.voice === "lead"
+						? [
+								{
+									duration: event.duration,
+									time: event.time,
+									velocity: event.velocity,
+								},
+							]
+						: [],
+				)
+				.sort((a, b) => a.time - b.time);
+			const arrivals = lead.filter((note) => note.duration >= 1.5);
+			expect(arrivals.length).toBeGreaterThan(5);
+			for (const arrival of arrivals) {
+				if (arrival.duration > 2) {
+					continue;
+				}
+				const at = lead.indexOf(arrival);
+				const prev = lead[at - 1];
+				const next = lead[at + 1];
+				expect(prev?.velocity).toBeLessThan(arrival.velocity);
+				expect(prev?.duration).toBeLessThan(arrival.duration);
+				if ((next?.duration ?? 0) > 2) {
+					// Handoff to the final hold: velocity still falls away.
+					expect(next?.velocity).toBeLessThan(arrival.velocity);
+					continue;
+				}
+				expect(next?.velocity).toBeLessThan(arrival.velocity);
+				expect(next?.duration).toBeLessThan(arrival.duration);
+			}
+		},
+	);
+
+	test.each([0, 1, 2, 3, 4, 5, 6, 7])(
+		"seed %i keeps accompaniment under the lead with a calm final fall",
+		(seed) => {
+			const { beats, events } = composeSonatina(seed);
+			const leadVel = events.flatMap((event) =>
+				event.kind === "tone" && event.voice === "lead" ? [event.velocity] : [],
+			);
+			const bassVel = events.flatMap((event) =>
+				event.kind === "tone" && event.voice === "bass" ? [event.velocity] : [],
+			);
+			expect(Math.max(...bassVel)).toBeLessThan(Math.min(...leadVel));
+			const lead = events
+				.flatMap((event) =>
+					event.kind === "tone" && event.voice === "lead"
+						? [
+								{
+									duration: event.duration,
+									time: event.time,
+									velocity: event.velocity,
+								},
+							]
+						: [],
+				)
+				.sort((a, b) => a.time - b.time);
+			const hold = lead[lead.length - 1] as {
+				duration: number;
+				time: number;
+				velocity: number;
+			};
+			expect(hold.duration).toBeGreaterThan(3);
+			expect(hold.velocity).toBeLessThan(Math.max(...leadVel));
+			expect(beats - hold.time).toBeGreaterThanOrEqual(4);
+		},
+	);
+});
