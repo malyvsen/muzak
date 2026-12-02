@@ -22,10 +22,10 @@ interface PopSection {
 
 export interface PopPiece {
 	beats: number;
-	bpm: number;
 	events: MusicEvent[];
 	key: PopKey;
 	sections: PopSection[];
+	tempo: number;
 }
 
 interface ChordSlot {
@@ -38,7 +38,7 @@ interface ChordSlot {
 export function composePopPiece(seed: number): PopPiece {
 	const rng = createRng(seed);
 	const key = pickKey(rng);
-	const bpm = pickTempo(rng);
+	const tempo = pickTempo(rng);
 	const sections = composeForm(rng);
 	const beats = sections.reduce((sum, section) => sum + section.beats, 0);
 	const slots = composeHarmony(rng, key, sections);
@@ -48,7 +48,7 @@ export function composePopPiece(seed: number): PopPiece {
 	pushMelody(rng, key, slots, sections, beats, events);
 	pushGroove(sections, events);
 	events.sort((a, b) => a.time - b.time);
-	return { beats, bpm, events, key, sections };
+	return { beats, events, key, sections, tempo };
 }
 
 function composeForm(rng: () => number): PopSection[] {

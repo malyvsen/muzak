@@ -299,6 +299,17 @@ export class Engine {
 				{ lookaheadBeats: 2 },
 			);
 		}
+		if (genre.id === "pop") {
+			return this.prepareChainedLoop(
+				ctx,
+				voices,
+				out,
+				verb,
+				first,
+				() => compositionForGenre("pop"),
+				{ lookaheadBeats: 2 },
+			);
+		}
 		if (genre.id === "techno") {
 			return this.prepareChainedLoop(
 				ctx,
@@ -342,8 +353,8 @@ export class Engine {
 
 	// Endless streams chain freshly composed pieces: the next piece is
 	// composed once the current one is nearly out (a couple of beats early
-	// for jazz, so the heavy compose stays off the barline tick; on the
-	// wrap otherwise) and the swap retunes to the new piece's tempo.
+	// for jazz and pop, so the heavy compose stays off the barline tick; on
+	// the wrap otherwise) and the swap retunes to the new piece's tempo.
 	// Techno leaves a silent gap after each piece so the tail rings and a
 	// short breath lands before the next track: an audible ending rather
 	// than a seamless crossfade.

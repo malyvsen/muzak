@@ -83,10 +83,13 @@ vi.mock("./compositions", async (importOriginal) => {
 	return {
 		...actual,
 		compositionForGenre: (id: GenreId) => {
-			if (id === "jazz" && compositionMocks.queue.length > 0) {
+			if (
+				(id === "jazz" || id === "pop") &&
+				compositionMocks.queue.length > 0
+			) {
 				const next = compositionMocks.queue.shift();
 				if (next === undefined) {
-					throw new Error("jazz queue empty");
+					throw new Error(`${id} queue empty`);
 				}
 				return next;
 			}
@@ -251,6 +254,82 @@ function chainingPiece(tempo: number, bassMidi: number): Composition {
 		});
 	}
 	return { beats: 8, events, tempo };
+}
+
+function popFixture(beats: number, tempo: number): Composition {
+	const events: MusicEvent[] = [];
+	for (let bar = 0; bar < beats / 4; bar += 1) {
+		const start = bar * 4;
+		events.push({
+			duration: 1.8,
+			kind: "tone",
+			midi: 48,
+			time: start,
+			velocity: 0.6,
+			voice: "bass",
+		});
+		events.push({
+			duration: 1.8,
+			kind: "tone",
+			midi: 55,
+			time: start + 2,
+			velocity: 0.48,
+			voice: "bass",
+		});
+		for (const midi of [60, 64, 67]) {
+			events.push({
+				duration: 0.4,
+				kind: "tone",
+				midi,
+				time: start + 0.5,
+				velocity: 0.43,
+				voice: "pad",
+			});
+		}
+		events.push({
+			duration: 1.5,
+			kind: "tone",
+			midi: 72 + bar,
+			time: start,
+			velocity: 0.58,
+			voice: "lead",
+		});
+		for (const offset of [0, 1, 2, 3]) {
+			events.push({ kind: "kick", time: start + offset, velocity: 0.7 });
+		}
+		for (const offset of [1, 3]) {
+			events.push({ kind: "clap", time: start + offset, velocity: 0.5 });
+		}
+		for (const offset of [0.5, 1.5, 2.5, 3.5]) {
+			events.push({ kind: "hat", time: start + offset, velocity: 0.4 });
+		}
+	}
+	return { beats, events, tempo };
+}
+
+function allScheduledTimes(): number[] {
+	const times: number[] = [
+		...celloSampler.triggerAttackRelease.mock.calls.map(
+			(call) => call[2] as number,
+		),
+		...pianoSampler.triggerAttackRelease.mock.calls.map(
+			(call) => call[2] as number,
+		),
+		...violinSampler.triggerAttackRelease.mock.calls.map(
+			(call) => call[2] as number,
+		),
+	];
+	for (const node of nodesOf(toneFakes.nodes, "MembraneSynth")) {
+		for (const call of node.triggerAttackRelease.mock.calls) {
+			times.push(call[2] as number);
+		}
+	}
+	for (const node of nodesOf(toneFakes.nodes, "NoiseSynth")) {
+		for (const call of node.triggerAttackRelease.mock.calls) {
+			times.push(call[1] as number);
+		}
+	}
+	return times;
 }
 
 describe("volumeToDb", () => {
@@ -862,6 +941,82 @@ describe("Engine", () => {
 	});
 });
 
+describe("pop chaining", () => {
+	test("chains pieces end to end with retuned tempo", async () => {
+		const first = popFixture(8, 100);
+		const second = popFixture(12, 120);
+		const third = popFixture(8, 96);
+		compositionMocks.queue.push(first, second, third);
+		const engine = await startEngine("pop");
+		expect(toneFakes.transport.bpm.value).toBe(100);
+		// The lookahead piece is composed up front; the third waits for the
+		// second piece's tail.
+		expect(compositionMocks.queue).toHaveLength(1);
+		expect(loopIntervals().slice(-1)).toEqual(["4n"]);
+		const tick = loopCallback();
+		const start = 100;
+		const spbFirst = 60 / 100;
+		for (let slice = 0; slice < first.beats; slice += 1) {
+			tick(start + slice * spbFirst);
+		}
+		// Swapped exactly on the boundary with the new piece's tempo.
+		expect(toneFakes.transport.bpm.value).toBe(120);
+		expect(compositionMocks.queue).toHaveLength(1);
+		const boundary = start + first.beats * spbFirst;
+		const before = allScheduledTimes();
+		expect(before).toHaveLength(first.events.length);
+		const latestFirst = Math.max(
+			...first.events.map((event) => start + event.time * spbFirst),
+		);
+		expect(latestFirst).toBeLessThan(boundary);
+		const spbSecond = 60 / 120;
+		for (let slice = 0; slice < 10; slice += 1) {
+			tick(boundary + slice * spbSecond);
+		}
+		// The third piece is composed two beats before the second ends,
+		// while the transport still runs at the second tempo.
+		expect(compositionMocks.queue).toHaveLength(0);
+		expect(toneFakes.transport.bpm.value).toBe(120);
+		tick(boundary + 10 * spbSecond);
+		tick(boundary + 11 * spbSecond);
+		expect(toneFakes.transport.bpm.value).toBe(96);
+		const thirdStart = boundary + second.beats * spbSecond;
+		tick(thirdStart);
+		// Every event of the first two pieces scheduled exactly once, the
+		// third just started, and mono voices never ran backwards.
+		expect(allScheduledTimes()).toHaveLength(
+			first.events.length +
+				second.events.length +
+				third.events.filter((event) => event.time < 1).length,
+		);
+		const bassTimes = celloSampler.triggerAttackRelease.mock.calls.map(
+			(call) => call[2] as number,
+		);
+		expect(bassTimes).toEqual([...bassTimes].sort((a, b) => a - b));
+		expect(bassTimes).toContain(boundary);
+		expect(bassTimes).toContain(thirdStart);
+		const kickCalls = nodesOf(toneFakes.nodes, "MembraneSynth").flatMap(
+			(node) => node.triggerAttackRelease.mock.calls,
+		);
+		const kickCount = (piece: Composition, until: number) =>
+			piece.events.filter(
+				(event) => event.kind === "kick" && event.time < until,
+			).length;
+		expect(kickCalls).toHaveLength(
+			kickCount(first, first.beats) +
+				kickCount(second, second.beats) +
+				kickCount(third, 1),
+		);
+		for (const kind of MONO_KINDS) {
+			for (const times of scheduledTimes(toneFakes.nodes, kind)) {
+				expect(times).toEqual([...times].sort((a, b) => a - b));
+			}
+		}
+		expect(liveLoops()).toHaveLength(1);
+		engine.stop();
+	});
+});
+
 describe("ordered scheduling", () => {
 	const spb = 60 / 128;
 
@@ -926,10 +1081,15 @@ describe("ordered scheduling", () => {
 			await engine.setGenre(genre.id);
 			await engine.start();
 			const tick = loopCallback();
-			// Techno pieces run at their own BPM (124-136); tick with the
+			// Chained genres run at their own per-piece tempo; tick with the
 			// slowest step so artificial test time never falls behind the
 			// fastest-scheduled piece across a concatenation boundary.
-			const rate = genre.id === "techno" ? 60 / 124 : 60 / engine.getTempo();
+			const rate =
+				genre.id === "techno"
+					? 60 / 124
+					: genre.id === "pop"
+						? 60 / 88
+						: 60 / engine.getTempo();
 			// Tick enough slices to cover several loops of any piece length;
 			// mono order must hold regardless of where the wrap lands.
 			let time = 100;

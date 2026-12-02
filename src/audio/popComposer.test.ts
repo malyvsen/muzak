@@ -23,8 +23,8 @@ describe("pop composer form", () => {
 			expect(piece.beats % 4).toBe(0);
 			expect(piece.beats).toBeGreaterThanOrEqual(64);
 			expect(piece.beats).toBeLessThanOrEqual(128);
-			expect(piece.bpm).toBeGreaterThanOrEqual(88);
-			expect(piece.bpm).toBeLessThanOrEqual(112);
+			expect(piece.tempo).toBeGreaterThanOrEqual(88);
+			expect(piece.tempo).toBeLessThanOrEqual(112);
 		}
 		expect(new Set(beats).size).toBeGreaterThan(1);
 	});
@@ -176,7 +176,7 @@ describe("pop composer contract", () => {
 	test("dispatches in non-decreasing time per voice without mono collisions", () => {
 		for (let seed = 1; seed <= 6; seed += 1) {
 			const piece = composePopPiece(seed);
-			const seen = recordDispatch(piece.events, 100, 60 / piece.bpm);
+			const seen = recordDispatch(piece.events, 100, 60 / piece.tempo);
 			expect(seen).toHaveLength(piece.events.length);
 			expectDispatchedInOrder(seen);
 			for (const voice of ["bass", "kick", "hat", "clap"]) {
@@ -197,14 +197,14 @@ describe("pop composer contract", () => {
 
 	test("one-beat slices cover a full piece exactly once", () => {
 		const piece = composePopPiece(21);
-		const full = recordDispatch(piece.events, 10, 60 / piece.bpm);
+		const full = recordDispatch(piece.events, 10, 60 / piece.tempo);
 		const sliced: typeof full = [];
 		for (let slice = 0; slice < piece.beats; slice += 1) {
 			const sliceEvents = piece.events.filter(
 				(event) => event.time >= slice && event.time < slice + 1,
 			);
 			sliced.push(
-				...recordDispatch(orderEventsByTime(sliceEvents), 10, 60 / piece.bpm),
+				...recordDispatch(orderEventsByTime(sliceEvents), 10, 60 / piece.tempo),
 			);
 		}
 		expect(sliced).toEqual(full);

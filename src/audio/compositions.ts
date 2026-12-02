@@ -1,6 +1,7 @@
 import { type GenreId, genreById } from "./genres";
 import { composeJazz } from "./jazz/compose";
 import { composeNocturne } from "./nocturne/compose";
+import { composePopPiece } from "./popComposer";
 import { composeSonatina, SONATINA_DEFAULT_SEED } from "./sonatina/compose";
 import { composeTechno } from "./techno/compose";
 
@@ -41,8 +42,8 @@ export interface Composition {
 }
 
 // compositionForGenre is the seam where long-form generative composers plug
-// in: sonatina, nocturne, jazz, and techno compose fresh pieces, the rest
-// return one frozen piece per genre.
+// in: sonatina, nocturne, jazz, techno, and pop compose fresh pieces, the
+// rest return one frozen piece per genre.
 const COMPOSITIONS: Record<GenreId, () => Composition> = {
 	ambient: ambientComposition,
 	jazz: jazzComposition,
@@ -118,93 +119,12 @@ function ambientComposition(): Composition {
 	return { beats: 16, events, tempo: genreById("ambient").bpm };
 }
 
+// Each call writes a fresh whole song (key, tempo, form, harmony); the
+// engine chains them so pop plays as audible back-to-back songs.
+let popSeed = Math.floor(Math.random() * 2 ** 31);
+
 function popComposition(): Composition {
-	const events: MusicEvent[] = [];
-	for (let bar = 0; bar < 4; bar += 1) {
-		events.push({
-			kind: "kick",
-			time: bar * 4,
-			velocity: 0.7,
-		});
-		events.push({
-			kind: "kick",
-			time: bar * 4 + 2,
-			velocity: 0.6,
-		});
-		events.push({ kind: "clap", time: bar * 4 + 1, velocity: 0.5 });
-		events.push({ kind: "clap", time: bar * 4 + 3, velocity: 0.5 });
-	}
-	for (let beat = 0; beat < 16; beat += 1) {
-		events.push({
-			kind: "hat",
-			time: beat + 0.5,
-			velocity: beat % 2 === 1 ? 0.45 : 0.35,
-		});
-	}
-	const bassRoots = [48, 45, 41, 43];
-	for (const [bar, root] of bassRoots.entries()) {
-		const line = [
-			root,
-			root + 7,
-			root + 12,
-			root + 7,
-			root,
-			root + 7,
-			root + 12,
-			root + 7,
-		];
-		for (const [step, midi] of line.entries()) {
-			events.push({
-				duration: 0.35,
-				kind: "tone",
-				midi,
-				time: bar * 4 + step * 0.5,
-				velocity: step === 0 ? 0.62 : 0.48,
-				voice: "bass",
-			});
-		}
-	}
-	const voicings: readonly (readonly number[])[] = [
-		[60, 64, 67],
-		[60, 64, 67],
-		[60, 65, 69],
-		[60, 64, 67],
-	];
-	for (const [bar, voicing] of voicings.entries()) {
-		for (const offset of [0.5, 2.5]) {
-			const time = bar * 4 + offset;
-			for (const midi of voicing) {
-				events.push({
-					duration: 0.35,
-					kind: "tone",
-					midi,
-					time,
-					velocity: 0.43,
-					voice: "pad",
-				});
-			}
-		}
-	}
-	const lead: {
-		duration: number;
-		midi: number;
-		time: number;
-		velocity: number;
-	}[] = [
-		{ duration: 1.7, midi: 72, time: 0, velocity: 0.58 },
-		{ duration: 1.7, midi: 74, time: 4, velocity: 0.58 },
-		{ duration: 1.7, midi: 76, time: 8, velocity: 0.58 },
-		{ duration: 3.5, midi: 72, time: 12, velocity: 0.62 },
-	];
-	for (const note of lead) {
-		events.push({
-			duration: note.duration,
-			kind: "tone",
-			midi: note.midi,
-			time: note.time,
-			velocity: note.velocity,
-			voice: "lead",
-		});
-	}
-	return { beats: 16, events, tempo: genreById("pop").bpm };
+	const piece = composePopPiece(popSeed);
+	popSeed = (popSeed + 1) >>> 0;
+	return piece;
 }
