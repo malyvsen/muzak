@@ -269,6 +269,9 @@ export class Engine {
 				) as Record<SampleInstrument, Tone.Sampler>,
 			);
 		}
+		if (genre.id === "jazz") {
+			return this.prepareJazzLoop(ctx, voices, out, verb, composition);
+		}
 		let slice = 0;
 		let cycleStartTime = 0;
 		const loop = new Tone.Loop((time) => {
@@ -289,6 +292,59 @@ export class Engine {
 		}, SLICE_INTERVAL);
 		return {
 			tempo: composition.tempo,
+			dispose: () => {
+				loop.dispose();
+				voices.dispose();
+				out.dispose();
+				verb.dispose();
+			},
+			loop,
+			out,
+			verb,
+			voices,
+		};
+	}
+
+	private prepareJazzLoop(
+		ctx: VoiceContext,
+		voices: VoiceSet,
+		out: Tone.Gain,
+		verb: Tone.Gain,
+		first: Composition,
+	): PreparedGenre {
+		let current = first;
+		let next: Composition | null = compositionForGenre("jazz");
+		let slice = 0;
+		let cycleStartTime = 0;
+		let currentSpb = 60 / current.tempo;
+		ctx.spb = currentSpb;
+		const loop = new Tone.Loop((time) => {
+			if (slice === 0) {
+				cycleStartTime = time;
+			}
+			const sliceEvents = current.events.filter(
+				(event) => event.time >= slice && event.time < slice + 1,
+			);
+			dispatchEvents(voices, sliceEvents, cycleStartTime, currentSpb);
+			const remaining = current.beats - (slice + 1);
+			if (remaining <= 2 && next === null) {
+				next = compositionForGenre("jazz");
+			}
+			slice += 1;
+			if (slice >= current.beats) {
+				if (next === null) {
+					next = compositionForGenre("jazz");
+				}
+				current = next;
+				next = null;
+				slice = 0;
+				currentSpb = 60 / current.tempo;
+				ctx.spb = currentSpb;
+				Tone.getTransport().bpm.value = current.tempo;
+			}
+		}, SLICE_INTERVAL);
+		return {
+			tempo: current.tempo,
 			dispose: () => {
 				loop.dispose();
 				voices.dispose();

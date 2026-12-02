@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, type Mock, test, vi } from "vitest";
-import { compositionForGenre, type MusicEvent } from "./compositions";
+import {
+	type Composition,
+	compositionForGenre,
+	type MusicEvent,
+} from "./compositions";
 import {
 	Engine,
 	RETIRED_TAIL_MS,
@@ -67,6 +71,27 @@ const samplerMocks = vi.hoisted(() => ({
 
 vi.mock("./samplerCache", () => samplerMocks);
 
+const compositionMocks = vi.hoisted(() => ({
+	queue: [] as Composition[],
+}));
+
+vi.mock("./compositions", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("./compositions")>();
+	return {
+		...actual,
+		compositionForGenre: (id: GenreId) => {
+			if (id === "jazz" && compositionMocks.queue.length > 0) {
+				const next = compositionMocks.queue.shift();
+				if (next === undefined) {
+					throw new Error("jazz queue empty");
+				}
+				return next;
+			}
+			return actual.compositionForGenre(id);
+		},
+	};
+});
+
 let bassSampler: FakeSampler;
 let celloSampler: FakeSampler;
 let pianoSampler: FakeSampler;
@@ -85,6 +110,7 @@ const ALL_INSTRUMENTS: SampleInstrument[] = [
 beforeEach(() => {
 	vi.clearAllMocks();
 	toneFakes.nodes.length = 0;
+	compositionMocks.queue.length = 0;
 	bassSampler = makeSampler();
 	celloSampler = makeSampler();
 	pianoSampler = makeSampler();
@@ -164,6 +190,64 @@ async function startEngine(id: GenreId): Promise<Engine> {
 
 function transportTempo(): number {
 	return toneFakes.transport.bpm.value;
+}
+
+function chainingPiece(tempo: number, bassMidi: number): Composition {
+	const events: MusicEvent[] = [];
+	for (let beat = 0; beat < 8; beat += 1) {
+		events.push({
+			duration: 0.9,
+			kind: "tone",
+			midi: bassMidi,
+			time: beat,
+			velocity: 0.6,
+			voice: "bass",
+		});
+		events.push({ kind: "kick", time: beat, velocity: 0.45 });
+	}
+	for (const offset of [
+		0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6, 6.5, 7, 7.5,
+	]) {
+		events.push({ kind: "hat", time: offset, velocity: 0.35 });
+	}
+	for (const offset of [2, 6]) {
+		events.push({ kind: "clap", time: offset, velocity: 0.42 });
+	}
+	for (const midi of [60, 64, 67]) {
+		events.push({
+			duration: 0.7,
+			kind: "tone",
+			midi,
+			time: 0,
+			velocity: 0.5,
+			voice: "lead",
+		});
+	}
+	for (const midi of [60, 64, 67]) {
+		events.push({
+			duration: 0.7,
+			kind: "tone",
+			midi,
+			time: 4,
+			velocity: 0.5,
+			voice: "lead",
+		});
+	}
+	for (const [time, midi] of [
+		[0, 72],
+		[2, 74],
+		[4, 76],
+	] as const) {
+		events.push({
+			duration: 0.45,
+			kind: "tone",
+			midi,
+			time,
+			velocity: 0.58,
+			voice: "trumpet",
+		});
+	}
+	return { beats: 8, events, tempo };
 }
 
 describe("volumeToDb", () => {
@@ -308,8 +392,9 @@ describe("Engine", () => {
 				expect(node.gain.rampTo).not.toHaveBeenCalled();
 			}
 			expect(gainsBefore[0]?.gain.rampTo).not.toHaveBeenCalled();
-			// Live loop keeps playing with the new tempo.
-			expect(transportTempo()).toBe(genreById("jazz").bpm);
+			// Live loop keeps playing with the new piece's tempo.
+			expect(transportTempo()).toBeGreaterThanOrEqual(108);
+			expect(transportTempo()).toBeLessThanOrEqual(176);
 			expect(liveLoops()).toHaveLength(1);
 			await vi.advanceTimersByTimeAsync(RETIRED_TAIL_MS);
 			expect(pianoSampler.disconnect).toHaveBeenCalled();
@@ -516,6 +601,98 @@ describe("Engine", () => {
 		expect(
 			loops().filter((loop) => loop.dispose.mock.calls.length === 0),
 		).toHaveLength(1);
+	});
+
+	test("jazz chains pieces end to end without gaps", async () => {
+		const first = chainingPiece(120, 36);
+		const second = chainingPiece(140, 38);
+		const third = chainingPiece(132, 36);
+		compositionMocks.queue.push(first, second, third);
+		const engine = await startEngine("jazz");
+		expect(toneFakes.transport.bpm.value).toBe(first.tempo);
+		const tick = loopCallback();
+		const start = 100;
+		const spbA = 60 / first.tempo;
+		for (let slice = 0; slice < first.beats; slice += 1) {
+			tick(start + slice * spbA);
+		}
+		expect(toneFakes.transport.bpm.value).toBe(second.tempo);
+		const secondStart = start + first.beats * spbA;
+		const spbB = 60 / second.tempo;
+		for (let slice = 0; slice < second.beats - 1; slice += 1) {
+			tick(secondStart + slice * spbB);
+		}
+		expect(toneFakes.transport.bpm.value).toBe(second.tempo);
+		tick(secondStart + (second.beats - 1) * spbB);
+		expect(toneFakes.transport.bpm.value).toBe(third.tempo);
+		const bassTimes = bassSampler.triggerAttackRelease.mock.calls.map(
+			(call) => call[2] as number,
+		);
+		const firstBass = first.events.filter(
+			(event) => event.kind === "tone" && event.voice === "bass",
+		).length;
+		const secondBass = second.events.filter(
+			(event) => event.kind === "tone" && event.voice === "bass",
+		).length;
+		expect(bassTimes).toHaveLength(firstBass + secondBass);
+		expect(bassTimes).toContain(secondStart);
+		expect(bassTimes).toEqual([...bassTimes].sort((a, b) => a - b));
+		const trumpetTimes = trumpetSampler.triggerAttackRelease.mock.calls.map(
+			(call) => call[2] as number,
+		);
+		expect(trumpetTimes).toEqual([...trumpetTimes].sort((a, b) => a - b));
+		const pianoTimes = pianoSampler.triggerAttackRelease.mock.calls.map(
+			(call) => call[2] as number,
+		);
+		const firstLead = first.events.filter(
+			(event) => event.kind === "tone" && event.voice === "lead",
+		).length;
+		const secondLead = second.events.filter(
+			(event) => event.kind === "tone" && event.voice === "lead",
+		).length;
+		expect(pianoTimes).toHaveLength(firstLead + secondLead);
+		expect(pianoTimes).toEqual([...pianoTimes].sort((a, b) => a - b));
+		const firstTrumpet = first.events.filter(
+			(event) => event.kind === "tone" && event.voice === "trumpet",
+		).length;
+		const secondTrumpet = second.events.filter(
+			(event) => event.kind === "tone" && event.voice === "trumpet",
+		).length;
+		expect(trumpetTimes).toHaveLength(firstTrumpet + secondTrumpet);
+		for (const kind of MONO_KINDS) {
+			for (const times of scheduledTimes(toneFakes.nodes, kind)) {
+				expect(times).toEqual([...times].sort((a, b) => a - b));
+			}
+		}
+		const kickCalls = nodesOf(toneFakes.nodes, "MembraneSynth").flatMap(
+			(node) => node.triggerAttackRelease.mock.calls,
+		);
+		const firstKicks = first.events.filter(
+			(event) => event.kind === "kick",
+		).length;
+		const secondKicks = second.events.filter(
+			(event) => event.kind === "kick",
+		).length;
+		expect(kickCalls).toHaveLength(firstKicks + secondKicks);
+		const hatCalls = nodesOf(toneFakes.nodes, "NoiseSynth").flatMap(
+			(node) => node.triggerAttackRelease.mock.calls,
+		);
+		const firstHats = first.events.filter(
+			(event) => event.kind === "hat",
+		).length;
+		const secondHats = second.events.filter(
+			(event) => event.kind === "hat",
+		).length;
+		const firstClaps = first.events.filter(
+			(event) => event.kind === "clap",
+		).length;
+		const secondClaps = second.events.filter(
+			(event) => event.kind === "clap",
+		).length;
+		expect(hatCalls).toHaveLength(
+			firstHats + secondHats + firstClaps + secondClaps,
+		);
+		engine.stop();
 	});
 });
 
