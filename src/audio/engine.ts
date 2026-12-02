@@ -59,6 +59,9 @@ const GENRE_VOICES: Record<GenreId, GenreVoices> = {
 				piano: samplers.piano,
 				violin: samplers.violin,
 			}),
+		// Pieces play once, breath included, then the next freshly composed
+		// piece starts: the shared VoiceSet rings across the boundary.
+		chain: {},
 		samplers: ["cello", "piano", "violin"],
 	},
 	jazz: {

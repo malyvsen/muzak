@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, type Mock, test, vi } from "vitest";
 import * as compositionsModule from "./compositions";
 import {
 	type Composition,
+	composeAmbientPiece,
 	compositionForGenre,
 	type MusicEvent,
 } from "./compositions";
@@ -26,6 +27,7 @@ import {
 import { type GenreId, genreById, genres } from "./genres";
 import { JAZZ_TEMPO_MAX, JAZZ_TEMPO_MIN } from "./jazz/theory";
 import { NOCTURNE_TEMPO_MAX, NOCTURNE_TEMPO_MIN } from "./nocturne/theory";
+import { createSeededRandom as createAmbientSeed } from "./random";
 import type { SampleInstrument } from "./samples";
 import { composeSonatina, SONATINA_DEFAULT_SEED } from "./sonatina/compose";
 
@@ -84,7 +86,7 @@ vi.mock("./compositions", async (importOriginal) => {
 		...actual,
 		compositionForGenre: (id: GenreId) => {
 			if (
-				(id === "jazz" || id === "pop") &&
+				(id === "jazz" || id === "pop" || id === "ambient") &&
 				compositionMocks.queue.length > 0
 			) {
 				const next = compositionMocks.queue.shift();
@@ -1013,6 +1015,84 @@ describe("pop chaining", () => {
 			}
 		}
 		expect(liveLoops()).toHaveLength(1);
+		engine.stop();
+	});
+});
+
+describe("ambient chaining", () => {
+	function ambientTriggerCount(): number {
+		const samplerCalls =
+			pianoSampler.triggerAttackRelease.mock.calls.length +
+			celloSampler.triggerAttackRelease.mock.calls.length +
+			violinSampler.triggerAttackRelease.mock.calls.length;
+		const washCalls = nodesOf(toneFakes.nodes, "PolySynth").reduce(
+			(total, node) => total + node.triggerAttackRelease.mock.calls.length,
+			0,
+		);
+		return samplerCalls + washCalls;
+	}
+
+	test("chains pieces with exact once-only coverage and silent breaths", async () => {
+		const first = composeAmbientPiece(createAmbientSeed(123));
+		const second = composeAmbientPiece(createAmbientSeed(456));
+		const third = composeAmbientPiece(createAmbientSeed(789));
+		expect(second.events).not.toEqual(first.events);
+		compositionMocks.queue.push(first, second, third);
+		const engine = await startEngine("ambient");
+		expect(toneFakes.transport.bpm.value).toBe(first.tempo);
+		const tick = loopCallback();
+		const spbA = 60 / first.tempo;
+		const start = 100;
+		const counts: number[] = [];
+		for (let slice = 0; slice < first.beats; slice += 1) {
+			tick(start + slice * spbA);
+			counts.push(ambientTriggerCount());
+		}
+		for (let slice = 0; slice < first.beats; slice += 1) {
+			const expected = first.events.filter(
+				(event) => event.time >= slice && event.time < slice + 1,
+			).length;
+			const seen =
+				(counts[slice] as number) -
+				(slice === 0 ? 0 : (counts[slice - 1] as number));
+			// Breath slices schedule nothing; every other slice schedules
+			// exactly its events, so the full piece plays once across the
+			// boundary.
+			expect(seen).toBe(expected);
+		}
+		// The boundary swapped to the pre-composed piece with its own tempo.
+		expect(toneFakes.transport.bpm.value).toBe(second.tempo);
+		const secondStart = start + first.beats * spbA;
+		const spbB = 60 / second.tempo;
+		const beforeSecond = ambientTriggerCount();
+		for (let slice = 0; slice < second.beats; slice += 1) {
+			tick(secondStart + slice * spbB);
+		}
+		expect(ambientTriggerCount() - beforeSecond).toBe(second.events.length);
+		expect(toneFakes.transport.bpm.value).toBe(third.tempo);
+		expect(liveLoops()).toHaveLength(1);
+		expect(loopIntervals()).toEqual(["4n"]);
+		engine.stop();
+	});
+
+	test("keeps a single musical-time loop while pieces turn over", async () => {
+		const first = composeAmbientPiece(createAmbientSeed(7));
+		const second = composeAmbientPiece(createAmbientSeed(8));
+		compositionMocks.queue.push(first, second);
+		const engine = await startEngine("ambient");
+		const tick = loopCallback();
+		const bpms = new Set<number>();
+		let time = 200;
+		for (let i = 0; i < 300; i += 1) {
+			tick(time);
+			time += 1;
+			bpms.add(toneFakes.transport.bpm.value);
+		}
+		expect(liveLoops()).toHaveLength(1);
+		expect(loopIntervals()).toEqual(["4n"]);
+		expect(bpms.has(first.tempo)).toBe(true);
+		expect(bpms.has(second.tempo)).toBe(true);
+		expect(bpms.size).toBeGreaterThanOrEqual(2);
 		engine.stop();
 	});
 });
