@@ -1,4 +1,5 @@
 import { type GenreId, genreById } from "./genres";
+import { composeJazz } from "./jazz/compose";
 import { composeNocturne } from "./nocturne/compose";
 import { composeSonatina, SONATINA_DEFAULT_SEED } from "./sonatina/compose";
 
@@ -30,7 +31,7 @@ export interface Composition {
 }
 
 // compositionForGenre is the seam where long-form generative composers plug
-// in: sonatina and nocturne compose fresh pieces, the rest return one
+// in: sonatina, nocturne, and jazz compose fresh pieces, the rest return one
 // frozen piece per genre.
 const COMPOSITIONS: Record<GenreId, () => Composition> = {
 	ambient: ambientComposition,
@@ -54,77 +55,7 @@ function nocturneComposition(): Composition {
 }
 
 function jazzComposition(): Composition {
-	const events: MusicEvent[] = [];
-	const bassLine: { midi: number; time: number }[] = [
-		{ midi: 36, time: 0 },
-		{ midi: 40, time: 1 },
-		{ midi: 43, time: 2 },
-		{ midi: 32, time: 3 },
-		{ midi: 33, time: 4 },
-		{ midi: 36, time: 5 },
-		{ midi: 40, time: 6 },
-		{ midi: 37, time: 7 },
-		{ midi: 38, time: 8 },
-		{ midi: 41, time: 9 },
-		{ midi: 43, time: 10 },
-		{ midi: 32, time: 11 },
-		{ midi: 31, time: 12 },
-		{ midi: 34, time: 13 },
-		{ midi: 38, time: 14 },
-		{ midi: 35, time: 15 },
-	];
-	for (const note of bassLine) {
-		events.push({
-			duration: 0.9,
-			kind: "tone",
-			midi: note.midi,
-			time: note.time,
-			velocity: 0.6,
-			voice: "bass",
-		});
-	}
-	const comp: { time: number; voicing: readonly number[] }[] = [
-		{ time: 0, voicing: [64, 67, 71] },
-		{ time: 1.6, voicing: [64, 67, 71] },
-		{ time: 2.6, voicing: [64, 67, 71] },
-		{ time: 4, voicing: [60, 64, 67] },
-		{ time: 5.6, voicing: [60, 64, 67] },
-		{ time: 6.6, voicing: [60, 64, 67] },
-		{ time: 12, voicing: [62, 65, 69] },
-		{ time: 13.6, voicing: [62, 65, 69] },
-		{ time: 14.6, voicing: [62, 65, 69] },
-	];
-	for (const stab of comp) {
-		for (const midi of stab.voicing) {
-			events.push({
-				duration: 0.7,
-				kind: "tone",
-				midi,
-				time: stab.time,
-				velocity: 0.52,
-				voice: "lead",
-			});
-		}
-	}
-	const trumpet: { duration: number; midi: number; time: number }[] = [
-		{ duration: 1.5, midi: 78, time: 0 },
-		{ duration: 0.5, midi: 79, time: 2.6 },
-		{ duration: 1, midi: 81, time: 8.6 },
-		{ duration: 0.5, midi: 79, time: 10.6 },
-		{ duration: 1, midi: 76, time: 12 },
-		{ duration: 1.5, midi: 78, time: 14.6 },
-	];
-	for (const note of trumpet) {
-		events.push({
-			duration: note.duration,
-			kind: "tone",
-			midi: note.midi,
-			time: note.time,
-			velocity: 0.58,
-			voice: "trumpet",
-		});
-	}
-	return { beats: 16, events, tempo: genreById("jazz").bpm };
+	return composeJazz();
 }
 
 function ambientComposition(): Composition {
