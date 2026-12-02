@@ -1,4 +1,5 @@
 import type { GenreId } from "./genres";
+import { composeSonatina, SONATINA_DEFAULT_SEED } from "./sonatina/compose";
 
 // "lead" is the upper line (melody or chordal stabs) and "pad" the sustained
 // comp; "bass" is the low line; "trumpet" is the independent jazz lead.
@@ -42,60 +43,7 @@ export function compositionForGenre(id: GenreId): Composition {
 }
 
 function sonatinaComposition(): Composition {
-	const events: MusicEvent[] = [];
-	const progression = [
-		{ root: 36, third: 4 },
-		{ root: 33, third: 3 },
-		{ root: 29, third: 4 },
-		{ root: 31, third: 4 },
-		{ root: 36, third: 4 },
-		{ root: 29, third: 4 },
-		{ root: 31, third: 4 },
-		{ root: 36, third: 4 },
-	];
-	for (const [bar, chord] of progression.entries()) {
-		const line = [
-			chord.root,
-			chord.root + 7,
-			chord.root + chord.third,
-			chord.root + 7,
-			chord.root,
-			chord.root + 7,
-			chord.root + chord.third,
-			chord.root + 7,
-		];
-		for (const [step, midi] of line.entries()) {
-			events.push({
-				duration: 0.4,
-				kind: "tone",
-				midi,
-				time: bar * 4 + step * 0.5,
-				velocity: step === 0 ? 0.58 : 0.48,
-				voice: "bass",
-			});
-		}
-	}
-	const lead: { duration: number; midi: number; time: number }[] = [
-		{ duration: 1.8, midi: 72, time: 0 },
-		{ duration: 1.8, midi: 74, time: 4 },
-		{ duration: 1.8, midi: 76, time: 8 },
-		{ duration: 1.8, midi: 79, time: 12 },
-		{ duration: 1.8, midi: 81, time: 16 },
-		{ duration: 1.8, midi: 79, time: 20 },
-		{ duration: 1.8, midi: 76, time: 24 },
-		{ duration: 3.5, midi: 72, time: 28 },
-	];
-	for (const note of lead) {
-		events.push({
-			duration: note.duration,
-			kind: "tone",
-			midi: note.midi,
-			time: note.time,
-			velocity: note.time === 28 ? 0.62 : 0.58,
-			voice: "lead",
-		});
-	}
-	return { beats: 32, events };
+	return composeSonatina(SONATINA_DEFAULT_SEED);
 }
 
 function nocturneComposition(): Composition {

@@ -4,8 +4,10 @@ import {
 	clampPiano,
 	clampViolin,
 	diatonicTriad,
+	diatonicTriadForTonic,
 	fitRange,
 	isScaleTone,
+	majorScaleForTonic,
 	majorScalePitchClasses,
 	SONATINA_KEYS,
 	scaleDegreePitchClass,
@@ -24,6 +26,23 @@ describe("sonatina theory", () => {
 		expect(majorScalePitchClasses("G")).toEqual([7, 9, 11, 0, 2, 4, 6]);
 		expect(majorScalePitchClasses("F")).toEqual([5, 7, 9, 10, 0, 2, 4]);
 		expect(majorScalePitchClasses("D")).toEqual([2, 4, 6, 7, 9, 11, 1]);
+	});
+
+	test("generic tonic helpers match the keyed versions", () => {
+		for (const key of SONATINA_KEYS) {
+			const tonic = tonicPitchClass(key);
+			expect(majorScaleForTonic(tonic)).toEqual(majorScalePitchClasses(key));
+			for (let degree = 1; degree <= 7; degree += 1) {
+				expect(diatonicTriadForTonic(tonic, degree)).toEqual(
+					diatonicTriad(key, degree),
+				);
+			}
+		}
+		// A major is V of D: needed for D-major secondary areas.
+		expect(majorScaleForTonic(9)).toEqual([9, 11, 1, 2, 4, 6, 8]);
+		expect(diatonicTriadForTonic(9, 1)).toMatchObject({ quality: "major" });
+		expect(() => majorScaleForTonic(12)).toThrow();
+		expect(() => diatonicTriadForTonic(0, 0)).toThrow();
 	});
 
 	test("degrees resolve against the tonic", () => {

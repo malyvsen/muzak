@@ -35,8 +35,15 @@ export function tonicPitchClass(key: SonatinaKey): number {
 }
 
 export function majorScalePitchClasses(key: SonatinaKey): readonly number[] {
-	const tonic = tonicPitchClass(key);
-	return MAJOR_STEPS.map((step) => (tonic + step) % 12);
+	return majorScaleForTonic(tonicPitchClass(key));
+}
+
+// Generic major scale from any tonic pitch class (0–11): the dominant-key
+// areas of the development need keys outside the four tonic choices
+// (e.g. A major as V of D), and the math is identical.
+export function majorScaleForTonic(tonicPc: number): readonly number[] {
+	assertPitchClass(tonicPc);
+	return MAJOR_STEPS.map((step) => (tonicPc + step) % 12);
 }
 
 export function scaleDegreePitchClass(
@@ -55,8 +62,15 @@ export function isScaleTone(key: SonatinaKey, midi: number): boolean {
 }
 
 export function diatonicTriad(key: SonatinaKey, degree: number): Triad {
+	return diatonicTriadForTonic(tonicPitchClass(key), degree);
+}
+
+// Same diatonic stack as diatonicTriad, but from an explicit tonic pitch
+// class so secondary/dominant areas can use any key.
+export function diatonicTriadForTonic(tonicPc: number, degree: number): Triad {
+	assertPitchClass(tonicPc);
 	assertDegree(degree);
-	const scale = majorScalePitchClasses(key);
+	const scale = majorScaleForTonic(tonicPc);
 	const rootPc = scale[degree - 1] as number;
 	const thirdPc = scale[(degree + 1) % 7] as number;
 	const fifthPc = scale[(degree + 3) % 7] as number;
@@ -71,7 +85,7 @@ export function diatonicTriad(key: SonatinaKey, degree: number): Triad {
 		quality = "diminished";
 	} else {
 		throw new Error(
-			`Non-diatonic triad on degree ${degree} in ${key}: ${rootPc},${thirdPc},${fifthPc}`,
+			`Non-diatonic triad on degree ${degree} of tonic ${tonicPc}: ${rootPc},${thirdPc},${fifthPc}`,
 		);
 	}
 	return { fifthPc, quality, rootPc, thirdPc };
@@ -158,6 +172,12 @@ function pitchClass(midi: number): number {
 function assertDegree(degree: number): void {
 	if (!Number.isInteger(degree) || degree < 1 || degree > 7) {
 		throw new Error(`Scale degree must be 1–7: ${degree}`);
+	}
+}
+
+function assertPitchClass(pc: number): void {
+	if (!Number.isInteger(pc) || pc < 0 || pc > 11) {
+		throw new Error(`Pitch class must be 0–11: ${pc}`);
 	}
 }
 
