@@ -1,0 +1,212 @@
+import { describe, expect, test } from "vitest";
+import { orderEventsByTime } from "./compositions";
+import { expectDispatchedInOrder, recordDispatch } from "./fakeTone";
+import { composePopPiece } from "./popComposer";
+import { coverageGaps, SAMPLE_MAPS } from "./samples";
+
+function toneMidis(
+	events: ReturnType<typeof composePopPiece>["events"],
+	voice: string,
+): number[] {
+	return events
+		.filter((event) => event.kind === "tone" && event.voice === voice)
+		.map((event) => (event.kind === "tone" ? event.midi : 0));
+}
+
+describe("pop composer form", () => {
+	test("writes variable-length pieces in multiple whole bars", () => {
+		const pieces = Array.from({ length: 12 }, (_, index) =>
+			composePopPiece(index + 1),
+		);
+		const beats = pieces.map((piece) => piece.beats);
+		for (const piece of pieces) {
+			expect(piece.beats % 4).toBe(0);
+			expect(piece.beats).toBeGreaterThanOrEqual(64);
+			expect(piece.beats).toBeLessThanOrEqual(128);
+			expect(piece.bpm).toBeGreaterThanOrEqual(88);
+			expect(piece.bpm).toBeLessThanOrEqual(112);
+		}
+		expect(new Set(beats).size).toBeGreaterThan(1);
+	});
+
+	test("follows intro-verse-chorus-outro with sections covering the piece", () => {
+		const piece = composePopPiece(3);
+		const names = piece.sections.map((section) => section.name);
+		expect(names[0]).toBe("intro");
+		expect(names[names.length - 1]).toBe("outro");
+		expect(names).toContain("verse");
+		expect(names).toContain("chorus");
+		let cursor = 0;
+		for (const section of piece.sections) {
+			expect(section.startBeat).toBe(cursor);
+			cursor += section.beats;
+		}
+		expect(cursor).toBe(piece.beats);
+	});
+});
+
+describe("pop composer contract", () => {
+	test("ends with an authentic cadence on the tonic", () => {
+		for (let seed = 1; seed <= 10; seed += 1) {
+			const piece = composePopPiece(seed);
+			const bass = piece.events.filter(
+				(event) => event.kind === "tone" && event.voice === "bass",
+			);
+			const lead = piece.events.filter(
+				(event) => event.kind === "tone" && event.voice === "lead",
+			);
+			const lastBass = bass[bass.length - 1];
+			const lastLead = lead[lead.length - 1];
+			if (lastBass?.kind !== "tone" || lastLead?.kind !== "tone") {
+				throw new Error("Missing bass or lead line");
+			}
+			expect(lastBass.midi % 12).toBe(piece.key.tonicPc % 12);
+			expect(lastLead.midi % 12).toBe(piece.key.tonicPc % 12);
+		}
+	});
+
+	test("keeps every voice inside its sample range", () => {
+		for (let seed = 1; seed <= 10; seed += 1) {
+			const piece = composePopPiece(seed);
+			for (const midi of toneMidis(piece.events, "bass")) {
+				expect(midi).toBeGreaterThanOrEqual(36);
+				expect(midi).toBeLessThanOrEqual(60);
+				expect(coverageGaps(SAMPLE_MAPS.cello, midi, midi)).toEqual([]);
+			}
+			for (const midi of toneMidis(piece.events, "pad")) {
+				expect(midi).toBeGreaterThanOrEqual(60);
+				expect(midi).toBeLessThanOrEqual(91);
+				expect(coverageGaps(SAMPLE_MAPS.piano, midi, midi)).toEqual([]);
+			}
+			for (const midi of toneMidis(piece.events, "lead")) {
+				expect(midi).toBeGreaterThanOrEqual(72);
+				expect(midi).toBeLessThanOrEqual(84);
+				expect(coverageGaps(SAMPLE_MAPS.violin, midi, midi)).toEqual([]);
+			}
+		}
+	});
+
+	test("writes a singable violin line with phrases and a chorus lift", () => {
+		for (let seed = 1; seed <= 10; seed += 1) {
+			const piece = composePopPiece(seed);
+			const lead = piece.events
+				.filter((event) => event.kind === "tone" && event.voice === "lead")
+				.filter((event) => event.kind === "tone");
+			expect(lead.length).toBeGreaterThan(4);
+			let leaps = 0;
+			for (let index = 1; index < lead.length; index += 1) {
+				const previous = lead[index - 1];
+				const current = lead[index];
+				if (previous?.kind !== "tone" || current?.kind !== "tone") {
+					continue;
+				}
+				expect(current.time).toBeGreaterThanOrEqual(
+					previous.time + previous.duration - 0.01,
+				);
+				if (Math.abs(current.midi - previous.midi) > 5) {
+					leaps += 1;
+				}
+			}
+			expect(leaps / lead.length).toBeLessThan(0.1);
+		}
+		const piece = composePopPiece(5);
+		const verse = piece.sections.find((section) => section.name === "verse");
+		const chorus = piece.sections.find((section) => section.name === "chorus");
+		if (verse === undefined || chorus === undefined) {
+			throw new Error("Missing verse or chorus");
+		}
+		const avg = (start: number, end: number): number => {
+			const notes = piece.events.filter(
+				(event) =>
+					event.kind === "tone" &&
+					event.voice === "lead" &&
+					event.time >= start &&
+					event.time < end,
+			);
+			const midis = notes.map((event) =>
+				event.kind === "tone" ? event.midi : 0,
+			);
+			return (
+				midis.reduce((sum, midi) => sum + midi, 0) / Math.max(1, midis.length)
+			);
+		};
+		expect(
+			avg(chorus.startBeat, chorus.startBeat + chorus.beats),
+		).toBeGreaterThan(
+			avg(verse.startBeat, verse.startBeat + verse.beats) - 0.5,
+		);
+	});
+
+	test("contrasts sparse verse against full chorus", () => {
+		const piece = composePopPiece(7);
+		const verse = piece.sections.find((section) => section.name === "verse");
+		const chorus = piece.sections.find((section) => section.name === "chorus");
+		if (verse === undefined || chorus === undefined) {
+			throw new Error("Missing verse or chorus");
+		}
+		const density = (start: number, end: number): number => {
+			const count = piece.events.filter(
+				(event) => event.time >= start && event.time < end,
+			).length;
+			return count / (end - start);
+		};
+		expect(
+			density(chorus.startBeat, chorus.startBeat + chorus.beats),
+		).toBeGreaterThan(density(verse.startBeat, verse.startBeat + verse.beats));
+	});
+
+	test("uses only the pop voice set and drum kinds", () => {
+		const piece = composePopPiece(11);
+		const voices = new Set<string>();
+		for (const event of piece.events) {
+			expect(event.time).toBeGreaterThanOrEqual(0);
+			expect(event.time).toBeLessThan(piece.beats);
+			expect(event.velocity).toBeGreaterThan(0);
+			expect(event.velocity).toBeLessThanOrEqual(1);
+			if (event.kind === "tone") {
+				expect(event.duration).toBeGreaterThan(0);
+				voices.add(event.voice);
+			} else {
+				expect(["kick", "clap", "hat"]).toContain(event.kind);
+			}
+		}
+		expect([...voices].sort()).toEqual(["bass", "lead", "pad"]);
+	});
+
+	test("dispatches in non-decreasing time per voice without mono collisions", () => {
+		for (let seed = 1; seed <= 6; seed += 1) {
+			const piece = composePopPiece(seed);
+			const seen = recordDispatch(piece.events, 100, 60 / piece.bpm);
+			expect(seen).toHaveLength(piece.events.length);
+			expectDispatchedInOrder(seen);
+			for (const voice of ["bass", "kick", "hat", "clap"]) {
+				const times = piece.events
+					.filter((event) =>
+						event.kind === "tone"
+							? event.voice === voice
+							: event.kind === voice,
+					)
+					.map((event) => event.time)
+					.sort((a, b) => a - b);
+				for (let index = 1; index < times.length; index += 1) {
+					expect(times[index]).toBeGreaterThan(times[index - 1] as number);
+				}
+			}
+		}
+	});
+
+	test("one-beat slices cover a full piece exactly once", () => {
+		const piece = composePopPiece(21);
+		const full = recordDispatch(piece.events, 10, 60 / piece.bpm);
+		const sliced: typeof full = [];
+		for (let slice = 0; slice < piece.beats; slice += 1) {
+			const sliceEvents = piece.events.filter(
+				(event) => event.time >= slice && event.time < slice + 1,
+			);
+			sliced.push(
+				...recordDispatch(orderEventsByTime(sliceEvents), 10, 60 / piece.bpm),
+			);
+		}
+		expect(sliced).toEqual(full);
+	});
+});

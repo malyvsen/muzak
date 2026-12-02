@@ -1,0 +1,756 @@
+import type { MusicEvent } from "./compositions";
+import {
+	composeProgression,
+	createRng,
+	degreeFunction,
+	degreeOffset,
+	type PopKey,
+	pickKey,
+	pickTempo,
+	randomInt,
+	spellChord,
+	transposeDiatonic,
+	voicePianoChord,
+} from "./popTheory";
+
+interface PopSection {
+	bars: number;
+	beats: number;
+	name: "chorus" | "intro" | "outro" | "verse";
+	startBeat: number;
+}
+
+export interface PopPiece {
+	beats: number;
+	bpm: number;
+	events: MusicEvent[];
+	key: PopKey;
+	sections: PopSection[];
+}
+
+interface ChordSlot {
+	degree: number;
+	length: number;
+	start: number;
+}
+
+// Songwriter order: key/tempo → form → harmony → bass → piano → melody → groove.
+export function composePopPiece(seed: number): PopPiece {
+	const rng = createRng(seed);
+	const key = pickKey(rng);
+	const bpm = pickTempo(rng);
+	const sections = composeForm(rng);
+	const beats = sections.reduce((sum, section) => sum + section.beats, 0);
+	const slots = composeHarmony(rng, key, sections);
+	const events: MusicEvent[] = [];
+	pushBass(key, slots, sections, events);
+	pushPad(key, slots, sections, events);
+	pushMelody(rng, key, slots, sections, beats, events);
+	pushGroove(sections, events);
+	events.sort((a, b) => a.time - b.time);
+	return { beats, bpm, events, key, sections };
+}
+
+function composeForm(rng: () => number): PopSection[] {
+	const introBars = randomInt(rng, 2, 5);
+	let verseBars = randomInt(rng, 4, 9);
+	const chorusBars = randomInt(rng, 4, 9);
+	const chorusRepeat = rng() < 0.5;
+	const outroBars = randomInt(rng, 1, 3);
+	const initialTotal =
+		introBars + verseBars + chorusBars * (chorusRepeat ? 2 : 1) + outroBars;
+	if (initialTotal < 16) {
+		verseBars += 16 - initialTotal;
+	}
+	const specs: { bars: number; name: PopSection["name"] }[] = [
+		{ bars: introBars, name: "intro" },
+		{ bars: verseBars, name: "verse" },
+		{ bars: chorusBars, name: "chorus" },
+	];
+	if (chorusRepeat) {
+		specs.push({ bars: chorusBars, name: "chorus" });
+	}
+	specs.push({ bars: outroBars, name: "outro" });
+	let startBeat = 0;
+	return specs.map((spec) => {
+		const section: PopSection = {
+			bars: spec.bars,
+			beats: spec.bars * 4,
+			name: spec.name,
+			startBeat,
+		};
+		startBeat += section.beats;
+		return section;
+	});
+}
+
+function composeHarmony(
+	rng: () => number,
+	key: PopKey,
+	sections: PopSection[],
+): ChordSlot[] {
+	const slots: ChordSlot[] = [];
+	let chorusLead: number[] | null = null;
+	for (const section of sections) {
+		if (section.name === "outro") {
+			const cadence =
+				key.mode === "major" ? [5, 1] : rng() < 0.6 ? [5, 1] : [7, 1];
+			const each = section.beats / cadence.length;
+			cadence.forEach((degree, index) => {
+				slots.push({
+					degree,
+					length: each,
+					start: section.startBeat + index * each,
+				});
+			});
+			continue;
+		}
+		if (section.name === "intro" || section.name === "verse") {
+			const progression = composeProgression(rng, key.mode, section.bars);
+			progression.forEach((degree, index) => {
+				slots.push({ degree, length: 4, start: section.startBeat + index * 4 });
+			});
+			continue;
+		}
+		const length = section.bars * 2;
+		if (chorusLead === null) {
+			chorusLead = composeProgression(rng, key.mode, length);
+		} else {
+			chorusLead = varyProgression(rng, key, chorusLead);
+		}
+		chorusLead.forEach((degree, index) => {
+			slots.push({ degree, length: 2, start: section.startBeat + index * 2 });
+		});
+	}
+	return slots;
+}
+
+function varyProgression(
+	rng: () => number,
+	key: PopKey,
+	base: number[],
+): number[] {
+	return base.map((degree) => {
+		if (rng() > 0.25) {
+			return degree;
+		}
+		const fn = degreeFunction(key.mode, degree);
+		const alternatives = [1, 2, 3, 4, 5, 6, 7].filter(
+			(candidate) =>
+				candidate !== degree && degreeFunction(key.mode, candidate) === fn,
+		);
+		if (alternatives.length === 0) {
+			return degree;
+		}
+		return alternatives[Math.floor(rng() * alternatives.length)] as number;
+	});
+}
+
+function bassRoot(key: PopKey, degree: number): number {
+	return 36 + ((key.tonicPc + degreeOffset(key.mode, degree)) % 12);
+}
+
+function pushBass(
+	key: PopKey,
+	slots: ChordSlot[],
+	sections: PopSection[],
+	events: MusicEvent[],
+): void {
+	const sectionOf = (start: number): PopSection["name"] => {
+		for (const section of sections) {
+			if (
+				start >= section.startBeat &&
+				start < section.startBeat + section.beats
+			) {
+				return section.name;
+			}
+		}
+		return "outro";
+	};
+	slots.forEach((slot, slotIndex) => {
+		const root = bassRoot(key, slot.degree);
+		const isLast = slotIndex === slots.length - 1;
+		const kind = sectionOf(slot.start);
+		if (isLast) {
+			events.push({
+				duration: Math.max(1, slot.length),
+				kind: "tone",
+				midi: tonicBass(key),
+				time: slot.start,
+				velocity: 0.66,
+				voice: "bass",
+			});
+			return;
+		}
+		if (kind === "chorus") {
+			for (let offset = 0; offset < slot.length; offset += 0.5) {
+				const step = Math.round(offset * 2) % 4;
+				const midi =
+					step === 0
+						? root
+						: step === 1
+							? root + 7
+							: step === 2
+								? root + 12
+								: root + 7;
+				events.push({
+					duration: 0.4,
+					kind: "tone",
+					midi: Math.min(midi, 60),
+					time: slot.start + offset,
+					velocity: step === 0 ? 0.62 : 0.48,
+					voice: "bass",
+				});
+			}
+			return;
+		}
+		events.push({
+			duration: Math.min(1.8, slot.length - 0.2),
+			kind: "tone",
+			midi: root,
+			time: slot.start,
+			velocity: kind === "intro" ? 0.55 : 0.6,
+			voice: "bass",
+		});
+		if (slot.length >= 4) {
+			events.push({
+				duration: 1.8,
+				kind: "tone",
+				midi: Math.min(root + 7, 60),
+				time: slot.start + 2,
+				velocity: 0.46,
+				voice: "bass",
+			});
+		}
+	});
+}
+
+function tonicBass(key: PopKey): number {
+	return 36 + (key.tonicPc % 12);
+}
+
+function pushPad(
+	key: PopKey,
+	slots: ChordSlot[],
+	sections: PopSection[],
+	events: MusicEvent[],
+): void {
+	const tonicMid = 60 + (key.tonicPc % 12);
+	const sectionOf = (start: number): PopSection => {
+		for (const section of sections) {
+			if (
+				start >= section.startBeat &&
+				start < section.startBeat + section.beats
+			) {
+				return section;
+			}
+		}
+		return sections[sections.length - 1] as PopSection;
+	};
+	for (const slot of slots) {
+		const section = sectionOf(slot.start);
+		const isChorus = section.name === "chorus";
+		const tones = spellChord(tonicMid, key.mode, slot.degree, {
+			seventh: isChorus,
+		});
+		const voiced = voicePianoChord(tones);
+		if (!isChorus) {
+			events.push({
+				duration: Math.max(0.5, slot.length - 0.3),
+				kind: "tone",
+				midi: voiced[0] as number,
+				time: slot.start,
+				velocity: 0.4,
+				voice: "pad",
+			});
+			for (const midi of voiced.slice(1)) {
+				events.push({
+					duration: Math.max(0.5, slot.length - 0.3),
+					kind: "tone",
+					midi,
+					time: slot.start,
+					velocity: 0.38,
+					voice: "pad",
+				});
+			}
+			continue;
+		}
+		events.push({
+			duration: 0.45,
+			kind: "tone",
+			midi: voiced[0] as number,
+			time: slot.start,
+			velocity: 0.45,
+			voice: "pad",
+		});
+		for (const midi of voiced.slice(1)) {
+			events.push({
+				duration: 0.45,
+				kind: "tone",
+				midi,
+				time: slot.start,
+				velocity: 0.43,
+				voice: "pad",
+			});
+		}
+		const cycle = voiced.length;
+		for (let offset = 0.5; offset < slot.length - 0.01; offset += 0.5) {
+			const midi = voiced[Math.round(offset * 2) % cycle] as number;
+			events.push({
+				duration: 0.4,
+				kind: "tone",
+				midi,
+				time: slot.start + offset,
+				velocity: 0.34,
+				voice: "pad",
+			});
+		}
+	}
+	for (const section of sections) {
+		if (section.name !== "intro" && section.name !== "verse") {
+			continue;
+		}
+		const end = section.startBeat + section.beats;
+		const next = slots.find((slot) => slot.start >= end);
+		if (next === undefined) {
+			continue;
+		}
+		const target = voicePianoChord(
+			spellChord(tonicMid, key.mode, next.degree),
+		)[0] as number;
+		events.push({
+			duration: 0.4,
+			kind: "tone",
+			midi: clampMidi(target - 2, 60, 91),
+			time: end - 1,
+			velocity: 0.36,
+			voice: "pad",
+		});
+		events.push({
+			duration: 0.4,
+			kind: "tone",
+			midi: clampMidi(target - 1, 60, 91),
+			time: end - 0.5,
+			velocity: 0.38,
+			voice: "pad",
+		});
+	}
+}
+
+function clampMidi(midi: number, low: number, high: number): number {
+	return Math.min(high, Math.max(low, Math.round(midi)));
+}
+
+function tonicInWindow(tonicPc: number, low: number, high: number): number {
+	for (let midi = low; midi <= high; midi += 1) {
+		if (((midi % 12) + 12) % 12 === ((tonicPc % 12) + 12) % 12) {
+			return midi;
+		}
+	}
+	throw new Error(`No tonic pitch in ${low}–${high}`);
+}
+
+interface MotifNote {
+	duration: number;
+	midi: number;
+	restAfter: number;
+}
+
+function pushMelody(
+	rng: () => number,
+	key: PopKey,
+	slots: ChordSlot[],
+	sections: PopSection[],
+	beats: number,
+	events: MusicEvent[],
+): void {
+	const tonicRef = 60 + (key.tonicPc % 12);
+	const low = 72;
+	const high = 84;
+	const verse = sections.find((section) => section.name === "verse");
+	const choruses = sections.filter((section) => section.name === "chorus");
+	const outro = sections[sections.length - 1] as PopSection;
+	const degreeAt = (time: number): number => {
+		for (const slot of slots) {
+			if (time >= slot.start && time < slot.start + slot.length) {
+				return slot.degree;
+			}
+		}
+		return 1;
+	};
+	const chordToneNear = (time: number, near: number): number => {
+		const tones = spellChord(tonicRef, key.mode, degreeAt(time));
+		let best = near;
+		let bestDistance = Infinity;
+		for (const tone of tones) {
+			for (const octave of [-12, 0, 12]) {
+				const candidate = tone + octave;
+				if (candidate < low || candidate > high) {
+					continue;
+				}
+				const distance = Math.abs(candidate - near);
+				if (distance < bestDistance) {
+					bestDistance = distance;
+					best = candidate;
+				}
+			}
+		}
+		return best;
+	};
+	const walk = (from: number, barLine: boolean, time: number): number => {
+		const roll = rng();
+		let steps = 0;
+		if (roll < 0.65) {
+			steps = rng() < 0.5 ? 1 : -1;
+		} else if (roll < 0.85) {
+			steps = rng() < 0.5 ? 2 : -2;
+		} else if (roll < 0.97) {
+			steps = rng() < 0.5 ? 3 : -3;
+		} else {
+			steps = rng() < 0.5 ? 4 : -4;
+		}
+		let candidate = transposeDiatonic(tonicRef, key.mode, from, steps);
+		if (candidate > high || candidate < low) {
+			candidate = transposeDiatonic(tonicRef, key.mode, from, -steps);
+		}
+		// Diatonic thirds can still span a tritone (e.g. F→B); fall back to a
+		// neighboring tone so single melodic steps stay singable.
+		if (Math.abs(candidate - from) > 5) {
+			candidate = transposeDiatonic(
+				tonicRef,
+				key.mode,
+				from,
+				steps > 0 ? 1 : -1,
+			);
+		}
+		candidate = clampMidi(candidate, low, high);
+		if (barLine && rng() < 0.7) {
+			const chordTone = chordToneNear(time, candidate);
+			if (Math.abs(chordTone - from) <= 5) {
+				return chordTone;
+			}
+		}
+		return candidate;
+	};
+	const singLine = (
+		start: number,
+		length: number,
+		from: number,
+		dense: boolean,
+	): { motif: MotifNote[]; end: number } => {
+		const motif: MotifNote[] = [];
+		let cursor = start;
+		let current = from;
+		const end = start + length;
+		while (cursor < end - 0.5) {
+			const atBar = Math.abs(cursor % 4) < 0.01;
+			if (atBar && cursor > start) {
+				const snapped = chordToneNear(cursor, current);
+				current =
+					Math.abs(snapped - current) <= 4
+						? snapped
+						: walk(current, false, cursor);
+			} else if (motif.length > 0) {
+				current = walk(current, atBar, cursor);
+			}
+			const remaining = end - cursor;
+			const choices = dense ? [0.5, 0.5, 1, 1, 1.5] : [0.5, 1, 1, 1.5, 2];
+			let duration = choices[Math.floor(rng() * choices.length)] as number;
+			duration = Math.min(
+				duration,
+				remaining - 0.5 > 0 ? remaining - 0.5 : remaining,
+			);
+			if (duration <= 0) {
+				break;
+			}
+			let restAfter = 0;
+			const phraseEnd =
+				(cursor - start) % 8 >= 6 || cursor + duration >= end - 0.01;
+			if (phraseEnd && rng() < (dense ? 0.35 : 0.6)) {
+				restAfter = Math.min(rng() < 0.5 ? 0.5 : 1, end - (cursor + duration));
+			}
+			motif.push({ duration, midi: current, restAfter });
+			cursor += duration + restAfter;
+		}
+		return { end: cursor, motif };
+	};
+	const verseStart = verse?.startBeat ?? 4;
+	const verseLength = verse?.beats ?? 16;
+	const startMidi = chordToneNear(
+		verseStart,
+		tonicInWindow(key.tonicPc, low, high),
+	);
+	const verseLine = singLine(verseStart, verseLength, startMidi, false);
+	for (const note of layoutMotif(verseStart, verseLine.motif)) {
+		events.push({
+			duration: note.duration,
+			kind: "tone",
+			midi: note.midi,
+			time: note.time,
+			velocity: note.duration >= 1.5 ? 0.62 : 0.57,
+			voice: "lead",
+		});
+	}
+	const lift = 2 + Math.floor(rng() * 2);
+	let previousEnd =
+		verseLine.motif.length > 0
+			? (verseLine.motif[verseLine.motif.length - 1] as MotifNote).midi
+			: startMidi;
+	choruses.forEach((chorus, chorusIndex) => {
+		const deltas = motifDeltas(verseLine.motif);
+		let current = transposeDiatonic(
+			tonicRef,
+			key.mode,
+			verseLine.motif[0]?.midi ?? startMidi,
+			lift + chorusIndex,
+		);
+		current = clampMidi(current, low, high);
+		if (Math.abs(current - previousEnd) > 4) {
+			const stepped = clampMidi(
+				stepToward(tonicRef, key, previousEnd, lift),
+				low,
+				high,
+			);
+			const snapped = chordToneNear(chorus.startBeat, stepped);
+			current = Math.abs(snapped - previousEnd) <= 4 ? snapped : stepped;
+		}
+		const fitted = fitContour(
+			chorus.startBeat,
+			chorus.beats,
+			current,
+			deltas,
+			verseLine.motif,
+			rng,
+			tonicRef,
+			key,
+			low,
+			high,
+			(time, near) => chordToneNear(time, near),
+		);
+		for (const note of fitted) {
+			const climax = note.duration >= 1.5;
+			events.push({
+				duration: note.duration,
+				kind: "tone",
+				midi: note.midi,
+				time: note.time,
+				velocity: climax ? 0.66 : 0.6,
+				voice: "lead",
+			});
+		}
+		if (fitted.length > 0) {
+			previousEnd = (fitted[fitted.length - 1] as { midi: number }).midi;
+		}
+	});
+	const finalTonic = tonicInWindow(key.tonicPc, low, high);
+	const dominantTone = voiceLeadingTone(
+		tonicRef,
+		key,
+		slots,
+		outro.startBeat,
+		previousEnd,
+		finalTonic,
+		low,
+		high,
+	);
+	if (outro.beats >= 8) {
+		events.push({
+			duration: 3.5,
+			kind: "tone",
+			midi: dominantTone,
+			time: outro.startBeat,
+			velocity: 0.6,
+			voice: "lead",
+		});
+	} else if (outro.beats >= 4) {
+		events.push({
+			duration: 1.7,
+			kind: "tone",
+			midi: dominantTone,
+			time: outro.startBeat,
+			velocity: 0.6,
+			voice: "lead",
+		});
+	}
+	events.push({
+		duration: Math.min(
+			3.5,
+			Math.max(1.5, beats - (outro.startBeat + outro.beats - 2)),
+		),
+		kind: "tone",
+		midi: finalTonic,
+		time: outro.startBeat + outro.beats - 2,
+		velocity: 0.64,
+		voice: "lead",
+	});
+}
+
+function layoutMotif(
+	start: number,
+	motif: MotifNote[],
+): { duration: number; midi: number; time: number }[] {
+	const notes: { duration: number; midi: number; time: number }[] = [];
+	let cursor = start;
+	for (const note of motif) {
+		notes.push({ duration: note.duration, midi: note.midi, time: cursor });
+		cursor += note.duration + note.restAfter;
+	}
+	return notes;
+}
+
+function motifDeltas(motif: MotifNote[]): number[] {
+	return motif.map((note, index) =>
+		index === 0 ? 0 : note.midi - (motif[index - 1] as MotifNote).midi,
+	);
+}
+
+function stepToward(
+	tonicRef: number,
+	key: PopKey,
+	from: number,
+	steps: number,
+): number {
+	return transposeDiatonic(tonicRef, key.mode, from, steps > 0 ? 2 : -2);
+}
+
+// Replay the verse contour from a smooth chorus start: single pass through
+// the motif deltas (no wrap jump), then stepwise walk to fill extra bars.
+function fitContour(
+	start: number,
+	length: number,
+	from: number,
+	deltas: number[],
+	motif: MotifNote[],
+	rng: () => number,
+	tonicRef: number,
+	key: PopKey,
+	low: number,
+	high: number,
+	chordToneNear: (time: number, near: number) => number,
+): { duration: number; midi: number; time: number }[] {
+	const end = start + length;
+	const notes: { duration: number; midi: number; time: number }[] = [];
+	let cursor = start;
+	let current = from;
+	for (let index = 0; index < motif.length && cursor < end - 0.5; index += 1) {
+		const note = motif[index] as MotifNote;
+		if (index > 0) {
+			current = clampMidi(current + (deltas[index] as number), low, high);
+		}
+		const remaining = end - cursor;
+		const duration = Math.min(note.duration, remaining);
+		if (duration <= 0) {
+			break;
+		}
+		notes.push({ duration, midi: current, time: cursor });
+		cursor += duration;
+		if (note.restAfter > 0 && cursor < end - 0.5) {
+			cursor += Math.min(note.restAfter, 0.5);
+		}
+	}
+	while (cursor < end - 0.5) {
+		const stepped = transposeDiatonic(
+			tonicRef,
+			key.mode,
+			current,
+			rng() < 0.5 ? 1 : -1,
+		);
+		current = clampMidi(stepped, low, high);
+		if (Math.abs(cursor % 4) < 0.01) {
+			const snapped = chordToneNear(cursor, current);
+			if (Math.abs(snapped - current) <= 4) {
+				current = snapped;
+			}
+		}
+		const remaining = end - cursor;
+		const duration = Math.min(1, remaining);
+		notes.push({ duration, midi: current, time: cursor });
+		cursor += duration + (rng() < 0.3 ? 0.5 : 0);
+	}
+	return notes;
+}
+
+// Pick the outro dominant chord tone with the smoothest voice leading:
+// minimize the larger of the two surrounding jumps, then the total motion.
+function voiceLeadingTone(
+	tonicRef: number,
+	key: PopKey,
+	slots: ChordSlot[],
+	time: number,
+	previous: number,
+	tonic: number,
+	low: number,
+	high: number,
+): number {
+	const slot = slots.find(
+		(candidate) =>
+			time >= candidate.start && time < candidate.start + candidate.length,
+	);
+	const degree = slot?.degree ?? 5;
+	const tones = spellChord(tonicRef, key.mode, degree);
+	let best = tonic;
+	let bestCost: readonly [number, number] = [Infinity, Infinity];
+	for (const tone of tones) {
+		for (const octave of [-12, 0, 12]) {
+			const candidate = tone + octave;
+			if (candidate < low || candidate > high) {
+				continue;
+			}
+			const cost: readonly [number, number] = [
+				Math.max(Math.abs(candidate - previous), Math.abs(candidate - tonic)),
+				Math.abs(candidate - previous) + Math.abs(candidate - tonic),
+			];
+			if (
+				cost[0] < bestCost[0] ||
+				(cost[0] === bestCost[0] && cost[1] < bestCost[1])
+			) {
+				bestCost = cost;
+				best = candidate;
+			}
+		}
+	}
+	return best;
+}
+
+function pushGroove(sections: PopSection[], events: MusicEvent[]): void {
+	for (const section of sections) {
+		for (let bar = 0; bar < section.bars; bar += 1) {
+			const barStart = section.startBeat + bar * 4;
+			if (section.name === "intro") {
+				for (const offset of [0.5, 2.5]) {
+					events.push({ kind: "hat", time: barStart + offset, velocity: 0.3 });
+				}
+				continue;
+			}
+			if (section.name === "verse") {
+				for (const offset of [0, 2]) {
+					events.push({ kind: "kick", time: barStart + offset, velocity: 0.6 });
+				}
+				for (const offset of [1, 3]) {
+					events.push({
+						kind: "clap",
+						time: barStart + offset,
+						velocity: 0.42,
+					});
+				}
+				for (const offset of [0.5, 1.5, 2.5, 3.5]) {
+					events.push({ kind: "hat", time: barStart + offset, velocity: 0.34 });
+				}
+				continue;
+			}
+			if (section.name === "chorus") {
+				for (const offset of [0, 1, 2, 3]) {
+					events.push({ kind: "kick", time: barStart + offset, velocity: 0.7 });
+				}
+				for (const offset of [1, 3]) {
+					events.push({ kind: "clap", time: barStart + offset, velocity: 0.5 });
+				}
+				for (const offset of [0.5, 1.5, 2.5, 3.5]) {
+					events.push({ kind: "hat", time: barStart + offset, velocity: 0.42 });
+				}
+				continue;
+			}
+			events.push({ kind: "kick", time: barStart, velocity: 0.62 });
+		}
+	}
+}
