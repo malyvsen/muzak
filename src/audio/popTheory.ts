@@ -1,0 +1,334 @@
+export type Rng = () => number;
+
+export function createRng(seed: number): Rng {
+	let state = seed >>> 0;
+	return () => {
+		state = (state + 0x6d2b79f5) >>> 0;
+		let mixed = state;
+		mixed = Math.imul(mixed ^ (mixed >>> 15), mixed | 1);
+		mixed ^= mixed + Math.imul(mixed ^ (mixed >>> 7), mixed | 61);
+		return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
+	};
+}
+
+export function randomInt(
+	rng: Rng,
+	minInclusive: number,
+	maxExclusive: number,
+): number {
+	if (!Number.isInteger(minInclusive) || !Number.isInteger(maxExclusive)) {
+		throw new Error(`Bounds must be integers: ${minInclusive}–${maxExclusive}`);
+	}
+	if (maxExclusive <= minInclusive) {
+		throw new Error(`Empty range: ${minInclusive}–${maxExclusive}`);
+	}
+	return minInclusive + Math.floor(rng() * (maxExclusive - minInclusive));
+}
+
+export function pickOne<T>(rng: Rng, options: readonly T[]): T {
+	if (options.length === 0) {
+		throw new Error("Cannot pick from an empty list");
+	}
+	return options[Math.floor(rng() * options.length)] as T;
+}
+
+export type PopMode = "major" | "minor";
+
+export interface PopKey {
+	mode: PopMode;
+	name: string;
+	tonicPc: number;
+}
+
+// Piano- and string-friendly centers: C G D F Bb plus relative minors.
+export const POP_KEYS: readonly PopKey[] = [
+	{ mode: "major", name: "C", tonicPc: 0 },
+	{ mode: "major", name: "G", tonicPc: 7 },
+	{ mode: "major", name: "D", tonicPc: 2 },
+	{ mode: "major", name: "F", tonicPc: 5 },
+	{ mode: "major", name: "Bb", tonicPc: 10 },
+	{ mode: "minor", name: "Am", tonicPc: 9 },
+	{ mode: "minor", name: "Em", tonicPc: 4 },
+	{ mode: "minor", name: "Bm", tonicPc: 11 },
+	{ mode: "minor", name: "Dm", tonicPc: 2 },
+	{ mode: "minor", name: "Gm", tonicPc: 7 },
+];
+
+export function pickKey(rng: Rng): PopKey {
+	return pickOne(rng, POP_KEYS);
+}
+
+export function pickTempo(rng: Rng): number {
+	return randomInt(rng, 88, 113);
+}
+
+const MAJOR_STEPS = [0, 2, 4, 5, 7, 9, 11] as const;
+const MINOR_STEPS = [0, 2, 3, 5, 7, 8, 10] as const;
+
+export function scaleSteps(mode: PopMode): readonly number[] {
+	return mode === "major" ? MAJOR_STEPS : MINOR_STEPS;
+}
+
+export function degreeOffset(mode: PopMode, degree: number): number {
+	assertDegree(degree);
+	return scaleSteps(mode)[degree - 1] as number;
+}
+
+// Triad quality per degree: major uses I ii iii IV V vi vii°; minor uses
+// natural-minor i ii° III iv v VI VII with a raised leading tone for V/VII
+// when they carry dominant function (handled in chordIntervals).
+function triadThird(mode: PopMode, degree: number): number {
+	if (mode === "major") {
+		return degree === 2 || degree === 3 || degree === 6 ? 3 : 4;
+	}
+	return degree === 1 || degree === 4 || degree === 5 ? 3 : 4;
+}
+
+function triadFifth(mode: PopMode, degree: number): number {
+	if (mode === "major") {
+		return degree === 7 ? 6 : 7;
+	}
+	return degree === 2 ? 6 : 7;
+}
+
+export function chordIntervals(mode: PopMode, degree: number): number[] {
+	assertDegree(degree);
+	// Dominant function in minor borrows the harmonic leading tone so V is
+	// major and VII is diminished; otherwise degrees follow natural minor.
+	if (mode === "minor" && (degree === 5 || degree === 7)) {
+		return degree === 5 ? [0, 4, 7] : [0, 3, 6];
+	}
+	return [0, triadThird(mode, degree), triadFifth(mode, degree)];
+}
+
+export type HarmonicFunction = "dominant" | "subdominant" | "tonic";
+
+export function degreeFunction(
+	mode: PopMode,
+	degree: number,
+): HarmonicFunction {
+	assertDegree(degree);
+	if (mode === "major") {
+		if (degree === 1 || degree === 6 || degree === 3) {
+			return "tonic";
+		}
+		if (degree === 5 || degree === 7) {
+			return "dominant";
+		}
+		return "subdominant";
+	}
+	if (degree === 1 || degree === 3 || degree === 6) {
+		return "tonic";
+	}
+	if (degree === 5 || degree === 7) {
+		return "dominant";
+	}
+	return "subdominant";
+}
+
+const TONIC_DEGREES: Record<PopMode, readonly number[]> = {
+	major: [1, 6, 3],
+	minor: [1, 3, 6],
+};
+const SUBDOMINANT_DEGREES: Record<PopMode, readonly number[]> = {
+	major: [4, 2],
+	minor: [4, 6, 2],
+};
+const DOMINANT_DEGREES: Record<PopMode, readonly number[]> = {
+	major: [5, 7],
+	minor: [5, 7],
+};
+
+export interface ProgressionOptions {
+	endWithCadence?: boolean;
+}
+
+// One original progression per section from generic function rules: start on
+// tonic, wander tonic <-> subdominant, visit dominant, resolve. The final two
+// slots form an authentic cadence (V–I or VII–i) when endWithCadence is set.
+export function composeProgression(
+	rng: Rng,
+	mode: PopMode,
+	length: number,
+	options: ProgressionOptions = {},
+): number[] {
+	if (!Number.isInteger(length) || length <= 0) {
+		throw new Error(`Progression length must be a positive integer: ${length}`);
+	}
+	const endWithCadence = options.endWithCadence ?? false;
+	if (endWithCadence && length === 1) {
+		return [1];
+	}
+	const degrees: number[] = [1];
+	while (degrees.length < length) {
+		const remaining = length - degrees.length;
+		if (endWithCadence && remaining === 2) {
+			degrees.push(pickOne(rng, DOMINANT_DEGREES[mode]));
+			continue;
+		}
+		if (endWithCadence && remaining === 1) {
+			degrees.push(1);
+			continue;
+		}
+		const previous = degrees[degrees.length - 1] as number;
+		degrees.push(pickNextDegree(rng, mode, previous));
+	}
+	return degrees;
+}
+
+function pickNextDegree(rng: Rng, mode: PopMode, previous: number): number {
+	const roll = rng();
+	const fn = degreeFunction(mode, previous);
+	if (fn === "tonic") {
+		if (roll < 0.4) {
+			return pickOne(rng, SUBDOMINANT_DEGREES[mode]);
+		}
+		if (roll < 0.6) {
+			return pickOne(rng, DOMINANT_DEGREES[mode]);
+		}
+		return pickOne(rng, TONIC_DEGREES[mode]);
+	}
+	if (fn === "subdominant") {
+		if (roll < 0.5) {
+			return pickOne(rng, DOMINANT_DEGREES[mode]);
+		}
+		if (roll < 0.8) {
+			return pickOne(rng, TONIC_DEGREES[mode]);
+		}
+		return pickOne(rng, SUBDOMINANT_DEGREES[mode]);
+	}
+	if (roll < 0.65) {
+		return 1;
+	}
+	if (roll < 0.85) {
+		return pickOne(rng, TONIC_DEGREES[mode]);
+	}
+	return pickOne(rng, SUBDOMINANT_DEGREES[mode]);
+}
+
+// Absolute MIDI of a scale degree above a tonic MIDI (degree may exceed the
+// octave; every 7 degrees adds 12 semitones before the interval lookup).
+export function degreeMidi(
+	tonicMidi: number,
+	mode: PopMode,
+	degree: number,
+): number {
+	if (!Number.isInteger(degree)) {
+		throw new Error(`Degree must be an integer: ${degree}`);
+	}
+	const steps = scaleSteps(mode);
+	const normalized = (((degree - 1) % 7) + 7) % 7;
+	const octaves = Math.floor((degree - 1) / 7);
+	return tonicMidi + octaves * 12 + (steps[normalized] as number);
+}
+
+// Root/third/fifth (+ optional seventh) spelled above a tonic MIDI.
+export function spellChord(
+	tonicMidi: number,
+	mode: PopMode,
+	degree: number,
+	options: { seventh?: boolean } = {},
+): number[] {
+	assertDegree(degree);
+	const root = tonicMidi + degreeOffset(mode, degree);
+	const tones = chordIntervals(mode, degree).map((interval) => root + interval);
+	if (options.seventh === true) {
+		tones.push(
+			root + (mode === "major" && degree === 7 ? 10 : degree === 5 ? 10 : 11),
+		);
+	}
+	return tones;
+}
+
+// Shift a chord voicing by octaves until its lowest note sits at or above
+// `low` while the highest note stays at or below `high`.
+export function fitVoicingInRange(
+	tones: readonly number[],
+	low: number,
+	high: number,
+): number[] {
+	if (tones.length === 0) {
+		throw new Error("Cannot voice an empty chord");
+	}
+	if (high < low) {
+		throw new Error(`Invalid range: ${low}–${high}`);
+	}
+	let voiced = [...tones].sort((a, b) => a - b);
+	while (voiced[0] !== undefined && (voiced[0] as number) < low) {
+		voiced = voiced.map((midi) => midi + 12);
+	}
+	while (
+		voiced[voiced.length - 1] !== undefined &&
+		(voiced[voiced.length - 1] as number) > high
+	) {
+		const shifted = voiced.map((midi) => midi - 12);
+		if ((shifted[0] as number) < low) {
+			break;
+		}
+		voiced = shifted;
+	}
+	return voiced;
+}
+
+export function voicePianoChord(
+	tones: readonly number[],
+	low = 60,
+	high = 91,
+): number[] {
+	return fitVoicingInRange(tones, low, high);
+}
+
+// Move a MIDI note by scale steps within the key (positive = up). Chromatic
+// neighbors snap to the nearest scale tone first so the result stays diatonic.
+export function transposeDiatonic(
+	tonicMidi: number,
+	mode: PopMode,
+	midi: number,
+	steps: number,
+): number {
+	if (!Number.isInteger(steps)) {
+		throw new Error(`Steps must be an integer: ${steps}`);
+	}
+	if (!Number.isInteger(midi)) {
+		throw new Error(`MIDI must be an integer: ${midi}`);
+	}
+	const snapped = snapToScale(tonicMidi, mode, midi);
+	const currentDegree = midiToDegree(tonicMidi, mode, snapped);
+	return degreeMidi(tonicMidi, mode, currentDegree + steps);
+}
+
+function snapToScale(tonicMidi: number, mode: PopMode, midi: number): number {
+	const degree = midiToDegreeFloat(tonicMidi, mode, midi);
+	return degreeMidi(tonicMidi, mode, Math.round(degree));
+}
+
+function midiToDegreeFloat(
+	tonicMidi: number,
+	mode: PopMode,
+	midi: number,
+): number {
+	const steps = scaleSteps(mode);
+	const relative = midi - tonicMidi;
+	const octave = Math.floor(relative / 12);
+	const pc = ((relative % 12) + 12) % 12;
+	let best = 1;
+	let bestDistance = Infinity;
+	for (const [index, interval] of steps.entries()) {
+		const distance = Math.abs(interval - pc);
+		if (distance < bestDistance) {
+			bestDistance = distance;
+			best = index + 1;
+		}
+	}
+	return best + octave * 7;
+}
+
+function midiToDegree(tonicMidi: number, mode: PopMode, midi: number): number {
+	return Math.round(midiToDegreeFloat(tonicMidi, mode, midi));
+}
+
+function assertDegree(degree: number): void {
+	if (!Number.isInteger(degree) || degree < 1 || degree > 7) {
+		throw new Error(`Degree must be an integer 1–7: ${degree}`);
+	}
+}
