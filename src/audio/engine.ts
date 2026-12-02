@@ -30,6 +30,10 @@ export const RETIRED_TAIL_MS = 500;
 // at build time.
 const SLICE_INTERVAL = "4n";
 
+// Techno plays one piece once through, then leaves silence for the reverb
+// tail plus a short breath before the next freshly composed piece starts.
+export const TECHNO_GAP_BEATS = 4;
+
 // One entry per genre: the samplers it needs plus the builder that wires
 // them. Adding a GenreId fails compilation until this table grows.
 interface GenreVoices {
@@ -295,6 +299,9 @@ export class Engine {
 				{ lookaheadBeats: 2 },
 			);
 		}
+		if (genre.id === "techno") {
+			return this.prepareTechnoLoop(ctx, voices, out, verb, first);
+		}
 		let slice = 0;
 		let cycleStartTime = 0;
 		const loop = new Tone.Loop((time) => {
@@ -372,6 +379,58 @@ export class Engine {
 		}, SLICE_INTERVAL);
 		return {
 			tempo: current.tempo,
+			dispose: () => {
+				loop.dispose();
+				voices.dispose();
+				out.dispose();
+				verb.dispose();
+			},
+			loop,
+			out,
+			verb,
+			voices,
+		};
+	}
+
+	// Techno chaining: one long-lived superset generation plays freshly
+	// composed pieces back-to-back with an audible ending. Each boundary
+	// composes lazily (runtime randomness) and retunes the transport, so
+	// duration and tempo fall out of the composition process. Gap slices
+	// carry no events: the tail rings and a short breath lands before the
+	// next track.
+	private prepareTechnoLoop(
+		ctx: VoiceContext,
+		voices: VoiceSet,
+		out: Tone.Gain,
+		verb: Tone.Gain,
+		first: Composition,
+	): PreparedGenre {
+		let piece = first;
+		let slice = 0;
+		let cycleStartTime = 0;
+		let currentSpb = 60 / piece.tempo;
+		ctx.spb = currentSpb;
+		const loop = new Tone.Loop((time) => {
+			if (slice === 0) {
+				cycleStartTime = time;
+			}
+			if (slice < piece.beats) {
+				const sliceEvents = piece.events.filter(
+					(event) => event.time >= slice && event.time < slice + 1,
+				);
+				dispatchEvents(voices, sliceEvents, cycleStartTime, currentSpb);
+			}
+			slice += 1;
+			if (slice >= piece.beats + TECHNO_GAP_BEATS) {
+				piece = compositionForGenre("techno");
+				currentSpb = 60 / piece.tempo;
+				ctx.spb = currentSpb;
+				Tone.getTransport().bpm.value = piece.tempo;
+				slice = 0;
+			}
+		}, SLICE_INTERVAL);
+		return {
+			tempo: first.tempo,
 			dispose: () => {
 				loop.dispose();
 				voices.dispose();

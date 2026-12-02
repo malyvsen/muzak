@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, type Mock, test, vi } from "vitest";
+import * as compositionsModule from "./compositions";
 import {
 	type Composition,
 	compositionForGenre,
@@ -8,6 +9,7 @@ import {
 	Engine,
 	RETIRED_TAIL_MS,
 	SWITCH_FADE_SECONDS,
+	TECHNO_GAP_BEATS,
 	volumeToDb,
 } from "./engine";
 import {
@@ -332,7 +334,8 @@ describe("Engine", () => {
 		expect(running).toHaveLength(1);
 		// Replacement starts at the running transport position, not a stale 0.
 		expect(running[0]?.start.mock.calls[0]).toEqual([]);
-		expect(transportTempo()).toBe(genreById("techno").bpm);
+		expect(transportTempo()).toBeGreaterThanOrEqual(124);
+		expect(transportTempo()).toBeLessThanOrEqual(136);
 		expect(toneFakes.transport.start).toHaveBeenCalledTimes(1);
 		engine.stop();
 	});
@@ -441,7 +444,8 @@ describe("Engine", () => {
 		expect(toneFakes.transport.start).not.toHaveBeenCalled();
 		releaseLoad();
 		await pending;
-		expect(transportTempo()).toBe(genreById("techno").bpm);
+		expect(transportTempo()).toBeGreaterThanOrEqual(124);
+		expect(transportTempo()).toBeLessThanOrEqual(136);
 		expect(toneFakes.transport.start).toHaveBeenCalledTimes(1);
 	});
 
@@ -461,12 +465,14 @@ describe("Engine", () => {
 		const technoSwitch = engine.setGenre("techno");
 		releaseLoad();
 		await technoSwitch;
-		expect(transportTempo()).toBe(genreById("techno").bpm);
+		expect(transportTempo()).toBeGreaterThanOrEqual(124);
+		expect(transportTempo()).toBeLessThanOrEqual(136);
 
 		await jazzSwitch;
 		// The stale jazz commit aborted: its loop never started and the
 		// techno install survived.
-		expect(transportTempo()).toBe(genreById("techno").bpm);
+		expect(transportTempo()).toBeGreaterThanOrEqual(124);
+		expect(transportTempo()).toBeLessThanOrEqual(136);
 		expect(toneFakes.transport.start).toHaveBeenCalledTimes(1);
 		expect(
 			loops().filter((loop) => loop.dispose.mock.calls.length > 0),
@@ -486,7 +492,8 @@ describe("Engine", () => {
 		expect(oldLoop?.stop).toHaveBeenCalled();
 		expect(oldLoop?.dispose).toHaveBeenCalled();
 		await switching;
-		expect(transportTempo()).toBe(genreById("techno").bpm);
+		expect(transportTempo()).toBeGreaterThanOrEqual(124);
+		expect(transportTempo()).toBeLessThanOrEqual(136);
 		expect(liveLoops()).toHaveLength(1);
 		expect(toneFakes.transport.start).toHaveBeenCalledTimes(1);
 		engine.stop();
@@ -504,7 +511,8 @@ describe("Engine", () => {
 			const firstVerb = gainsBefore[2];
 
 			await engine.setGenre("techno");
-			expect(transportTempo()).toBe(genreById("techno").bpm);
+			expect(transportTempo()).toBeGreaterThanOrEqual(124);
+			expect(transportTempo()).toBeLessThanOrEqual(136);
 			await engine.setGenre("nocturne");
 			expect(transportTempo()).toBe(engine.getTempo());
 			expect(engine.getTempo()).toBeGreaterThanOrEqual(NOCTURNE_TEMPO_MIN);
@@ -570,6 +578,158 @@ describe("Engine", () => {
 		expect(toneFakes.transport.stop).toHaveBeenCalled();
 	});
 
+	test("techno chains pieces with an audible gap and retuned BPM", async () => {
+		const pieceA: Composition = {
+			beats: 4,
+			events: [
+				{ kind: "kick", time: 0, velocity: 0.9 },
+				{ kind: "kick", time: 1, velocity: 0.9 },
+				{ kind: "kick", time: 2, velocity: 0.9 },
+				{ kind: "kick", time: 3, velocity: 0.9 },
+				{ kind: "hat", time: 0.5, velocity: 0.6 },
+				{ kind: "hat", time: 1.5, velocity: 0.6 },
+				{ kind: "hat", time: 2.5, velocity: 0.6 },
+				{ kind: "hat", time: 3.5, velocity: 0.6 },
+				{ kind: "clap", time: 1, velocity: 0.8 },
+				{ kind: "clap", time: 3, velocity: 0.8 },
+				{
+					duration: 0.22,
+					kind: "tone",
+					midi: 40,
+					time: 0,
+					velocity: 0.6,
+					voice: "bass",
+				},
+				{
+					duration: 0.22,
+					kind: "tone",
+					midi: 40,
+					time: 1,
+					velocity: 0.6,
+					voice: "bass",
+				},
+				{
+					duration: 0.22,
+					kind: "tone",
+					midi: 40,
+					time: 2,
+					velocity: 0.6,
+					voice: "bass",
+				},
+				{
+					duration: 0.22,
+					kind: "tone",
+					midi: 40,
+					time: 3,
+					velocity: 0.6,
+					voice: "bass",
+				},
+			],
+			tempo: 128,
+		};
+		const pieceB: Composition = {
+			beats: 4,
+			events: [
+				{ kind: "kick", time: 0, velocity: 0.9 },
+				{ kind: "kick", time: 1, velocity: 0.9 },
+				{ kind: "kick", time: 2, velocity: 0.9 },
+				{ kind: "kick", time: 3, velocity: 0.9 },
+				{ kind: "hat", time: 0.5, velocity: 0.6 },
+				{ kind: "hat", time: 1.5, velocity: 0.6 },
+				{ kind: "hat", time: 2.5, velocity: 0.6 },
+				{ kind: "hat", time: 3.5, velocity: 0.6 },
+				{ kind: "clap", time: 1, velocity: 0.8 },
+				{ kind: "clap", time: 3, velocity: 0.8 },
+				{
+					duration: 0.22,
+					kind: "tone",
+					midi: 43,
+					time: 0,
+					velocity: 0.6,
+					voice: "bass",
+				},
+				{
+					duration: 0.22,
+					kind: "tone",
+					midi: 43,
+					time: 1,
+					velocity: 0.6,
+					voice: "bass",
+				},
+				{
+					duration: 0.22,
+					kind: "tone",
+					midi: 43,
+					time: 2,
+					velocity: 0.6,
+					voice: "bass",
+				},
+				{
+					duration: 0.22,
+					kind: "tone",
+					midi: 43,
+					time: 3,
+					velocity: 0.6,
+					voice: "bass",
+				},
+			],
+			tempo: 132,
+		};
+		const originalForGenre = compositionsModule.compositionForGenre;
+		let calls = 0;
+		const spy = vi
+			.spyOn(compositionsModule, "compositionForGenre")
+			.mockImplementation((id: GenreId) => {
+				if (id !== "techno") {
+					return originalForGenre(id);
+				}
+				calls += 1;
+				return calls <= 1 ? pieceA : pieceB;
+			});
+		try {
+			const engine = new Engine();
+			await engine.setGenre("techno");
+			await engine.start();
+			expect(transportTempo()).toBe(128);
+			const tick = loopCallback();
+			const spbA = 60 / 128;
+			let time = 100;
+			for (let slice = 0; slice < pieceA.beats; slice += 1) {
+				tick(time);
+				time += spbA;
+			}
+			// Gap slices carry silence: tail rings plus a short breath.
+			for (let gap = 0; gap < TECHNO_GAP_BEATS; gap += 1) {
+				tick(time);
+				time += spbA;
+			}
+			// Boundary composes lazily and retunes the transport.
+			expect(transportTempo()).toBe(132);
+			const spbB = 60 / 132;
+			for (let slice = 0; slice < pieceB.beats; slice += 1) {
+				tick(time);
+				time += spbB;
+			}
+			const kicks = nodesOf(toneFakes.nodes, "MembraneSynth").flatMap((node) =>
+				node.triggerAttackRelease.mock.calls.map((call) => call[2] as number),
+			);
+			expect(kicks).toHaveLength(8);
+			const bassNotes = nodesOf(toneFakes.nodes, "MonoSynth").flatMap((node) =>
+				node.triggerAttackRelease.mock.calls.map((call) => call[0] as string),
+			);
+			expect(bassNotes.filter((note) => note === "note-40")).toHaveLength(4);
+			expect(bassNotes.filter((note) => note === "note-43")).toHaveLength(4);
+			for (const kind of MONO_KINDS) {
+				for (const times of scheduledTimes(toneFakes.nodes, kind)) {
+					expect(times).toEqual([...times].sort((a, b) => a - b));
+				}
+			}
+			engine.stop();
+		} finally {
+			spy.mockRestore();
+		}
+	});
+
 	test("stopping during a genre load discards the pending rebuild", async () => {
 		const engine = await startEngine("sonatina");
 		const releaseLoad = deferSamplerLoads();
@@ -595,7 +755,8 @@ describe("Engine", () => {
 		const second = engine.start();
 		await second;
 		await first;
-		expect(transportTempo()).toBe(genreById("techno").bpm);
+		expect(transportTempo()).toBeGreaterThanOrEqual(124);
+		expect(transportTempo()).toBeLessThanOrEqual(136);
 		expect(toneFakes.transport.start).toHaveBeenCalledTimes(1);
 		expect(loops()).toHaveLength(2);
 		// Async techno builds mean the stale start never installs: one loop
@@ -765,7 +926,10 @@ describe("ordered scheduling", () => {
 			await engine.setGenre(genre.id);
 			await engine.start();
 			const tick = loopCallback();
-			const rate = 60 / engine.getTempo();
+			// Techno pieces run at their own BPM (124-136); tick with the
+			// slowest step so artificial test time never falls behind the
+			// fastest-scheduled piece across a concatenation boundary.
+			const rate = genre.id === "techno" ? 60 / 124 : 60 / engine.getTempo();
 			// Tick enough slices to cover several loops of any piece length;
 			// mono order must hold regardless of where the wrap lands.
 			let time = 100;

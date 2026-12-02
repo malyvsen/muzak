@@ -2,6 +2,7 @@ import { type GenreId, genreById } from "./genres";
 import { composeJazz } from "./jazz/compose";
 import { composeNocturne } from "./nocturne/compose";
 import { composeSonatina, SONATINA_DEFAULT_SEED } from "./sonatina/compose";
+import { composeTechno } from "./techno";
 
 // "lead" is the upper line (melody or chordal stabs) and "pad" the sustained
 // comp; "bass" is the low line; "trumpet" is the independent jazz lead.
@@ -40,15 +41,15 @@ export interface Composition {
 }
 
 // compositionForGenre is the seam where long-form generative composers plug
-// in: sonatina, nocturne, and jazz compose fresh pieces, the rest return one
-// frozen piece per genre.
+// in: sonatina, nocturne, jazz, and techno compose fresh pieces, the rest
+// return one frozen piece per genre.
 const COMPOSITIONS: Record<GenreId, () => Composition> = {
 	ambient: ambientComposition,
 	jazz: jazzComposition,
 	nocturne: nocturneComposition,
 	pop: popComposition,
 	sonatina: sonatinaComposition,
-	techno: technoComposition,
+	techno: () => composeTechno(),
 };
 
 export function compositionForGenre(id: GenreId): Composition {
@@ -115,57 +116,6 @@ function ambientComposition(): Composition {
 		});
 	}
 	return { beats: 16, events, tempo: genreById("ambient").bpm };
-}
-
-function technoComposition(): Composition {
-	const events: MusicEvent[] = [];
-	for (let beat = 0; beat < 16; beat += 1) {
-		events.push({
-			kind: "kick",
-			time: beat,
-			velocity: beat % 4 === 0 ? 1 : 0.9,
-		});
-	}
-	for (let beat = 0; beat < 16; beat += 1) {
-		events.push({
-			kind: "hat",
-			time: beat + 0.5,
-			velocity: beat % 2 === 1 ? 0.75 : 0.6,
-		});
-	}
-	for (const time of [1, 3, 5, 7, 9, 11, 13, 15]) {
-		events.push({ kind: "clap", time, velocity: 0.8 });
-	}
-	const bassRoots = [33, 29, 36, 31];
-	for (const [bar, root] of bassRoots.entries()) {
-		for (let step = 0; step < 16; step += 1) {
-			events.push({
-				duration: 0.22,
-				kind: "tone",
-				midi: root + (step % 8 === 7 ? 12 : 0),
-				time: bar * 4 + step * 0.25,
-				velocity: step % 4 === 0 ? 0.7 : 0.45,
-				voice: "bass",
-			});
-		}
-	}
-	const stabs: { chord: readonly number[]; time: number }[] = [
-		{ chord: [81, 84, 88], time: 1.5 },
-		{ chord: [72, 76, 79], time: 9.5 },
-	];
-	for (const stab of stabs) {
-		for (const midi of stab.chord) {
-			events.push({
-				duration: 0.18,
-				kind: "tone",
-				midi,
-				time: stab.time,
-				velocity: 0.5,
-				voice: "lead",
-			});
-		}
-	}
-	return { beats: 16, events, tempo: genreById("techno").bpm };
 }
 
 function popComposition(): Composition {

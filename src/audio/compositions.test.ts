@@ -22,21 +22,19 @@ import {
 import { createSeededRandom } from "./sonatina/rng";
 import { diatonicTriadForTonic } from "./sonatina/theory";
 
-const ids: GenreId[] = [
+const frozenIds: Exclude<GenreId, "techno">[] = [
 	"sonatina",
 	"nocturne",
 	"jazz",
 	"ambient",
-	"techno",
 	"pop",
 ];
 
-const expectedVoices: Record<GenreId, string[]> = {
+const expectedVoices: Record<Exclude<GenreId, "techno">, string[]> = {
 	sonatina: ["bass", "lead"],
 	nocturne: ["bass", "lead"],
 	jazz: ["bass", "lead", "trumpet"],
 	ambient: ["lead", "pad"],
-	techno: ["bass", "lead"],
 	pop: ["bass", "lead", "pad"],
 };
 
@@ -80,8 +78,18 @@ function lastLeadBefore(events: readonly MusicEvent[], before: number): number {
 	return last.midi;
 }
 
+const TECHNO_VOICES = new Set([
+	"bass",
+	"lead",
+	"pad",
+	"trumpet",
+	"piano",
+	"cello",
+	"violin",
+]);
+
 describe("compositions", () => {
-	test.each(ids)("%s is a non-empty loop with bounded events", (id) => {
+	test.each(frozenIds)("%s is a non-empty loop with bounded events", (id) => {
 		const { beats, events } = compositionForGenre(id);
 		expect(events.length).toBeGreaterThan(0);
 		if (id === "sonatina") {
@@ -112,20 +120,26 @@ describe("compositions", () => {
 		}
 	});
 
-	test.each(ids)("%s carries its tempo", (id) => {
-		const { tempo } = compositionForGenre(id);
-		if (id === "nocturne") {
-			expect(tempo).toBeGreaterThanOrEqual(NOCTURNE_TEMPO_MIN);
-			expect(tempo).toBeLessThanOrEqual(NOCTURNE_TEMPO_MAX);
-		} else if (id === "jazz") {
-			expect(tempo).toBeGreaterThanOrEqual(JAZZ_TEMPO_MIN);
-			expect(tempo).toBeLessThanOrEqual(JAZZ_TEMPO_MAX);
-		} else {
-			expect(tempo).toBe(genreById(id).bpm);
-		}
-	});
+	test.each([...frozenIds, "techno"] as GenreId[])(
+		"%s carries its tempo",
+		(id) => {
+			const { tempo } = compositionForGenre(id);
+			if (id === "nocturne") {
+				expect(tempo).toBeGreaterThanOrEqual(NOCTURNE_TEMPO_MIN);
+				expect(tempo).toBeLessThanOrEqual(NOCTURNE_TEMPO_MAX);
+			} else if (id === "jazz") {
+				expect(tempo).toBeGreaterThanOrEqual(JAZZ_TEMPO_MIN);
+				expect(tempo).toBeLessThanOrEqual(JAZZ_TEMPO_MAX);
+			} else if (id === "techno") {
+				expect(tempo).toBeGreaterThanOrEqual(124);
+				expect(tempo).toBeLessThanOrEqual(136);
+			} else {
+				expect(tempo).toBe(genreById(id).bpm);
+			}
+		},
+	);
 
-	test.each(ids)("%s exercises its own voices", (id) => {
+	test.each(frozenIds)("%s exercises its own voices", (id) => {
 		const { events } = compositionForGenre(id);
 		const voices = new Set<string>();
 		for (const event of events) {
@@ -136,11 +150,52 @@ describe("compositions", () => {
 		expect([...voices].sort()).toEqual([...expectedVoices[id]].sort());
 	});
 
-	test.each(ids)("%s dispatches in order and covers every event", (id) => {
-		const { events } = compositionForGenre(id);
-		const seen = recordDispatch(events, 100, 0.5);
-		expect(seen).toHaveLength(events.length);
-		expectDispatchedInOrder(seen);
+	test.each([...frozenIds, "techno"] as GenreId[])(
+		"%s dispatches in order and covers every event",
+		(id) => {
+			const { events } = compositionForGenre(id);
+			const seen = recordDispatch(events, 100, 0.5);
+			expect(seen).toHaveLength(events.length);
+			expectDispatchedInOrder(seen);
+		},
+	);
+
+	test("techno composes variable-length pieces with idiomatic drums", () => {
+		const beats = new Set<number>();
+		for (let call = 0; call < 20; call += 1) {
+			const piece = compositionForGenre("techno");
+			expect(piece.events.length).toBeGreaterThan(0);
+			expect(piece.beats % 4).toBe(0);
+			expect(piece.beats / 4).toBeGreaterThanOrEqual(20);
+			expect(piece.beats / 4).toBeLessThanOrEqual(80);
+			expect(piece.tempo).toBeGreaterThanOrEqual(124);
+			expect(piece.tempo).toBeLessThanOrEqual(136);
+			beats.add(piece.beats);
+			const kinds = new Set(piece.events.map((event) => event.kind));
+			expect(kinds.has("kick")).toBe(true);
+			expect(kinds.has("hat")).toBe(true);
+			expect(kinds.has("clap")).toBe(true);
+			const bass = piece.events.filter(
+				(event) => event.kind === "tone" && event.voice === "bass",
+			);
+			expect(bass.length).toBeGreaterThan(0);
+			const voices = new Set<string>();
+			for (const event of piece.events) {
+				if (event.kind === "tone") {
+					expect(TECHNO_VOICES.has(event.voice)).toBe(true);
+					voices.add(event.voice);
+				}
+				expect(event.time).toBeGreaterThanOrEqual(0);
+				expect(event.time).toBeLessThan(piece.beats);
+				expect(event.velocity).toBeGreaterThan(0);
+				expect(event.velocity).toBeLessThanOrEqual(1);
+				if (event.kind === "tone") {
+					expect(event.duration).toBeGreaterThan(0);
+				}
+			}
+			expect(voices.has("bass")).toBe(true);
+		}
+		expect(beats.size).toBeGreaterThan(1);
 	});
 
 	test("jazz pieces vary in length but stay on the barline", () => {
