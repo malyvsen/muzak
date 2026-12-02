@@ -1,4 +1,5 @@
 import type { Composition, MusicEvent } from "../compositions";
+import { genreById } from "../genres";
 import { SAMPLE_RANGES } from "../samples";
 import { createRng, nextFloat, nextInt, pick, type Rng } from "./rng";
 import {
@@ -194,7 +195,7 @@ export function composeSonatina(seed: number): Composition {
 			});
 		}
 	}
-	return { beats: plans.length * 4, events, tempo: 116 };
+	return { beats: plans.length * 4, events, tempo: genreById("sonatina").bpm };
 }
 
 function buildForm(

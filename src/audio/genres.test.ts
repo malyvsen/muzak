@@ -13,7 +13,7 @@ describe("genre catalog", () => {
 		]);
 		for (const genre of genres) {
 			expect(genre.name.length).toBeGreaterThan(0);
-			expect(genre.sub).toContain(`${genre.bpm} BPM`);
+			expect(genre.bpm).toBeGreaterThan(0);
 			expect(genre.catalog).toMatch(/^\d{3}$/);
 			expect(Object.keys(genre.palette).sort()).toEqual([
 				"orbA",

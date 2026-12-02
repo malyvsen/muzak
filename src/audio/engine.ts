@@ -82,9 +82,9 @@ interface Generation {
 }
 
 interface PreparedGenre extends Generation {
-	bpm: number;
 	dispose(): void;
 	loop: Tone.Loop;
+	tempo: number;
 }
 
 interface RetiredVoices extends Generation {
@@ -200,6 +200,9 @@ export class Engine {
 	}
 
 	getTempo(): number {
+		// While playing, the installed piece tempo is exact; stopped, the
+		// catalog tempo previews what the next start will aim for (frozen
+		// genres) or its nominal band (generative ones).
 		if (this.playing && this.installedTempo !== null) {
 			return this.installedTempo;
 		}
@@ -285,7 +288,7 @@ export class Engine {
 			}
 		}, SLICE_INTERVAL);
 		return {
-			bpm: composition.tempo,
+			tempo: composition.tempo,
 			dispose: () => {
 				loop.dispose();
 				voices.dispose();
@@ -320,8 +323,8 @@ export class Engine {
 			voices: prepared.voices,
 		};
 		this.loop = prepared.loop;
-		this.installedTempo = prepared.bpm;
-		transport.bpm.value = prepared.bpm;
+		this.installedTempo = prepared.tempo;
+		transport.bpm.value = prepared.tempo;
 		if (this.transportRunning) {
 			// Join the running transport instead of a stale 0 so switches
 			// neither gap nor overlap the previous loop's tail.

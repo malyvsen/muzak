@@ -12,7 +12,6 @@ export interface Genre {
 	id: GenreId;
 	name: string;
 	palette: { orbA: string; orbB: string; orbC: string };
-	sub: string;
 }
 
 interface GenreSpec {
@@ -64,7 +63,6 @@ const SPECS: GenreSpec[] = [
 export const genres: Genre[] = SPECS.map((spec, index) => ({
 	...spec,
 	catalog: String(index).padStart(3, "0"),
-	sub: `${spec.id.toUpperCase()} · ${spec.bpm} BPM`,
 }));
 
 export function genreById(id: GenreId): Genre {

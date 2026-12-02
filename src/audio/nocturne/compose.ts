@@ -1,19 +1,29 @@
-import type { Composition, MusicEvent } from "./compositions";
+import type { Composition, MusicEvent } from "../compositions";
+import { createRng, nextFloat } from "../sonatina/rng";
+import {
+	buildAProgression,
+	buildBProgression,
+	buildTagProgression,
+	diatonicNeighbor,
+	KEYS,
+	leadingMelody,
+	NOCTURNE_A_BARS_MAX,
+	NOCTURNE_A_BARS_MIN,
+	NOCTURNE_B_BARS,
+	NOCTURNE_TAG_BARS_MAX,
+	NOCTURNE_TAG_BARS_MIN,
+	NOCTURNE_TEMPO_MAX,
+	NOCTURNE_TEMPO_MIN,
+	type NocturneChord,
+	type NocturneKey,
+	nearestChordTone,
+	passingTone,
+	scaleMelody,
+	tonicMelody,
+	upperTones,
+} from "./theory";
 
 export type RandomSource = () => number;
-
-interface NocturneKey {
-	mode: "major" | "minor";
-	name: string;
-	tonicPc: number;
-}
-
-interface NocturneChord {
-	bassMidi: number;
-	bassPc: number;
-	degree: string;
-	triadPcs: readonly number[];
-}
 
 export interface NocturneResult extends Composition {
 	key: NocturneKey;
@@ -26,38 +36,15 @@ export interface NocturneResult extends Composition {
 	};
 }
 
-interface KeyOption {
-	bass: number;
-	mode: "major" | "minor";
-	name: string;
-	tonicPc: number;
-}
-
-const KEYS: readonly KeyOption[] = [
-	{ bass: 39, mode: "major", name: "Eb major", tonicPc: 3 },
-	{ bass: 37, mode: "major", name: "Db major", tonicPc: 1 },
-	{ bass: 34, mode: "major", name: "Bb major", tonicPc: 10 },
-	{ bass: 36, mode: "minor", name: "C minor", tonicPc: 0 },
-	{ bass: 29, mode: "minor", name: "F minor", tonicPc: 5 },
-];
-
-const MELODY_LOW = 65;
-const MELODY_HIGH = 84;
-const MELODY_OCTAVE_LOW = 72;
-const MELODY_OCTAVE_HIGH = 83;
-const BASS_LOW = 29;
-const BASS_HIGH = 39;
-const UPPER_LOW = 48;
-const UPPER_HIGH = 64;
-
+// Seeded source over the same mulberry32 core as the sonatina RNG, so the
+// codebase holds one random algorithm: the closure shape fits a composer
+// that draws ad-hoc counts per bar.
 export function createSeededRandom(seed: number): RandomSource {
-	let state = seed >>> 0;
+	let rng = createRng(seed);
 	return () => {
-		state = (state + 0x6d2b79f5) >>> 0;
-		let mixed = state;
-		mixed = Math.imul(mixed ^ (mixed >>> 15), mixed | 1);
-		mixed ^= mixed + Math.imul(mixed ^ (mixed >>> 7), mixed | 61);
-		return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
+		const step = nextFloat(rng);
+		rng = step.rng;
+		return step.value;
 	};
 }
 
@@ -68,17 +55,18 @@ export function rubatoOffset(bar: number, totalBars: number): number {
 export function composeNocturne(
 	random: RandomSource = Math.random,
 ): NocturneResult {
-	const keyOption = pick(random, KEYS);
-	const key: NocturneKey = {
-		mode: keyOption.mode,
-		name: keyOption.name,
-		tonicPc: keyOption.tonicPc,
-	};
-	const tempo = 50 + Math.floor(random() * 15);
-	const aBars = 8 + Math.floor(random() * 5);
-	const bBars = 8;
+	const key = pick(random, KEYS);
+	const tempo =
+		NOCTURNE_TEMPO_MIN +
+		Math.floor(random() * (NOCTURNE_TEMPO_MAX - NOCTURNE_TEMPO_MIN + 1));
+	const aBars =
+		NOCTURNE_A_BARS_MIN +
+		Math.floor(random() * (NOCTURNE_A_BARS_MAX - NOCTURNE_A_BARS_MIN + 1));
+	const bBars = NOCTURNE_B_BARS;
 	const aPrimeBars = aBars;
-	const tagBars = 2 + Math.floor(random() * 3);
+	const tagBars =
+		NOCTURNE_TAG_BARS_MIN +
+		Math.floor(random() * (NOCTURNE_TAG_BARS_MAX - NOCTURNE_TAG_BARS_MIN + 1));
 	const aProgression = buildAProgression(key, aBars);
 	const bProgression = buildBProgression(key);
 	const tagProgression = buildTagProgression(key, tagBars);
@@ -106,153 +94,6 @@ export function composeNocturne(
 		sections: { aBars, aPrimeBars, bBars, tagBars },
 		tempo,
 	};
-}
-
-function buildAProgression(key: NocturneKey, bars: number): NocturneChord[] {
-	const antecedentLength = Math.ceil(bars / 2);
-	const consequentLength = bars - antecedentLength;
-	const antecedent = buildAntecedent(key, antecedentLength);
-	const consequent = buildConsequent(key, consequentLength);
-	return [...antecedent, ...consequent];
-}
-
-function buildAntecedent(key: NocturneKey, length: number): NocturneChord[] {
-	const degrees =
-		key.mode === "major" ? antecedentMajor(length) : antecedentMinor(length);
-	return degrees.map((degree) => chordFor(key, degree));
-}
-
-function buildConsequent(key: NocturneKey, length: number): NocturneChord[] {
-	const degrees =
-		key.mode === "major" ? consequentMajor(length) : consequentMinor(length);
-	return degrees.map((degree) => chordFor(key, degree));
-}
-
-function antecedentMajor(length: number): string[] {
-	switch (length) {
-		case 4:
-			return ["I", "vi", "ii", "V"];
-		case 5:
-			return ["I", "vi", "IV", "ii", "V"];
-		default:
-			return ["I", "vi", "I", "IV", "ii", "V"];
-	}
-}
-
-function antecedentMinor(length: number): string[] {
-	switch (length) {
-		case 4:
-			return ["i", "VI", "iio", "V"];
-		case 5:
-			return ["i", "VI", "iv", "iio", "V"];
-		default:
-			return ["i", "VI", "i", "iv", "iio", "V"];
-	}
-}
-
-function consequentMajor(length: number): string[] {
-	switch (length) {
-		case 4:
-			return ["I", "IV", "V", "I"];
-		case 5:
-			return ["I", "vi", "cad64", "V", "I"];
-		default:
-			return ["I", "vi", "IV", "cad64", "V", "I"];
-	}
-}
-
-function consequentMinor(length: number): string[] {
-	switch (length) {
-		case 4:
-			return ["i", "iv", "V", "i"];
-		case 5:
-			return ["i", "VI", "cad64", "V", "i"];
-		default:
-			return ["i", "VI", "iv", "cad64", "V", "i"];
-	}
-}
-
-function buildBProgression(key: NocturneKey): NocturneChord[] {
-	const degrees =
-		key.mode === "major"
-			? ["vi", "V/vi", "vi", "IV", "V/V", "cad64", "V", "V"]
-			: ["III", "V/III", "III", "iv", "V", "cad64", "V", "V"];
-	return degrees.map((degree) => chordFor(key, degree));
-}
-
-function buildTagProgression(key: NocturneKey, bars: number): NocturneChord[] {
-	const tonic = key.mode === "major" ? "I" : "i";
-	const subdominant = key.mode === "major" ? "IV" : "iv";
-	let degrees: string[];
-	if (bars === 2) {
-		degrees = ["V", tonic];
-	} else if (bars === 3) {
-		degrees = ["cad64", "V", tonic];
-	} else {
-		degrees = [tonic, subdominant, "V", tonic];
-	}
-	return degrees.map((degree) => chordFor(key, degree));
-}
-
-function chordFor(key: NocturneKey, degree: string): NocturneChord {
-	const { bassRel, triadRel } = degreeIntervals(key.mode, degree);
-	const bassPc = (key.tonicPc + bassRel) % 12;
-	const triadPcs = triadRel.map((rel) => (key.tonicPc + rel) % 12);
-	return {
-		bassMidi: bassMidiForPc(bassPc),
-		bassPc,
-		degree,
-		triadPcs,
-	};
-}
-
-function degreeIntervals(
-	mode: "major" | "minor",
-	degree: string,
-): { bassRel: number; triadRel: readonly number[] } {
-	switch (degree) {
-		case "I":
-			return { bassRel: 0, triadRel: [0, 4, 7] };
-		case "vi":
-			return { bassRel: 9, triadRel: [9, 12, 16] };
-		case "ii":
-			return { bassRel: 2, triadRel: [2, 5, 9] };
-		case "IV":
-			return { bassRel: 5, triadRel: [5, 9, 12] };
-		case "V":
-			return { bassRel: 7, triadRel: [7, 11, 14] };
-		case "V/V":
-			return { bassRel: 2, triadRel: [2, 6, 9] };
-		case "V/vi":
-			return { bassRel: 4, triadRel: [4, 8, 11] };
-		case "cad64":
-			return mode === "major"
-				? { bassRel: 7, triadRel: [0, 4, 7] }
-				: { bassRel: 7, triadRel: [0, 3, 7] };
-		case "i":
-			return { bassRel: 0, triadRel: [0, 3, 7] };
-		case "VI":
-			return { bassRel: 8, triadRel: [8, 12, 15] };
-		case "iv":
-			return { bassRel: 5, triadRel: [5, 8, 12] };
-		case "III":
-			return { bassRel: 3, triadRel: [3, 7, 10] };
-		case "V/III":
-			return { bassRel: 10, triadRel: [10, 14, 17] };
-		case "iio":
-			return { bassRel: 2, triadRel: [2, 5, 8] };
-		default:
-			throw new Error(`Unknown nocturne degree: ${degree}`);
-	}
-}
-
-function bassMidiForPc(targetPc: number): number {
-	for (let midi = BASS_LOW; midi <= BASS_HIGH; midi += 1) {
-		if (midiPc(midi) === targetPc) {
-			return midi;
-		}
-	}
-	throw new Error(`No bass MIDI for pc ${String(targetPc)} in range`);
 }
 
 function renderLeftHand(
@@ -525,131 +366,6 @@ function ornamentAppoggiatura(
 		velocity: 0.52,
 		voice: "lead",
 	});
-}
-
-function passingTone(key: NocturneKey, from: number, to: number): number {
-	if (from === to) {
-		return diatonicNeighbor(key, from, 1);
-	}
-	const midpoint = (from + to) / 2;
-	let best: number | null = null;
-	for (let midi = MELODY_LOW; midi <= MELODY_HIGH; midi += 1) {
-		if (!isDiatonic(key, midi)) {
-			continue;
-		}
-		if (
-			best === null ||
-			Math.abs(midi - midpoint) < Math.abs(best - midpoint)
-		) {
-			best = midi;
-		}
-	}
-	if (best === null) {
-		throw new Error("No diatonic passing tone");
-	}
-	return best;
-}
-
-function diatonicNeighbor(
-	key: NocturneKey,
-	pitch: number,
-	direction: 1 | -1,
-): number {
-	if (direction === 1) {
-		for (let midi = pitch + 1; midi <= MELODY_HIGH; midi += 1) {
-			if (isDiatonic(key, midi)) {
-				return midi;
-			}
-		}
-		for (let midi = pitch - 1; midi >= MELODY_LOW; midi -= 1) {
-			if (isDiatonic(key, midi)) {
-				return midi;
-			}
-		}
-	} else {
-		for (let midi = pitch - 1; midi >= MELODY_LOW; midi -= 1) {
-			if (isDiatonic(key, midi)) {
-				return midi;
-			}
-		}
-		for (let midi = pitch + 1; midi <= MELODY_HIGH; midi += 1) {
-			if (isDiatonic(key, midi)) {
-				return midi;
-			}
-		}
-	}
-	throw new Error("No diatonic neighbor");
-}
-
-function isDiatonic(key: NocturneKey, midi: number): boolean {
-	const steps =
-		key.mode === "major" ? [0, 2, 4, 5, 7, 9, 11] : [0, 2, 3, 5, 7, 8, 10, 11];
-	return steps.includes((midiPc(midi) - key.tonicPc + 12) % 12);
-}
-
-function tonicMelody(key: NocturneKey): number {
-	return melodyMidiForPc(key.tonicPc);
-}
-
-function leadingMelody(key: NocturneKey): number {
-	// Voice one semitone below the tonic so the authentic resolution steps
-	// up instead of leaping a seventh down to a low tonic octave.
-	return tonicMelody(key) - 1;
-}
-
-function scaleMelody(key: NocturneKey, steps: number): number {
-	return tonicMelody(key) + steps;
-}
-
-function melodyMidiForPc(targetPc: number): number {
-	for (let midi = MELODY_OCTAVE_LOW; midi <= MELODY_OCTAVE_HIGH; midi += 1) {
-		if (midiPc(midi) === targetPc) {
-			return midi;
-		}
-	}
-	throw new Error(`No melody MIDI for pc ${String(targetPc)}`);
-}
-
-function nearestChordTone(
-	triadPcs: readonly number[],
-	previous: number,
-): number {
-	let best: number | null = null;
-	for (let midi = MELODY_LOW; midi <= MELODY_HIGH; midi += 1) {
-		if (!triadPcs.includes(midiPc(midi))) {
-			continue;
-		}
-		if (
-			best === null ||
-			Math.abs(midi - previous) < Math.abs(best - previous)
-		) {
-			best = midi;
-		}
-	}
-	if (best === null) {
-		throw new Error("No chord tone in melody range");
-	}
-	return best;
-}
-
-function upperTones(triadPcs: readonly number[]): [number, number, number] {
-	const tones: number[] = [];
-	for (let midi = UPPER_LOW; midi <= UPPER_HIGH; midi += 1) {
-		if (triadPcs.includes(midiPc(midi))) {
-			tones.push(midi);
-			if (tones.length === 3) {
-				break;
-			}
-		}
-	}
-	if (tones.length !== 3) {
-		throw new Error("Triad does not span the upper range");
-	}
-	return [tones[0] as number, tones[1] as number, tones[2] as number];
-}
-
-function midiPc(midi: number): number {
-	return ((midi % 12) + 12) % 12;
 }
 
 function pick<T>(random: RandomSource, items: readonly T[]): T {

@@ -1,5 +1,5 @@
-import type { GenreId } from "./genres";
-import { composeNocturne } from "./nocturne";
+import { type GenreId, genreById } from "./genres";
+import { composeNocturne } from "./nocturne/compose";
 import { composeSonatina, SONATINA_DEFAULT_SEED } from "./sonatina/compose";
 
 // "lead" is the upper line (melody or chordal stabs) and "pad" the sustained
@@ -124,7 +124,7 @@ function jazzComposition(): Composition {
 			voice: "trumpet",
 		});
 	}
-	return { beats: 16, events, tempo: 92 };
+	return { beats: 16, events, tempo: genreById("jazz").bpm };
 }
 
 function ambientComposition(): Composition {
@@ -174,7 +174,7 @@ function ambientComposition(): Composition {
 			voice: "lead",
 		});
 	}
-	return { beats: 16, events, tempo: 60 };
+	return { beats: 16, events, tempo: genreById("ambient").bpm };
 }
 
 function technoComposition(): Composition {
@@ -225,7 +225,7 @@ function technoComposition(): Composition {
 			});
 		}
 	}
-	return { beats: 16, events, tempo: 128 };
+	return { beats: 16, events, tempo: genreById("techno").bpm };
 }
 
 function popComposition(): Composition {
@@ -316,5 +316,5 @@ function popComposition(): Composition {
 			voice: "lead",
 		});
 	}
-	return { beats: 16, events, tempo: 104 };
+	return { beats: 16, events, tempo: genreById("pop").bpm };
 }

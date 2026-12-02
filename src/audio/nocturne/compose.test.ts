@@ -1,13 +1,23 @@
 import { describe, expect, test } from "vitest";
-import { compositionForGenre } from "./compositions";
-import { expectDispatchedInOrder, recordDispatch } from "./fakeTone";
+import { compositionForGenre } from "../compositions";
+import { expectDispatchedInOrder, recordDispatch } from "../fakeTone";
+import { nearestSampleMidi, SAMPLE_MAPS } from "../samples";
 import {
 	composeNocturne,
 	createSeededRandom,
 	type NocturneResult,
 	rubatoOffset,
-} from "./nocturne";
-import { nearestSampleMidi, SAMPLE_MAPS } from "./samples";
+} from "./compose";
+import {
+	NOCTURNE_A_BARS_MAX,
+	NOCTURNE_A_BARS_MIN,
+	NOCTURNE_B_BARS,
+	NOCTURNE_TAG_BARS_MAX,
+	NOCTURNE_TAG_BARS_MIN,
+	NOCTURNE_TEMPO_MAX,
+	NOCTURNE_TEMPO_MIN,
+	nocturneBeatsRange,
+} from "./theory";
 
 const SEEDS = Array.from({ length: 50 }, (_, index) => index + 1);
 
@@ -51,17 +61,18 @@ function structuralLeads(
 
 function checkNocturne(result: NocturneResult): void {
 	const { beats, events, key, progression, sections, tempo } = result;
+	const range = nocturneBeatsRange();
 	expect(beats % 4).toBe(0);
-	expect(beats).toBeGreaterThanOrEqual(104);
-	expect(beats).toBeLessThanOrEqual(144);
-	expect(tempo).toBeGreaterThanOrEqual(50);
-	expect(tempo).toBeLessThanOrEqual(64);
-	expect(sections.aBars).toBeGreaterThanOrEqual(8);
-	expect(sections.aBars).toBeLessThanOrEqual(12);
-	expect(sections.bBars).toBe(8);
+	expect(beats).toBeGreaterThanOrEqual(range.min);
+	expect(beats).toBeLessThanOrEqual(range.max);
+	expect(tempo).toBeGreaterThanOrEqual(NOCTURNE_TEMPO_MIN);
+	expect(tempo).toBeLessThanOrEqual(NOCTURNE_TEMPO_MAX);
+	expect(sections.aBars).toBeGreaterThanOrEqual(NOCTURNE_A_BARS_MIN);
+	expect(sections.aBars).toBeLessThanOrEqual(NOCTURNE_A_BARS_MAX);
+	expect(sections.bBars).toBe(NOCTURNE_B_BARS);
 	expect(sections.aPrimeBars).toBe(sections.aBars);
-	expect(sections.tagBars).toBeGreaterThanOrEqual(2);
-	expect(sections.tagBars).toBeLessThanOrEqual(4);
+	expect(sections.tagBars).toBeGreaterThanOrEqual(NOCTURNE_TAG_BARS_MIN);
+	expect(sections.tagBars).toBeLessThanOrEqual(NOCTURNE_TAG_BARS_MAX);
 	expect(progression).toHaveLength(beats / 4);
 
 	for (const event of events) {

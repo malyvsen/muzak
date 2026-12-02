@@ -5,7 +5,12 @@ import {
 	orderEventsByTime,
 } from "./compositions";
 import { expectDispatchedInOrder, recordDispatch } from "./fakeTone";
-import type { GenreId } from "./genres";
+import { type GenreId, genreById } from "./genres";
+import {
+	NOCTURNE_TEMPO_MAX,
+	NOCTURNE_TEMPO_MIN,
+	nocturneBeatsRange,
+} from "./nocturne/theory";
 import { coverageGaps, SAMPLE_MAPS, SAMPLE_RANGES } from "./samples";
 import {
 	composeSonatina,
@@ -33,15 +38,6 @@ const expectedVoices: Record<GenreId, string[]> = {
 };
 
 const SONATINA_SEEDS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
-
-const expectedTempo: Record<GenreId, number> = {
-	sonatina: 116,
-	nocturne: 58,
-	jazz: 92,
-	ambient: 60,
-	techno: 128,
-	pop: 104,
-};
 
 function toneEvents(
 	events: readonly MusicEvent[],
@@ -90,9 +86,10 @@ describe("compositions", () => {
 			expect(beats).toBeGreaterThanOrEqual(range.min);
 			expect(beats).toBeLessThanOrEqual(range.max);
 		} else if (id === "nocturne") {
+			const range = nocturneBeatsRange();
 			expect(beats % 4).toBe(0);
-			expect(beats).toBeGreaterThanOrEqual(16);
-			expect(beats).toBeLessThanOrEqual(160);
+			expect(beats).toBeGreaterThanOrEqual(range.min);
+			expect(beats).toBeLessThanOrEqual(range.max);
 		} else {
 			expect(beats).toBe(16);
 		}
@@ -110,10 +107,10 @@ describe("compositions", () => {
 	test.each(ids)("%s carries its tempo", (id) => {
 		const { tempo } = compositionForGenre(id);
 		if (id === "nocturne") {
-			expect(tempo).toBeGreaterThanOrEqual(40);
-			expect(tempo).toBeLessThanOrEqual(72);
+			expect(tempo).toBeGreaterThanOrEqual(NOCTURNE_TEMPO_MIN);
+			expect(tempo).toBeLessThanOrEqual(NOCTURNE_TEMPO_MAX);
 		} else {
-			expect(tempo).toBe(expectedTempo[id]);
+			expect(tempo).toBe(genreById(id).bpm);
 		}
 	});
 
