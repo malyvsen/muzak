@@ -1,5 +1,6 @@
 import * as Tone from "tone";
 import {
+	type Composition,
 	compositionForGenre,
 	type MusicEvent,
 	orderEventsByTime,
@@ -7,6 +8,7 @@ import {
 import { type Genre, type GenreId, genreById } from "./genres";
 import { ensureAllSamplers, ensureSampler } from "./samplerCache";
 import type { SampleInstrument } from "./samples";
+import { composeSonatina, SONATINA_DEFAULT_SEED } from "./sonatina/compose";
 import {
 	buildAmbient,
 	buildJazz,
@@ -102,6 +104,7 @@ export class Engine {
 	private playing = false;
 	private retired: RetiredVoices[] = [];
 	private reverb: Tone.Reverb | null = null;
+	private sonatinaSeed = SONATINA_DEFAULT_SEED;
 	private transportRunning = false;
 	private volume = 70;
 
@@ -251,7 +254,10 @@ export class Engine {
 				) as Record<SampleInstrument, Tone.Sampler>,
 			);
 		}
-		const composition = compositionForGenre(genre.id);
+		const isSonatina = genre.id === "sonatina";
+		let composition: Composition = isSonatina
+			? this.nextSonatina()
+			: compositionForGenre(genre.id);
 		let slice = 0;
 		let cycleStartTime = 0;
 		const loop = new Tone.Loop((time) => {
@@ -262,7 +268,13 @@ export class Engine {
 				(event) => event.time >= slice && event.time < slice + 1,
 			);
 			dispatchEvents(voices, sliceEvents, cycleStartTime, spb);
-			slice = (slice + 1) % composition.beats;
+			slice += 1;
+			if (slice >= composition.beats) {
+				slice = 0;
+				if (isSonatina) {
+					composition = this.nextSonatina();
+				}
+			}
 		}, SLICE_INTERVAL);
 		return {
 			bpm: genre.bpm,
@@ -277,6 +289,14 @@ export class Engine {
 			verb,
 			voices,
 		};
+	}
+
+	// The endless-sonatina counter: every installed piece and every wrap
+	// composes the next seed synchronously, so scheduling never awaits.
+	private nextSonatina(): Composition {
+		const piece = composeSonatina(this.sonatinaSeed);
+		this.sonatinaSeed += 1;
+		return piece;
 	}
 
 	private installPrepared(prepared: PreparedGenre): void {
