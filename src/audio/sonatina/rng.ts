@@ -1,5 +1,5 @@
-// Seeded RNG for the sonatina composer. State is passed in and out so
-// generation stays pure and deterministic: same seed, same piece.
+// Seeded RNG over one mulberry32 core. Thread Rng through pure code;
+// use the RandomSource closure where draws happen ad-hoc (nocturne, jazz).
 export interface Rng {
 	readonly state: number;
 }
@@ -37,6 +37,41 @@ export function nextInt(
 	const span = maxExclusive - min;
 	const step = nextFloat(rng);
 	return { rng: step.rng, value: min + Math.floor(step.value * span) };
+}
+
+// Closure form of the same core: same seed replays the same sequence.
+export type RandomSource = () => number;
+
+export function createSeededRandom(seed: number): RandomSource {
+	let rng = createRng(seed);
+	return () => {
+		const step = nextFloat(rng);
+		rng = step.rng;
+		return step.value;
+	};
+}
+
+export function pickFrom<T>(random: RandomSource, items: readonly T[]): T {
+	const item = items[Math.floor(random() * items.length)];
+	if (item === undefined) {
+		throw new Error("Cannot pick from an empty list");
+	}
+	return item;
+}
+
+// Inclusive on both ends, matching musical "1–2 choruses" counts.
+export function intBetween(
+	random: RandomSource,
+	low: number,
+	high: number,
+): number {
+	if (!Number.isInteger(low) || !Number.isInteger(high)) {
+		throw new Error(`RNG range bounds must be integers: ${low}–${high}`);
+	}
+	if (high < low) {
+		throw new Error(`RNG range is empty: ${low}–${high}`);
+	}
+	return low + Math.floor(random() * (high - low + 1));
 }
 
 export function pick<T>(rng: Rng, items: readonly T[]): { rng: Rng; value: T } {

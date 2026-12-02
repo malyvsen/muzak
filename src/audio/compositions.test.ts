@@ -7,7 +7,7 @@ import {
 import { expectDispatchedInOrder, recordDispatch } from "./fakeTone";
 import { type GenreId, genreById } from "./genres";
 import { composeJazz } from "./jazz/compose";
-import { mulberry32 } from "./jazz/rng";
+import { JAZZ_TEMPO_MAX, JAZZ_TEMPO_MIN, jazzBeatsRange } from "./jazz/theory";
 import {
 	NOCTURNE_TEMPO_MAX,
 	NOCTURNE_TEMPO_MIN,
@@ -19,20 +19,13 @@ import {
 	SONATINA_EXPOSITION_BARS,
 	sonatinaBeatsRange,
 } from "./sonatina/compose";
+import { createSeededRandom } from "./sonatina/rng";
 import { diatonicTriadForTonic } from "./sonatina/theory";
 
 const ids: GenreId[] = [
 	"sonatina",
 	"nocturne",
 	"jazz",
-	"ambient",
-	"techno",
-	"pop",
-];
-
-const fixedIds: GenreId[] = [
-	"sonatina",
-	"nocturne",
 	"ambient",
 	"techno",
 	"pop",
@@ -88,7 +81,7 @@ function lastLeadBefore(events: readonly MusicEvent[], before: number): number {
 }
 
 describe("compositions", () => {
-	test.each(fixedIds)("%s is a non-empty loop with bounded events", (id) => {
+	test.each(ids)("%s is a non-empty loop with bounded events", (id) => {
 		const { beats, events } = compositionForGenre(id);
 		expect(events.length).toBeGreaterThan(0);
 		if (id === "sonatina") {
@@ -97,6 +90,11 @@ describe("compositions", () => {
 			expect(beats).toBeLessThanOrEqual(range.max);
 		} else if (id === "nocturne") {
 			const range = nocturneBeatsRange();
+			expect(beats % 4).toBe(0);
+			expect(beats).toBeGreaterThanOrEqual(range.min);
+			expect(beats).toBeLessThanOrEqual(range.max);
+		} else if (id === "jazz") {
+			const range = jazzBeatsRange();
 			expect(beats % 4).toBe(0);
 			expect(beats).toBeGreaterThanOrEqual(range.min);
 			expect(beats).toBeLessThanOrEqual(range.max);
@@ -120,8 +118,8 @@ describe("compositions", () => {
 			expect(tempo).toBeGreaterThanOrEqual(NOCTURNE_TEMPO_MIN);
 			expect(tempo).toBeLessThanOrEqual(NOCTURNE_TEMPO_MAX);
 		} else if (id === "jazz") {
-			expect(tempo).toBeGreaterThanOrEqual(108);
-			expect(tempo).toBeLessThanOrEqual(176);
+			expect(tempo).toBeGreaterThanOrEqual(JAZZ_TEMPO_MIN);
+			expect(tempo).toBeLessThanOrEqual(JAZZ_TEMPO_MAX);
 		} else {
 			expect(tempo).toBe(genreById(id).bpm);
 		}
@@ -147,10 +145,13 @@ describe("compositions", () => {
 
 	test("jazz pieces vary in length but stay on the barline", () => {
 		const beatsSet = new Set<number>();
+		const range = jazzBeatsRange();
 		for (let seed = 1; seed <= 20; seed += 1) {
-			const piece = composeJazz(mulberry32(seed));
+			const piece = composeJazz(createSeededRandom(seed));
 			expect(piece.events.length).toBeGreaterThan(0);
 			expect(piece.beats % 4).toBe(0);
+			expect(piece.beats).toBeGreaterThanOrEqual(range.min);
+			expect(piece.beats).toBeLessThanOrEqual(range.max);
 			beatsSet.add(piece.beats);
 			for (const event of piece.events) {
 				expect(event.time).toBeGreaterThanOrEqual(0);
@@ -162,9 +163,9 @@ describe("compositions", () => {
 
 	test("jazz keeps tempo and registers in range", () => {
 		for (let seed = 1; seed <= 10; seed += 1) {
-			const piece = composeJazz(mulberry32(seed));
-			expect(piece.tempo).toBeGreaterThanOrEqual(108);
-			expect(piece.tempo).toBeLessThanOrEqual(176);
+			const piece = composeJazz(createSeededRandom(seed));
+			expect(piece.tempo).toBeGreaterThanOrEqual(JAZZ_TEMPO_MIN);
+			expect(piece.tempo).toBeLessThanOrEqual(JAZZ_TEMPO_MAX);
 			for (const event of piece.events) {
 				expect(event.velocity).toBeGreaterThan(0);
 				expect(event.velocity).toBeLessThanOrEqual(1);
@@ -190,7 +191,7 @@ describe("compositions", () => {
 
 	test("jazz ends with a sustained hit plus trailing silence", () => {
 		for (let seed = 1; seed <= 10; seed += 1) {
-			const piece = composeJazz(mulberry32(seed));
+			const piece = composeJazz(createSeededRandom(seed));
 			const maxTime = Math.max(...piece.events.map((event) => event.time));
 			expect(maxTime).toBeLessThan(piece.beats);
 			expect(piece.beats - maxTime).toBeGreaterThanOrEqual(2);

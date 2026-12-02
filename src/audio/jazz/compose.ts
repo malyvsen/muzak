@@ -1,92 +1,54 @@
 import type { Composition, MusicEvent } from "../compositions";
+import { intBetween, pickFrom, type RandomSource } from "../sonatina/rng";
 import {
-	buildForm,
+	buildArrangement,
 	type ChordSymbol,
 	chordToneSemitones,
+	nearestMidiWithPc,
 	pickTempo,
 	pickTonic,
-} from "./harmony";
-import { swingTime } from "./rhythm";
-import { intBetween, pickFrom, type Random } from "./rng";
+	swingTime,
+} from "./theory";
 
-export function composeJazz(random?: Random): Composition {
+const BASS_LOW = 29;
+const BASS_HIGH = 48;
+const COMP_LOW = 60;
+const COMP_HIGH = 72;
+const TRUMPET_LOW = 69;
+const TRUMPET_HIGH = 84;
+
+// Voice-leading centers: comp hovers around middle C, trumpet around the
+// staff, climbing for the final-solo climax.
+const COMP_ANCHOR = 66;
+const HEAD_CENTER = 72;
+const SOLO_CENTER = 74;
+const CLIMAX_CENTER = 79;
+
+export function composeJazz(random?: RandomSource): Composition {
 	const rng = random ?? Math.random;
 	const tempo = pickTempo(rng);
 	const tonic = pickTonic(rng);
-	const form = buildForm(rng, tonic);
-	const introBars = rng() < 0.5 ? 0 : 4;
-	const soloChoruses = rng() < 0.5 ? 1 : 2;
-	const chorusCount = 2 + soloChoruses;
-	const introChords = buildIntro(tonic);
-	const endingChords = buildEnding(tonic, form.bars[0]);
-	const allBars: ChordSymbol[] = [
-		...introChords.slice(0, introBars),
-		...repeatBars(form.bars, chorusCount),
-		...endingChords,
-	];
-	const beats = allBars.length * 4;
-	const bassRoots = planBassRoots(rng, allBars);
+	const arrangement = buildArrangement(rng, tonic);
+	const { bars } = arrangement;
+	const beats = bars.length * 4;
+	const bassRoots = planBassRoots(rng, bars);
 	const events: MusicEvent[] = [];
-	writeBass(rng, events, allBars, bassRoots);
-	writeComp(rng, events, allBars, 66);
-	writeTrumpet(rng, events, allBars, introBars, form.bars.length, chorusCount);
-	writeDrums(rng, events, allBars, form.bars.length);
-	writeFinalHit(events, allBars, tonic, form.bars[0]);
+	writeBass(rng, events, bars, bassRoots);
+	writeComp(rng, events, bars);
+	writeTrumpet(
+		rng,
+		events,
+		bars,
+		arrangement.introBars,
+		arrangement.formLength,
+		arrangement.chorusCount,
+	);
+	writeDrums(rng, events, bars, arrangement.formLength);
+	writeFinalHit(events, bars, tonic);
 	return { beats, events, tempo };
 }
 
-function repeatBars(bars: ChordSymbol[], times: number): ChordSymbol[] {
-	const out: ChordSymbol[] = [];
-	for (let i = 0; i < times; i += 1) {
-		out.push(...bars);
-	}
-	return out;
-}
-
-function buildIntro(tonic: number): ChordSymbol[] {
-	return [
-		{ quality: "maj7", root: tonic },
-		{ quality: "min7", root: (tonic + 9) % 12 },
-		{ quality: "min7", root: (tonic + 2) % 12 },
-		{ quality: "dom7", root: (tonic + 7) % 12 },
-	];
-}
-
-function buildEnding(
-	tonic: number,
-	one: ChordSymbol | undefined,
-): ChordSymbol[] {
-	const tonicChord: ChordSymbol =
-		one === undefined ? { quality: "maj7", root: tonic } : { ...one };
-	return [{ quality: "dom7", root: (tonic + 7) % 12 }, tonicChord];
-}
-
-function nearestMidiWithPc(
-	pitchClass: number,
-	near: number,
-	low: number,
-	high: number,
-): number {
-	let best = low + ((((pitchClass - low) % 12) + 12) % 12);
-	let bestDistance = Math.abs(best - near);
-	for (let midi = best + 12; midi <= high; midi += 12) {
-		const distance = Math.abs(midi - near);
-		if (distance < bestDistance) {
-			best = midi;
-			bestDistance = distance;
-		}
-	}
-	for (let midi = best - 12; midi >= low; midi -= 12) {
-		const distance = Math.abs(midi - near);
-		if (distance < bestDistance) {
-			best = midi;
-			bestDistance = distance;
-		}
-	}
-	return best;
-}
-
-function planBassRoots(rng: Random, bars: ChordSymbol[]): number[] {
+function planBassRoots(rng: RandomSource, bars: ChordSymbol[]): number[] {
 	const roots: number[] = [];
 	let near = 36;
 	for (const bar of bars) {
@@ -98,7 +60,7 @@ function planBassRoots(rng: Random, bars: ChordSymbol[]): number[] {
 }
 
 function writeBass(
-	rng: Random,
+	rng: RandomSource,
 	events: MusicEvent[],
 	bars: ChordSymbol[],
 	roots: number[],
@@ -115,17 +77,18 @@ function writeBass(
 			throw new Error(`Missing bass bar ${bar}`);
 		}
 		const thirdInterval = chord.quality === "min7" ? 3 : 4;
-		const fifth = clampMidi(root + 7, 29, 48);
-		const third = clampMidi(root + thirdInterval, 29, 48);
+		const fifth = clampMidi(root + 7);
+		const third = clampMidi(root + thirdInterval);
 		const beatThree = rng() < 0.5 ? third : fifth;
 		const second =
 			beatThree > root
-				? clampMidi(root + intBetween(rng, 1, 2), 29, 48)
-				: clampMidi(root - intBetween(rng, 1, 2), 29, 48);
+				? clampMidi(root + intBetween(rng, 1, 2))
+				: clampMidi(root - intBetween(rng, 1, 2));
 		const approaches = [nextRoot + 1, nextRoot - 1, nextRoot + 2, nextRoot - 2];
-		const viable = approaches.filter((midi) => midi >= 29 && midi <= 48);
-		const approach =
-			viable.length === 0 ? nextRoot : pickFrom(rng, viable as number[]);
+		const viable = approaches.filter(
+			(midi) => midi >= BASS_LOW && midi <= BASS_HIGH,
+		);
+		const approach = viable.length === 0 ? nextRoot : pickFrom(rng, viable);
 		const times = [bar * 4, bar * 4 + 1, bar * 4 + 2, bar * 4 + 3];
 		const midis = [root, second, beatThree, approach];
 		for (let q = 0; q < 4; q += 1) {
@@ -142,13 +105,12 @@ function writeBass(
 }
 
 function writeComp(
-	rng: Random,
+	rng: RandomSource,
 	events: MusicEvent[],
 	bars: ChordSymbol[],
-	anchor: number,
-): number {
+): void {
 	const lastBar = bars.length - 1;
-	let center = anchor;
+	let center = COMP_ANCHOR;
 	for (let bar = 0; bar < bars.length; bar += 1) {
 		if (bar === lastBar) {
 			continue;
@@ -169,12 +131,12 @@ function writeComp(
 				[0, 2.5],
 				[1, 2.5],
 				[0.5, 2],
-			] as number[][]);
+			]);
 		}
 		for (const offset of offsets) {
 			const voicing = buildVoicing(rng, chord, center);
 			center = average(voicing);
-			const time = swingTime(bar * 4 + (offset as number));
+			const time = swingTime(bar * 4 + offset);
 			for (const midi of voicing) {
 				events.push({
 					duration: 0.7,
@@ -187,20 +149,27 @@ function writeComp(
 			}
 		}
 	}
-	return center;
 }
 
 function buildVoicing(
-	rng: Random,
+	rng: RandomSource,
 	chord: ChordSymbol,
 	center: number,
 ): number[] {
 	const thirdInterval = chord.quality === "min7" ? 3 : 4;
 	const seventhInterval = chord.quality === "maj7" ? 11 : 10;
-	const thirdPc = (chord.root + thirdInterval) % 12;
-	const seventhPc = (chord.root + seventhInterval) % 12;
-	const third = nearestMidiWithPc(thirdPc, center, 60, 72);
-	const seventh = nearestMidiWithPc(seventhPc, center, 60, 72);
+	const third = nearestMidiWithPc(
+		(chord.root + thirdInterval) % 12,
+		center,
+		COMP_LOW,
+		COMP_HIGH,
+	);
+	const seventh = nearestMidiWithPc(
+		(chord.root + seventhInterval) % 12,
+		center,
+		COMP_LOW,
+		COMP_HIGH,
+	);
 	const countRoll = rng();
 	const extraChoices: number[] = [];
 	if (countRoll < 0.15) {
@@ -209,18 +178,20 @@ function buildVoicing(
 	const fifthPc = (chord.root + 7) % 12;
 	const ninthPc = (chord.root + 2) % 12;
 	if (rng() < 0.5) {
-		extraChoices.push(nearestMidiWithPc(ninthPc, center, 60, 72));
+		extraChoices.push(nearestMidiWithPc(ninthPc, center, COMP_LOW, COMP_HIGH));
 	} else {
-		extraChoices.push(nearestMidiWithPc(fifthPc, center, 60, 72));
+		extraChoices.push(nearestMidiWithPc(fifthPc, center, COMP_LOW, COMP_HIGH));
 	}
 	if (countRoll > 0.85) {
-		extraChoices.push(nearestMidiWithPc(chord.root, center, 60, 72));
+		extraChoices.push(
+			nearestMidiWithPc(chord.root, center, COMP_LOW, COMP_HIGH),
+		);
 	}
 	return uniqueSorted([third, seventh, ...extraChoices]);
 }
 
 function writeTrumpet(
-	rng: Random,
+	rng: RandomSource,
 	events: MusicEvent[],
 	allBars: ChordSymbol[],
 	introBars: number,
@@ -247,7 +218,7 @@ function writeTrumpet(
 }
 
 function writeHeadChorus(
-	rng: Random,
+	rng: RandomSource,
 	events: MusicEvent[],
 	allBars: ChordSymbol[],
 	chorusStartBar: number,
@@ -270,7 +241,7 @@ function writeHeadChorus(
 			if (chord === undefined) {
 				continue;
 			}
-			const midi = pickChordTone(rng, chord, 72, 69, 84);
+			const midi = pickChordTone(rng, chord, HEAD_CENTER);
 			events.push({
 				duration: offset % 1 === 0 ? 0.9 : 0.45,
 				kind: "tone",
@@ -284,14 +255,14 @@ function writeHeadChorus(
 }
 
 function writeSoloChorus(
-	rng: Random,
+	rng: RandomSource,
 	events: MusicEvent[],
 	allBars: ChordSymbol[],
 	chorusStartBar: number,
 	formLength: number,
 	climax: boolean,
 ): void {
-	const center = climax ? 79 : 74;
+	const center = climax ? CLIMAX_CENTER : SOLO_CENTER;
 	let bar = 0;
 	while (bar < formLength) {
 		const phraseLen = Math.min(formLength - bar, intBetween(rng, 2, 4));
@@ -325,30 +296,37 @@ function writeSoloChorus(
 }
 
 function pickChordTone(
-	rng: Random,
+	rng: RandomSource,
 	chord: ChordSymbol,
 	center: number,
-	low: number,
-	high: number,
 ): number {
 	const intervals = chordToneSemitones(chord.quality);
 	const interval = pickFrom(rng, intervals);
 	const pc = (chord.root + interval) % 12;
-	return nearestMidiWithPc(pc, center + intBetween(rng, -2, 2), low, high);
+	return nearestMidiWithPc(
+		pc,
+		center + intBetween(rng, -2, 2),
+		TRUMPET_LOW,
+		TRUMPET_HIGH,
+	);
 }
 
-function pickSoloNote(rng: Random, chord: ChordSymbol, center: number): number {
-	const target = pickChordTone(rng, chord, center, 69, 84);
+function pickSoloNote(
+	rng: RandomSource,
+	chord: ChordSymbol,
+	center: number,
+): number {
+	const target = pickChordTone(rng, chord, center);
 	const roll = rng();
 	if (roll < 0.2) {
 		const enclosure = target + (rng() < 0.5 ? 1 : -1);
-		if (enclosure >= 69 && enclosure <= 84) {
+		if (enclosure >= TRUMPET_LOW && enclosure <= TRUMPET_HIGH) {
 			return enclosure;
 		}
 	}
 	if (roll < 0.3) {
-		const passing = target + pickFrom(rng, [2, -2] as number[]);
-		if (passing >= 69 && passing <= 84) {
+		const passing = target + pickFrom(rng, [2, -2]);
+		if (passing >= TRUMPET_LOW && passing <= TRUMPET_HIGH) {
 			return passing;
 		}
 	}
@@ -356,7 +334,7 @@ function pickSoloNote(rng: Random, chord: ChordSymbol, center: number): number {
 }
 
 function writeDrums(
-	rng: Random,
+	rng: RandomSource,
 	events: MusicEvent[],
 	allBars: ChordSymbol[],
 	formLength: number,
@@ -385,9 +363,7 @@ function writeDrums(
 				velocity: onBeat ? (backbeat ? 0.42 : 0.36) : 0.3,
 			});
 		}
-		const positionInForm =
-			((bar % formLength) + formLength) % formLength === formLength - 1;
-		if (positionInForm && bar < lastBar - 1) {
+		if (bar % formLength === formLength - 1 && bar < lastBar - 1) {
 			for (const offset of [2, 2.5, 3, 3.5]) {
 				events.push({
 					kind: "clap",
@@ -408,7 +384,7 @@ function writeDrums(
 				velocity: 0.42,
 			});
 		} else {
-			const first = pickFrom(rng, [0.5, 1.5, 2.5] as number[]);
+			const first = pickFrom(rng, [0.5, 1.5, 2.5]);
 			events.push({
 				kind: "clap",
 				time: swingTime(barStart + first),
@@ -427,12 +403,11 @@ function writeFinalHit(
 	events: MusicEvent[],
 	allBars: ChordSymbol[],
 	tonic: number,
-	one: ChordSymbol | undefined,
 ): void {
 	const finalBar = allBars.length - 1;
 	const start = finalBar * 4;
-	const bassMidi = nearestMidiWithPc(tonic, 34, 29, 48);
-	const trumpetMidi = nearestMidiWithPc(tonic, 76, 69, 84);
+	const bassMidi = nearestMidiWithPc(tonic, 34, BASS_LOW, BASS_HIGH);
+	const trumpetMidi = nearestMidiWithPc(tonic, 76, TRUMPET_LOW, TRUMPET_HIGH);
 	events.push({
 		duration: 2.2,
 		kind: "tone",
@@ -441,13 +416,21 @@ function writeFinalHit(
 		velocity: 0.65,
 		voice: "bass",
 	});
-	const finalChord: ChordSymbol =
-		one === undefined ? { quality: "maj7", root: tonic } : one;
+	// The tag's closing tonic: the arrangement ends on V–I.
+	const one = allBars[finalBar];
+	if (one === undefined) {
+		throw new Error("Jazz arrangement has no bars");
+	}
 	const voicing = uniqueSorted(
-		chordToneSemitones(finalChord.quality)
+		chordToneSemitones(one.quality)
 			.slice(0, 3)
 			.map((interval) =>
-				nearestMidiWithPc((finalChord.root + interval) % 12, 65, 60, 72),
+				nearestMidiWithPc(
+					(one.root + interval) % 12,
+					COMP_ANCHOR - 1,
+					COMP_LOW,
+					COMP_HIGH,
+				),
 			),
 	);
 	for (const midi of voicing) {
@@ -470,8 +453,8 @@ function writeFinalHit(
 	});
 }
 
-function clampMidi(midi: number, low: number, high: number): number {
-	return Math.min(high, Math.max(low, Math.round(midi)));
+function clampMidi(midi: number): number {
+	return Math.min(BASS_HIGH, Math.max(BASS_LOW, Math.round(midi)));
 }
 
 function average(values: readonly number[]): number {

@@ -22,6 +22,7 @@ import {
 	toSampler,
 } from "./fakeTone";
 import { type GenreId, genreById, genres } from "./genres";
+import { JAZZ_TEMPO_MAX, JAZZ_TEMPO_MIN } from "./jazz/theory";
 import { NOCTURNE_TEMPO_MAX, NOCTURNE_TEMPO_MIN } from "./nocturne/theory";
 import type { SampleInstrument } from "./samples";
 import { composeSonatina, SONATINA_DEFAULT_SEED } from "./sonatina/compose";
@@ -393,8 +394,8 @@ describe("Engine", () => {
 			}
 			expect(gainsBefore[0]?.gain.rampTo).not.toHaveBeenCalled();
 			// Live loop keeps playing with the new piece's tempo.
-			expect(transportTempo()).toBeGreaterThanOrEqual(108);
-			expect(transportTempo()).toBeLessThanOrEqual(176);
+			expect(transportTempo()).toBeGreaterThanOrEqual(JAZZ_TEMPO_MIN);
+			expect(transportTempo()).toBeLessThanOrEqual(JAZZ_TEMPO_MAX);
 			expect(liveLoops()).toHaveLength(1);
 			await vi.advanceTimersByTimeAsync(RETIRED_TAIL_MS);
 			expect(pianoSampler.disconnect).toHaveBeenCalled();

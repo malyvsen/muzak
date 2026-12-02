@@ -1,5 +1,5 @@
 import type { Composition, MusicEvent } from "../compositions";
-import { createRng, nextFloat } from "../sonatina/rng";
+import { pickFrom, type RandomSource } from "../sonatina/rng";
 import {
 	buildAProgression,
 	buildBProgression,
@@ -23,8 +23,6 @@ import {
 	upperTones,
 } from "./theory";
 
-export type RandomSource = () => number;
-
 export interface NocturneResult extends Composition {
 	key: NocturneKey;
 	progression: readonly NocturneChord[];
@@ -36,18 +34,6 @@ export interface NocturneResult extends Composition {
 	};
 }
 
-// Seeded source over the same mulberry32 core as the sonatina RNG, so the
-// codebase holds one random algorithm: the closure shape fits a composer
-// that draws ad-hoc counts per bar.
-export function createSeededRandom(seed: number): RandomSource {
-	let rng = createRng(seed);
-	return () => {
-		const step = nextFloat(rng);
-		rng = step.rng;
-		return step.value;
-	};
-}
-
 export function rubatoOffset(bar: number, totalBars: number): number {
 	return 0.05 * Math.sin((2 * Math.PI * bar) / totalBars);
 }
@@ -55,7 +41,7 @@ export function rubatoOffset(bar: number, totalBars: number): number {
 export function composeNocturne(
 	random: RandomSource = Math.random,
 ): NocturneResult {
-	const key = pick(random, KEYS);
+	const key = pickFrom(random, KEYS);
 	const tempo =
 		NOCTURNE_TEMPO_MIN +
 		Math.floor(random() * (NOCTURNE_TEMPO_MAX - NOCTURNE_TEMPO_MIN + 1));
@@ -366,12 +352,4 @@ function ornamentAppoggiatura(
 		velocity: 0.52,
 		voice: "lead",
 	});
-}
-
-function pick<T>(random: RandomSource, items: readonly T[]): T {
-	const item = items[Math.floor(random() * items.length)];
-	if (item === undefined) {
-		throw new Error("Empty pick");
-	}
-	return item;
 }

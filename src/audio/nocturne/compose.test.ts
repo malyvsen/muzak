@@ -2,12 +2,8 @@ import { describe, expect, test } from "vitest";
 import { compositionForGenre } from "../compositions";
 import { expectDispatchedInOrder, recordDispatch } from "../fakeTone";
 import { nearestSampleMidi, SAMPLE_MAPS } from "../samples";
-import {
-	composeNocturne,
-	createSeededRandom,
-	type NocturneResult,
-	rubatoOffset,
-} from "./compose";
+import { createSeededRandom } from "../sonatina/rng";
+import { composeNocturne, type NocturneResult, rubatoOffset } from "./compose";
 import {
 	NOCTURNE_A_BARS_MAX,
 	NOCTURNE_A_BARS_MIN,

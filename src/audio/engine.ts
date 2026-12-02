@@ -242,11 +242,11 @@ export class Engine {
 		if (master === null || reverb === null) {
 			throw new Error("Audio graph not ready");
 		}
-		const isSonatina = genre.id === "sonatina";
-		let composition: Composition = isSonatina
-			? this.nextSonatina()
-			: compositionForGenre(genre.id);
-		const spb = 60 / composition.tempo;
+		const first: Composition =
+			genre.id === "sonatina"
+				? this.nextSonatina()
+				: compositionForGenre(genre.id);
+		const spb = 60 / first.tempo;
 		const out = new Tone.Gain(1);
 		const verb = new Tone.Gain(1);
 		out.connect(master);
@@ -269,8 +269,21 @@ export class Engine {
 				) as Record<SampleInstrument, Tone.Sampler>,
 			);
 		}
+		if (genre.id === "sonatina") {
+			return this.prepareChainedLoop(ctx, voices, out, verb, first, () =>
+				this.nextSonatina(),
+			);
+		}
 		if (genre.id === "jazz") {
-			return this.prepareJazzLoop(ctx, voices, out, verb, composition);
+			return this.prepareChainedLoop(
+				ctx,
+				voices,
+				out,
+				verb,
+				first,
+				() => compositionForGenre("jazz"),
+				{ lookaheadBeats: 2 },
+			);
 		}
 		let slice = 0;
 		let cycleStartTime = 0;
@@ -278,20 +291,17 @@ export class Engine {
 			if (slice === 0) {
 				cycleStartTime = time;
 			}
-			const sliceEvents = composition.events.filter(
+			const sliceEvents = first.events.filter(
 				(event) => event.time >= slice && event.time < slice + 1,
 			);
 			dispatchEvents(voices, sliceEvents, cycleStartTime, spb);
 			slice += 1;
-			if (slice >= composition.beats) {
+			if (slice >= first.beats) {
 				slice = 0;
-				if (isSonatina) {
-					composition = this.nextSonatina();
-				}
 			}
 		}, SLICE_INTERVAL);
 		return {
-			tempo: composition.tempo,
+			tempo: first.tempo,
 			dispose: () => {
 				loop.dispose();
 				voices.dispose();
@@ -305,15 +315,22 @@ export class Engine {
 		};
 	}
 
-	private prepareJazzLoop(
+	// Endless streams chain freshly composed pieces barline to barline: the
+	// next piece is composed once the current one is nearly out (a couple of
+	// beats early for jazz, so the heavy compose stays off the barline tick;
+	// on the wrap for fixed-tempo streams) and the swap retunes to the new
+	// piece's tempo before slices continue without gap or overlap.
+	private prepareChainedLoop(
 		ctx: VoiceContext,
 		voices: VoiceSet,
 		out: Tone.Gain,
 		verb: Tone.Gain,
 		first: Composition,
+		composeNext: () => Composition,
+		{ lookaheadBeats = 0 }: { lookaheadBeats?: number } = {},
 	): PreparedGenre {
 		let current = first;
-		let next: Composition | null = compositionForGenre("jazz");
+		let next: Composition | null = lookaheadBeats > 0 ? composeNext() : null;
 		let slice = 0;
 		let cycleStartTime = 0;
 		let currentSpb = 60 / current.tempo;
@@ -327,13 +344,13 @@ export class Engine {
 			);
 			dispatchEvents(voices, sliceEvents, cycleStartTime, currentSpb);
 			const remaining = current.beats - (slice + 1);
-			if (remaining <= 2 && next === null) {
-				next = compositionForGenre("jazz");
+			if (remaining <= lookaheadBeats && next === null) {
+				next = composeNext();
 			}
 			slice += 1;
 			if (slice >= current.beats) {
 				if (next === null) {
-					next = compositionForGenre("jazz");
+					next = composeNext();
 				}
 				current = next;
 				next = null;
