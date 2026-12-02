@@ -5,7 +5,16 @@ import { composeSonatina, SONATINA_DEFAULT_SEED } from "./sonatina/compose";
 
 // "lead" is the upper line (melody or chordal stabs) and "pad" the sustained
 // comp; "bass" is the low line; "trumpet" is the independent jazz lead.
-export type Voice = "bass" | "lead" | "pad" | "trumpet";
+// Techno colours reuse "pad" for sampled bass and add piano/cello/violin
+// voices so the superset graph can route each sampler by voice.
+export type Voice =
+	| "bass"
+	| "lead"
+	| "pad"
+	| "trumpet"
+	| "piano"
+	| "cello"
+	| "violin";
 
 export type MusicEvent =
 	| {
