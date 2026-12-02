@@ -72,7 +72,17 @@ const GENRE_VOICES: Record<GenreId, GenreVoices> = {
 			}),
 		samplers: ["piano", "violin"],
 	},
-	techno: { build: buildTechno, samplers: [] },
+	techno: {
+		build: (ctx, samplers) =>
+			buildTechno(ctx, {
+				bass: samplers.bass,
+				cello: samplers.cello,
+				piano: samplers.piano,
+				trumpet: samplers.trumpet,
+				violin: samplers.violin,
+			}),
+		samplers: ["bass", "cello", "piano", "trumpet", "violin"],
+	},
 };
 
 interface Generation {

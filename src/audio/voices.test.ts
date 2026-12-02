@@ -15,6 +15,8 @@ import {
 	scheduledTimes,
 	toSampler,
 } from "./fakeTone";
+import type { SampleInstrument } from "./samples";
+import { composeTechno, createSeededRandom } from "./techno";
 import {
 	buildAmbient,
 	buildJazz,
@@ -463,7 +465,13 @@ describe("voice builders", () => {
 		).toBe(true);
 		ambient.dispose();
 
-		const techno = buildTechno(ctx);
+		const techno = buildTechno(ctx, {
+			bass: toSampler(bassSampler),
+			cello: toSampler(celloSampler),
+			piano: toSampler(pianoSampler),
+			trumpet: toSampler(trumpetSampler),
+			violin: toSampler(violinSampler),
+		});
 		techno.trigger(toneEvent(33, "bass"), 0);
 		techno.trigger({ kind: "kick", time: 0, velocity: 0.9 }, 0);
 		expect(pianoSampler.triggerAttackRelease).not.toHaveBeenCalled();
@@ -476,7 +484,13 @@ describe("voice builders", () => {
 	});
 
 	test("techno clap reaches only the clap voice", () => {
-		const techno = buildTechno(ctx);
+		const techno = buildTechno(ctx, {
+			bass: toSampler(bassSampler),
+			cello: toSampler(celloSampler),
+			piano: toSampler(pianoSampler),
+			trumpet: toSampler(trumpetSampler),
+			violin: toSampler(violinSampler),
+		});
 		techno.trigger({ kind: "clap", time: 1, velocity: 0.8 }, 5);
 		const noises = nodesOf(toneFakes.nodes, "NoiseSynth");
 		expect(noises).toHaveLength(2);
@@ -502,7 +516,13 @@ describe("voice builders", () => {
 	});
 
 	test("techno drums pass velocity through", () => {
-		const techno = buildTechno(ctx);
+		const techno = buildTechno(ctx, {
+			bass: toSampler(bassSampler),
+			cello: toSampler(celloSampler),
+			piano: toSampler(pianoSampler),
+			trumpet: toSampler(trumpetSampler),
+			violin: toSampler(violinSampler),
+		});
 		techno.trigger({ kind: "hat", time: 0.5, velocity: 0.75 }, 7);
 		expect(
 			nodesOf(toneFakes.nodes, "NoiseSynth").some((node) =>
@@ -522,7 +542,13 @@ describe("voice builders", () => {
 
 	test("techno stab chords dispatch without breaking mono start-time order", () => {
 		toneFakes.nodes.length = 0;
-		const techno = buildTechno(ctx);
+		const techno = buildTechno(ctx, {
+			bass: toSampler(bassSampler),
+			cello: toSampler(celloSampler),
+			piano: toSampler(pianoSampler),
+			trumpet: toSampler(trumpetSampler),
+			violin: toSampler(violinSampler),
+		});
 		const events = compositionForGenre("techno").events;
 		expect(() => dispatchEvents(techno, events, 100, spb)).not.toThrow();
 		for (const kind of MONO_KINDS) {
@@ -534,7 +560,13 @@ describe("voice builders", () => {
 	});
 
 	test("techno dispose tears down the clap chain", () => {
-		const techno = buildTechno(ctx);
+		const techno = buildTechno(ctx, {
+			bass: toSampler(bassSampler),
+			cello: toSampler(celloSampler),
+			piano: toSampler(pianoSampler),
+			trumpet: toSampler(trumpetSampler),
+			violin: toSampler(violinSampler),
+		});
 		const noises = nodesOf(toneFakes.nodes, "NoiseSynth");
 		expect(noises).toHaveLength(2);
 		const filters = nodesOf(toneFakes.nodes, "Filter");
@@ -553,4 +585,198 @@ describe("voice builders", () => {
 			expect(node.dispose).toHaveBeenCalledTimes(1);
 		}
 	});
+
+	test("techno routes synth bass and stabs away from samplers", () => {
+		const techno = buildTechno(ctx, {
+			bass: toSampler(bassSampler),
+			cello: toSampler(celloSampler),
+			piano: toSampler(pianoSampler),
+			trumpet: toSampler(trumpetSampler),
+			violin: toSampler(violinSampler),
+		});
+		techno.trigger(toneEvent(40, "bass"), 0);
+		techno.trigger(toneEvent(64, "lead"), 0.5);
+		expect(
+			nodesOf(toneFakes.nodes, "MonoSynth").some(
+				(node) => node.triggerAttackRelease.mock.calls.length > 0,
+			),
+		).toBe(true);
+		expect(
+			nodesOf(toneFakes.nodes, "PolySynth").some(
+				(node) => node.triggerAttackRelease.mock.calls.length > 0,
+			),
+		).toBe(true);
+		for (const sampler of [
+			bassSampler,
+			celloSampler,
+			pianoSampler,
+			trumpetSampler,
+			violinSampler,
+		]) {
+			expect(sampler.triggerAttackRelease).not.toHaveBeenCalled();
+		}
+		techno.dispose();
+	});
+
+	test.each([
+		{ colour: null, stab: true },
+		{ colour: null, stab: false },
+		{ colour: "piano", stab: true },
+		{ colour: "piano", stab: false },
+		{ colour: "cello", stab: true },
+		{ colour: "cello", stab: false },
+		{ colour: "violin", stab: true },
+		{ colour: "violin", stab: false },
+		{ colour: "trumpet", stab: true },
+		{ colour: "trumpet", stab: false },
+		{ colour: "bass", stab: true },
+		{ colour: "bass", stab: false },
+	] as const)(
+		"techno palette colour=%s stab=%s dispatches to the right nodes",
+		({ colour, stab }: { colour: SampleInstrument | null; stab: boolean }) => {
+			const techno = buildTechno(ctx, {
+				bass: toSampler(bassSampler),
+				cello: toSampler(celloSampler),
+				piano: toSampler(pianoSampler),
+				trumpet: toSampler(trumpetSampler),
+				violin: toSampler(violinSampler),
+			});
+			const events: MusicEvent[] = [toneEvent(40, "bass")];
+			if (stab) {
+				events.push({ ...toneEvent(64, "lead"), time: 0.5 });
+			}
+			if (colour !== null) {
+				events.push(colourEvent(colour));
+			}
+			events.push({ kind: "kick", time: 2, velocity: 0.9 });
+			expect(() => dispatchEvents(techno, events, 100, spb)).not.toThrow();
+			expect(bassSampler.triggerAttackRelease.mock.calls.length).toBe(
+				colour === "bass" ? 1 : 0,
+			);
+			expect(celloSampler.triggerAttackRelease.mock.calls.length).toBe(
+				colour === "cello" ? 1 : 0,
+			);
+			expect(pianoSampler.triggerAttackRelease.mock.calls.length).toBe(
+				colour === "piano" ? 1 : 0,
+			);
+			expect(violinSampler.triggerAttackRelease.mock.calls.length).toBe(
+				colour === "violin" ? 1 : 0,
+			);
+			expect(trumpetSampler.triggerAttackRelease.mock.calls.length).toBe(
+				colour === "trumpet" ? 1 : 0,
+			);
+			expect(
+				nodesOf(toneFakes.nodes, "PolySynth").some(
+					(node) => node.triggerAttackRelease.mock.calls.length > 0,
+				),
+			).toBe(stab);
+			techno.dispose();
+			expect(bassSampler.dispose).not.toHaveBeenCalled();
+			expect(celloSampler.dispose).not.toHaveBeenCalled();
+			expect(pianoSampler.dispose).not.toHaveBeenCalled();
+			expect(violinSampler.dispose).not.toHaveBeenCalled();
+			expect(trumpetSampler.dispose).not.toHaveBeenCalled();
+		},
+	);
+
+	test("techno dispose disconnects shared samplers without disposing", () => {
+		const techno = buildTechno(ctx, {
+			bass: toSampler(bassSampler),
+			cello: toSampler(celloSampler),
+			piano: toSampler(pianoSampler),
+			trumpet: toSampler(trumpetSampler),
+			violin: toSampler(violinSampler),
+		});
+		techno.dispose();
+		for (const node of nodesOf(toneFakes.nodes, "MonoSynth")) {
+			expect(node.dispose).toHaveBeenCalledTimes(1);
+		}
+		for (const node of nodesOf(toneFakes.nodes, "PolySynth")) {
+			expect(node.dispose).toHaveBeenCalledTimes(1);
+		}
+		for (const sampler of [
+			bassSampler,
+			celloSampler,
+			pianoSampler,
+			trumpetSampler,
+			violinSampler,
+		]) {
+			expect(sampler.dispose).not.toHaveBeenCalled();
+			expect(sampler.disconnect).toHaveBeenCalled();
+		}
+		// Piano runs through a per-generation trim: one disconnect plus trim teardown.
+		expect(pianoSampler.disconnect).toHaveBeenCalledTimes(1);
+		expect(bassSampler.disconnect).toHaveBeenCalledTimes(1);
+		expect(celloSampler.disconnect).toHaveBeenCalledTimes(1);
+		expect(violinSampler.disconnect).toHaveBeenCalledTimes(2);
+		expect(trumpetSampler.disconnect).toHaveBeenCalledTimes(2);
+		const trims = nodesOf(toneFakes.nodes, "Gain");
+		expect(trims).toHaveLength(1);
+		for (const node of trims) {
+			expect(node.dispose).toHaveBeenCalled();
+		}
+	});
+
+	test("real techno pieces dispatch every voice to the right sampler", () => {
+		for (let seed = 1; seed <= 20; seed += 1) {
+			toneFakes.nodes.length = 0;
+			vi.clearAllMocks();
+			bassSampler = makeSampler();
+			celloSampler = makeSampler();
+			pianoSampler = makeSampler();
+			trumpetSampler = makeSampler();
+			violinSampler = makeSampler();
+			const techno = buildTechno(ctx, {
+				bass: toSampler(bassSampler),
+				cello: toSampler(celloSampler),
+				piano: toSampler(pianoSampler),
+				trumpet: toSampler(trumpetSampler),
+				violin: toSampler(violinSampler),
+			});
+			const piece = composeTechno(createSeededRandom(seed));
+			expect(() =>
+				dispatchEvents(techno, piece.events, 100, 60 / piece.bpm),
+			).not.toThrow();
+			for (const kind of MONO_KINDS) {
+				for (const times of scheduledTimes(toneFakes.nodes, kind)) {
+					expect(times).toEqual([...times].sort((a, b) => a - b));
+				}
+			}
+			const countVoice = (voice: Voice) =>
+				piece.events.filter(
+					(event) => event.kind === "tone" && event.voice === voice,
+				).length;
+			expect(bassSampler.triggerAttackRelease.mock.calls.length).toBe(
+				countVoice("pad"),
+			);
+			expect(celloSampler.triggerAttackRelease.mock.calls.length).toBe(
+				countVoice("cello"),
+			);
+			expect(pianoSampler.triggerAttackRelease.mock.calls.length).toBe(
+				countVoice("piano"),
+			);
+			expect(violinSampler.triggerAttackRelease.mock.calls.length).toBe(
+				countVoice("violin"),
+			);
+			expect(trumpetSampler.triggerAttackRelease.mock.calls.length).toBe(
+				countVoice("trumpet"),
+			);
+			techno.dispose();
+		}
+	});
 });
+
+function colourEvent(colour: SampleInstrument): MusicEvent {
+	switch (colour) {
+		case "piano":
+			return { ...toneEvent(67, "piano"), time: 1 };
+		case "cello":
+			return { ...toneEvent(52, "cello"), time: 1 };
+		case "violin":
+			return { ...toneEvent(76, "violin"), time: 1 };
+		case "trumpet":
+			return { ...toneEvent(76, "trumpet"), time: 1 };
+		case "bass":
+			return { ...toneEvent(40, "pad"), time: 1 };
+	}
+}

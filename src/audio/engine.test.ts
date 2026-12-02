@@ -457,10 +457,12 @@ describe("Engine", () => {
 		expect(loops()[0]?.stop).toHaveBeenCalled();
 		expect(loops()[0]?.dispose).toHaveBeenCalled();
 
-		await engine.setGenre("techno");
+		// Techno now loads samplers too, so its switch also gates.
+		const technoSwitch = engine.setGenre("techno");
+		releaseLoad();
+		await technoSwitch;
 		expect(transportTempo()).toBe(genreById("techno").bpm);
 
-		releaseLoad();
 		await jazzSwitch;
 		// The stale jazz commit aborted: its loop never started and the
 		// techno install survived.
@@ -510,8 +512,8 @@ describe("Engine", () => {
 
 			const gains = nodesOf(toneFakes.nodes, "Gain");
 			// Master plus retired nocturne (out, verb, trim) plus retired
-			// techno (out, verb) plus the new live nocturne (out, verb, trim).
-			expect(gains).toHaveLength(9);
+			// techno (out, verb, trim) plus the new live nocturne (out, verb, trim).
+			expect(gains).toHaveLength(10);
 			const liveTrim = gains[gains.length - 1];
 			const liveOut = gains[gains.length - 3];
 			const liveVerb = gains[gains.length - 2];
@@ -596,9 +598,11 @@ describe("Engine", () => {
 		expect(transportTempo()).toBe(genreById("techno").bpm);
 		expect(toneFakes.transport.start).toHaveBeenCalledTimes(1);
 		expect(loops()).toHaveLength(2);
-		for (const loop of loops()) {
-			expect(loop.start).toHaveBeenCalledTimes(1);
-		}
+		// Async techno builds mean the stale start never installs: one loop
+		// starts, the other is disposed without starting.
+		expect(
+			loops().filter((loop) => loop.start.mock.calls.length === 1),
+		).toHaveLength(1);
 		expect(
 			loops().filter((loop) => loop.dispose.mock.calls.length === 0),
 		).toHaveLength(1);

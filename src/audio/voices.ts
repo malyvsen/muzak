@@ -183,7 +183,16 @@ export function buildAmbient(ctx: VoiceContext): VoiceSet {
 	};
 }
 
-export function buildTechno(ctx: VoiceContext): VoiceSet {
+export function buildTechno(
+	ctx: VoiceContext,
+	samplers: {
+		bass: Tone.Sampler;
+		cello: Tone.Sampler;
+		piano: Tone.Sampler;
+		trumpet: Tone.Sampler;
+		violin: Tone.Sampler;
+	},
+): VoiceSet {
 	const bass = new Tone.MonoSynth({
 		envelope: { attack: 0.005, decay: 0.15, sustain: 0.4, release: 0.2 },
 		filter: { Q: 4, rolloff: -24, type: "lowpass" },
@@ -205,12 +214,28 @@ export function buildTechno(ctx: VoiceContext): VoiceSet {
 	});
 	bass.connect(ctx.out);
 	connectBoth(stab, ctx);
+	// One long-lived generation serves every palette: per-piece choice is
+	// event sparsity, so all five colours stay connected and silent when
+	// the piece emits no events for them. Pad carries sampled bass to avoid
+	// colliding with synth bass on "bass".
+	const disposeTrim = attachPianoTrim(samplers.piano, ctx, -5);
+	const disposeBass = connectSampler(samplers.bass, ctx, { verb: false });
+	const disposeCello = connectSampler(samplers.cello, ctx, { verb: false });
+	const disposeViolin = connectSampler(samplers.violin, ctx, { verb: true });
+	const disposeTrumpet = connectSampler(samplers.trumpet, ctx, {
+		verb: true,
+	});
 	const bassMono = monoVoice("bass");
 	return {
 		dispose: () => {
 			bass.dispose();
 			stab.dispose();
 			groove.dispose();
+			disposeTrim();
+			disposeBass();
+			disposeCello();
+			disposeViolin();
+			disposeTrumpet();
 		},
 		trigger: (event, time) => {
 			if (event.kind === "tone") {
@@ -218,7 +243,30 @@ export function buildTechno(ctx: VoiceContext): VoiceSet {
 					bassMono(time, () => triggerTone(bass, ctx, event, time));
 					return;
 				}
-				triggerTone(stab, ctx, event, time);
+				if (event.voice === "lead") {
+					triggerTone(stab, ctx, event, time);
+					return;
+				}
+				if (event.voice === "piano") {
+					triggerTone(samplers.piano, ctx, event, time);
+					return;
+				}
+				if (event.voice === "cello") {
+					triggerTone(samplers.cello, ctx, event, time);
+					return;
+				}
+				if (event.voice === "violin") {
+					triggerTone(samplers.violin, ctx, event, time);
+					return;
+				}
+				if (event.voice === "pad") {
+					triggerTone(samplers.bass, ctx, event, time);
+					return;
+				}
+				if (event.voice === "trumpet") {
+					triggerTone(samplers.trumpet, ctx, event, time);
+					return;
+				}
 				return;
 			}
 			groove.trigger(event, time);
