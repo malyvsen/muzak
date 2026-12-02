@@ -292,6 +292,123 @@ describe("voice builders", () => {
 		expect(trims).toContainEqual(expect.closeTo(10 ** (-2 / 20), 5));
 	});
 
+	test("jazz kick reaches only the kick voice", () => {
+		const voices = buildJazz(ctx, {
+			bass: toSampler(bassSampler),
+			piano: toSampler(pianoSampler),
+			trumpet: toSampler(trumpetSampler),
+		});
+		voices.trigger({ kind: "kick", time: 0, velocity: 0.5 }, 5);
+		const membranes = nodesOf(toneFakes.nodes, "MembraneSynth");
+		expect(membranes).toHaveLength(1);
+		expect(membranes[0]?.triggerAttackRelease).toHaveBeenCalledWith(
+			"C1",
+			0.4,
+			5,
+			0.5,
+		);
+		for (const node of nodesOf(toneFakes.nodes, "NoiseSynth")) {
+			expect(node.triggerAttackRelease).not.toHaveBeenCalled();
+		}
+		expect(bassSampler.triggerAttackRelease).not.toHaveBeenCalled();
+		expect(pianoSampler.triggerAttackRelease).not.toHaveBeenCalled();
+		expect(trumpetSampler.triggerAttackRelease).not.toHaveBeenCalled();
+		voices.dispose();
+	});
+
+	test("jazz ride reaches only the hat voice", () => {
+		const voices = buildJazz(ctx, {
+			bass: toSampler(bassSampler),
+			piano: toSampler(pianoSampler),
+			trumpet: toSampler(trumpetSampler),
+		});
+		voices.trigger({ kind: "hat", time: 0, velocity: 0.4 }, 6);
+		const noises = nodesOf(toneFakes.nodes, "NoiseSynth");
+		expect(noises).toHaveLength(2);
+		expect(noises[0]?.triggerAttackRelease).toHaveBeenCalledWith("16n", 6, 0.4);
+		expect(noises[1]?.triggerAttackRelease).not.toHaveBeenCalled();
+		for (const node of nodesOf(toneFakes.nodes, "MembraneSynth")) {
+			expect(node.triggerAttackRelease).not.toHaveBeenCalled();
+		}
+		voices.dispose();
+	});
+
+	test("jazz snare comp reaches only the clap voice", () => {
+		const voices = buildJazz(ctx, {
+			bass: toSampler(bassSampler),
+			piano: toSampler(pianoSampler),
+			trumpet: toSampler(trumpetSampler),
+		});
+		voices.trigger({ kind: "clap", time: 1.5, velocity: 0.45 }, 7);
+		const noises = nodesOf(toneFakes.nodes, "NoiseSynth");
+		expect(noises).toHaveLength(2);
+		expect(noises[0]?.triggerAttackRelease).not.toHaveBeenCalled();
+		expect(noises[1]?.triggerAttackRelease).toHaveBeenCalledWith(
+			"16n",
+			7,
+			0.45,
+		);
+		for (const node of nodesOf(toneFakes.nodes, "MembraneSynth")) {
+			expect(node.triggerAttackRelease).not.toHaveBeenCalled();
+		}
+		voices.dispose();
+	});
+
+	test("jazz drums pass velocity through", () => {
+		const voices = buildJazz(ctx, {
+			bass: toSampler(bassSampler),
+			piano: toSampler(pianoSampler),
+			trumpet: toSampler(trumpetSampler),
+		});
+		voices.trigger({ kind: "hat", time: 0, velocity: 0.35 }, 8);
+		expect(
+			nodesOf(toneFakes.nodes, "NoiseSynth").some((node) =>
+				node.triggerAttackRelease.mock.calls.some(
+					(call) => call[0] === "16n" && call[1] === 8 && call[2] === 0.35,
+				),
+			),
+		).toBe(true);
+		voices.trigger({ kind: "kick", time: 0, velocity: 0.55 }, 9);
+		expect(
+			nodesOf(toneFakes.nodes, "MembraneSynth").some((node) =>
+				node.triggerAttackRelease.mock.calls.some((call) => call[3] === 0.55),
+			),
+		).toBe(true);
+		voices.dispose();
+	});
+
+	test("a full bar of swing drums dispatches without breaking mono order", () => {
+		toneFakes.nodes.length = 0;
+		const voices = buildJazz(ctx, {
+			bass: toSampler(bassSampler),
+			piano: toSampler(pianoSampler),
+			trumpet: toSampler(trumpetSampler),
+		});
+		const events: MusicEvent[] = [
+			{ kind: "kick", time: 0, velocity: 0.5 },
+			{ kind: "hat", time: 0, velocity: 0.4 },
+			{ kind: "hat", time: 0.66, velocity: 0.3 },
+			{ kind: "kick", time: 1, velocity: 0.5 },
+			{ kind: "hat", time: 1, velocity: 0.4 },
+			{ kind: "clap", time: 1.5, velocity: 0.45 },
+			{ kind: "hat", time: 1.66, velocity: 0.3 },
+			{ kind: "kick", time: 2, velocity: 0.5 },
+			{ kind: "hat", time: 2, velocity: 0.4 },
+			{ kind: "hat", time: 2.66, velocity: 0.3 },
+			{ kind: "kick", time: 3, velocity: 0.5 },
+			{ kind: "hat", time: 3, velocity: 0.4 },
+			{ kind: "clap", time: 3.5, velocity: 0.45 },
+			{ kind: "hat", time: 3.66, velocity: 0.3 },
+		];
+		expect(() => dispatchEvents(voices, events, 100, spb)).not.toThrow();
+		for (const kind of MONO_KINDS) {
+			for (const times of scheduledTimes(toneFakes.nodes, kind)) {
+				expect(times).toEqual([...times].sort((a, b) => a - b));
+			}
+		}
+		voices.dispose();
+	});
+
 	test("a real pop loop routes cello, piano, and violin to its sampler", () => {
 		const voices = buildPop(ctx, {
 			cello: toSampler(celloSampler),

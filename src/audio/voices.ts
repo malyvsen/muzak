@@ -80,6 +80,14 @@ export function buildJazz(
 	const disposeTrim = attachPianoTrim(piano, ctx, -2);
 	const disposeBass = connectSampler(bass, ctx, { verb: false });
 	const disposeTrumpet = connectSampler(trumpet, ctx, { verb: true });
+	// Quiet swing kit under the sampled voices: ride on hat, snare comp on
+	// clap, feathered kick on kick. Per-kind mono guards keep simultaneous
+	// drum kinds from tripping start-time asserts.
+	const groove = createGroove(ctx, {
+		clap: -20,
+		hat: -26,
+		kick: -14,
+	});
 	const bassMono = monoVoice("bass");
 	const trumpetMono = monoVoice("trumpet");
 	return {
@@ -87,20 +95,22 @@ export function buildJazz(
 			disposeTrim();
 			disposeBass();
 			disposeTrumpet();
+			groove.dispose();
 		},
 		trigger: (event, time) => {
-			if (event.kind !== "tone") {
+			if (event.kind === "tone") {
+				if (event.voice === "bass") {
+					bassMono(time, () => triggerTone(bass, ctx, event, time));
+					return;
+				}
+				if (event.voice === "trumpet") {
+					trumpetMono(time, () => triggerTone(trumpet, ctx, event, time));
+					return;
+				}
+				triggerTone(piano, ctx, event, time);
 				return;
 			}
-			if (event.voice === "bass") {
-				bassMono(time, () => triggerTone(bass, ctx, event, time));
-				return;
-			}
-			if (event.voice === "trumpet") {
-				trumpetMono(time, () => triggerTone(trumpet, ctx, event, time));
-				return;
-			}
-			triggerTone(piano, ctx, event, time);
+			groove.trigger(event, time);
 		},
 	};
 }
