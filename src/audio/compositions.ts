@@ -1,4 +1,5 @@
 import type { GenreId } from "./genres";
+import { composeNocturne } from "./nocturne";
 import { composeSonatina, SONATINA_DEFAULT_SEED } from "./sonatina/compose";
 
 // "lead" is the upper line (melody or chordal stabs) and "pad" the sustained
@@ -29,7 +30,7 @@ export interface Composition {
 }
 
 // compositionForGenre is the seam where long-form generative composers plug
-// in: the sonatina composes a fresh piece per seed, the rest return one
+// in: sonatina and nocturne compose fresh pieces, the rest return one
 // frozen piece per genre.
 const COMPOSITIONS: Record<GenreId, () => Composition> = {
 	ambient: ambientComposition,
@@ -49,58 +50,7 @@ function sonatinaComposition(): Composition {
 }
 
 function nocturneComposition(): Composition {
-	const events: MusicEvent[] = [];
-	const progression = [
-		{ root: 36, third: 4 },
-		{ root: 33, third: 3 },
-		{ root: 29, third: 4 },
-		{ root: 31, third: 4 },
-	];
-	for (const [bar, chord] of progression.entries()) {
-		const arpeggio = [
-			chord.root,
-			chord.root + 7,
-			chord.root + chord.third + 12,
-		];
-		for (let beat = 0; beat < 4; beat += 1) {
-			for (const [sub, midi] of arpeggio.entries()) {
-				events.push({
-					duration: 1.5,
-					kind: "tone",
-					midi,
-					time: bar * 4 + beat + sub / 3,
-					velocity: sub === 0 ? 0.38 : 0.32,
-					voice: "bass",
-				});
-			}
-		}
-	}
-	const lead: {
-		duration: number;
-		midi: number;
-		time: number;
-		velocity: number;
-	}[] = [
-		{ duration: 0.95, midi: 72, time: 0, velocity: 0.55 },
-		{ duration: 0.95, midi: 74, time: 1, velocity: 0.6 },
-		{ duration: 0.95, midi: 76, time: 2, velocity: 0.6 },
-		{ duration: 1.9, midi: 77, time: 4, velocity: 0.62 },
-		{ duration: 0.95, midi: 79, time: 6, velocity: 0.65 },
-		{ duration: 1.9, midi: 81, time: 8, velocity: 0.62 },
-		{ duration: 0.95, midi: 74, time: 10, velocity: 0.58 },
-		{ duration: 3, midi: 72, time: 12, velocity: 0.55 },
-	];
-	for (const note of lead) {
-		events.push({
-			duration: note.duration,
-			kind: "tone",
-			midi: note.midi,
-			time: note.time,
-			velocity: note.velocity,
-			voice: "lead",
-		});
-	}
-	return { beats: 16, events, tempo: 58 };
+	return composeNocturne();
 }
 
 function jazzComposition(): Composition {
