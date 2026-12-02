@@ -1,6 +1,7 @@
 import type * as Tone from "tone";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import {
+	composeAmbientPiece,
 	compositionForGenre,
 	type MusicEvent,
 	type Voice,
@@ -15,6 +16,7 @@ import {
 	scheduledTimes,
 	toSampler,
 } from "./fakeTone";
+import { createSeededRandom as createAmbientSeed } from "./random";
 import type { SampleInstrument } from "./samples";
 import { createSeededRandom } from "./sonatina/rng";
 import { composeTechno } from "./techno/compose";
@@ -455,17 +457,112 @@ describe("voice builders", () => {
 		}
 	});
 
-	test("ambient and techno keep their synthesized voices", () => {
-		const ambient = buildAmbient(ctx);
-		ambient.trigger(toneEvent(72, "pad"), 0);
-		expect(pianoSampler.triggerAttackRelease).not.toHaveBeenCalled();
-		expect(
-			nodesOf(toneFakes.nodes, "PolySynth").some(
-				(node) => node.triggerAttackRelease.mock.calls.length > 0,
-			),
-		).toBe(true);
-		ambient.dispose();
+	test("ambient routes lead and pads by register", () => {
+		const voices = buildAmbient(ctx, {
+			cello: toSampler(celloSampler),
+			piano: toSampler(pianoSampler),
+			violin: toSampler(violinSampler),
+		});
+		voices.trigger(toneEvent(76, "lead"), 1);
+		voices.trigger(toneEvent(48, "pad"), 1);
+		voices.trigger(toneEvent(79, "pad"), 2);
+		voices.trigger(toneEvent(65, "pad"), 3);
+		voices.trigger({ kind: "hat", time: 1, velocity: 0.6 }, 4);
+		expect(pianoSampler.triggerAttackRelease).toHaveBeenCalledTimes(1);
+		expect(pianoSampler.triggerAttackRelease).toHaveBeenCalledWith(
+			"note-76",
+			0.45 * spb,
+			1,
+			0.6,
+		);
+		expect(celloSampler.triggerAttackRelease).toHaveBeenCalledTimes(1);
+		expect(celloSampler.triggerAttackRelease).toHaveBeenCalledWith(
+			"note-48",
+			0.45 * spb,
+			1,
+			0.6,
+		);
+		expect(violinSampler.triggerAttackRelease).toHaveBeenCalledTimes(1);
+		expect(violinSampler.triggerAttackRelease).toHaveBeenCalledWith(
+			"note-79",
+			0.45 * spb,
+			2,
+			0.6,
+		);
+		const washes = nodesOf(toneFakes.nodes, "PolySynth");
+		expect(washes).toHaveLength(1);
+		expect(washes[0]?.triggerAttackRelease).toHaveBeenCalledTimes(1);
+		expect(washes[0]?.triggerAttackRelease).toHaveBeenCalledWith(
+			"note-65",
+			0.45 * spb,
+			3,
+			0.6,
+		);
+		voices.dispose();
+		for (const sampler of [pianoSampler, celloSampler, violinSampler]) {
+			expect(sampler.dispose).not.toHaveBeenCalled();
+		}
+		expect(washes[0]?.dispose).toHaveBeenCalledTimes(1);
+		expect(pianoSampler.disconnect).toHaveBeenCalledTimes(1);
+		expect(celloSampler.disconnect).toHaveBeenCalledTimes(2);
+		expect(violinSampler.disconnect).toHaveBeenCalledTimes(2);
+		const trims = nodesOf(toneFakes.nodes, "Gain");
+		expect(trims).toHaveLength(1);
+		for (const node of trims) {
+			expect(node.dispose).toHaveBeenCalled();
+		}
+	});
 
+	test("real ambient pieces reach every voice without overlap errors", () => {
+		let leads = 0;
+		let lows = 0;
+		let highs = 0;
+		let mids = 0;
+		for (let seed = 1; seed <= 40; seed += 1) {
+			const voices = buildAmbient(ctx, {
+				cello: toSampler(celloSampler),
+				piano: toSampler(pianoSampler),
+				violin: toSampler(violinSampler),
+			});
+			const { events } = composeAmbientPiece(createAmbientSeed(seed));
+			expect(() => dispatchEvents(voices, events, 0, spb)).not.toThrow();
+			for (const event of events) {
+				if (event.kind !== "tone") {
+					continue;
+				}
+				if (event.voice === "lead") {
+					leads += 1;
+				} else if (event.midi <= 60) {
+					lows += 1;
+				} else if (event.midi >= 72) {
+					highs += 1;
+				} else {
+					mids += 1;
+				}
+			}
+			voices.dispose();
+		}
+		expect(pianoSampler.triggerAttackRelease).toHaveBeenCalledTimes(leads);
+		expect(celloSampler.triggerAttackRelease).toHaveBeenCalledTimes(lows);
+		expect(violinSampler.triggerAttackRelease).toHaveBeenCalledTimes(highs);
+		const washes = nodesOf(toneFakes.nodes, "PolySynth");
+		const washTriggers = washes.reduce(
+			(total, node) => total + node.triggerAttackRelease.mock.calls.length,
+			0,
+		);
+		expect(washTriggers).toBe(mids);
+		// Every palette sounds: droplets hit piano, strings hit cello and
+		// violin, wash pieces hit the sine wash.
+		expect(leads).toBeGreaterThan(0);
+		expect(lows).toBeGreaterThan(0);
+		expect(highs).toBeGreaterThan(0);
+		expect(mids).toBeGreaterThan(0);
+		for (const sampler of [pianoSampler, celloSampler, violinSampler]) {
+			expect(sampler.dispose).not.toHaveBeenCalled();
+		}
+	});
+
+	test("techno keeps its synthesized voices", () => {
 		const techno = buildTechno(ctx, {
 			bass: toSampler(bassSampler),
 			cello: toSampler(celloSampler),

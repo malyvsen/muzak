@@ -52,7 +52,15 @@ interface GenreVoices {
 }
 
 const GENRE_VOICES: Record<GenreId, GenreVoices> = {
-	ambient: { build: buildAmbient, samplers: [] },
+	ambient: {
+		build: (ctx, samplers) =>
+			buildAmbient(ctx, {
+				cello: samplers.cello,
+				piano: samplers.piano,
+				violin: samplers.violin,
+			}),
+		samplers: ["cello", "piano", "violin"],
+	},
 	jazz: {
 		build: (ctx, samplers) =>
 			buildJazz(ctx, {

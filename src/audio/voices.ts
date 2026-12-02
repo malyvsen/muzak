@@ -155,30 +155,53 @@ export function buildPop(
 	};
 }
 
-export function buildAmbient(ctx: VoiceContext): VoiceSet {
-	const pad = new Tone.PolySynth(Tone.Synth, {
+export function buildAmbient(
+	ctx: VoiceContext,
+	samplers: {
+		cello: Tone.Sampler;
+		piano: Tone.Sampler;
+		violin: Tone.Sampler;
+	},
+): VoiceSet {
+	const { cello, piano, violin } = samplers;
+	const disposeTrim = attachPianoTrim(piano, ctx, 0);
+	const disposeCello = connectSampler(cello, ctx, { verb: true });
+	const disposeViolin = connectSampler(violin, ctx, { verb: true });
+	// The sine wash survives for mid-register pads. Pizz bass and trumpet
+	// stay out of the bank: they fight the sustained sparse style the
+	// composer writes for.
+	const wash = new Tone.PolySynth(Tone.Synth, {
 		envelope: { attack: 1.5, decay: 1.5, sustain: 0.8, release: 4 },
 		oscillator: { type: "sine" },
 		volume: -14,
 	});
-	const lead = new Tone.PolySynth(Tone.Synth, {
-		envelope: { attack: 0.05, decay: 0.5, sustain: 0.3, release: 2 },
-		oscillator: { type: "sine" },
-		volume: -16,
-	});
-	connectBoth(pad, ctx);
-	connectBoth(lead, ctx);
+	connectBoth(wash, ctx);
 	return {
 		dispose: () => {
-			pad.dispose();
-			lead.dispose();
+			disposeTrim();
+			disposeCello();
+			disposeViolin();
+			wash.dispose();
 		},
 		trigger: (event, time) => {
 			if (event.kind !== "tone") {
 				return;
 			}
-			const synth = event.voice === "pad" ? pad : lead;
-			triggerTone(synth, ctx, event, time);
+			// Register bands match the composer's: low pads to cello, high
+			// pads to violin, mid pads to the wash; lead droplets to piano.
+			// Out-of-band pads fall through to the wash, which renders any
+			// MIDI safely.
+			if (event.voice === "lead") {
+				triggerTone(piano, ctx, event, time);
+				return;
+			}
+			if (event.midi <= 60) {
+				triggerTone(cello, ctx, event, time);
+			} else if (event.midi >= 72) {
+				triggerTone(violin, ctx, event, time);
+			} else {
+				triggerTone(wash, ctx, event, time);
+			}
 		},
 	};
 }
