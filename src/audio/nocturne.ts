@@ -61,6 +61,10 @@ export function createSeededRandom(seed: number): RandomSource {
 	};
 }
 
+export function rubatoOffset(bar: number, totalBars: number): number {
+	return 0.05 * Math.sin((2 * Math.PI * bar) / totalBars);
+}
+
 export function composeNocturne(
 	random: RandomSource = Math.random,
 ): NocturneResult {
@@ -87,11 +91,12 @@ export function composeNocturne(
 	const totalBars = aBars + bBars + aPrimeBars + tagBars;
 	const beats = totalBars * 4;
 	const events: MusicEvent[] = [];
-	renderLeftHand(events, progression);
-	renderGuideMelody(events, key, progression, {
+	renderLeftHand(events, progression, totalBars);
+	renderCantabile(events, key, progression, random, {
 		aBars,
 		bBars,
 		tagBars,
+		totalBars,
 	});
 	return {
 		beats,
@@ -253,17 +258,19 @@ function bassMidiForPc(targetPc: number): number {
 function renderLeftHand(
 	events: MusicEvent[],
 	progression: readonly NocturneChord[],
+	totalBars: number,
 ): void {
 	for (const [bar, chord] of progression.entries()) {
+		const offset = rubatoOffset(bar, totalBars);
 		const upper = upperTones(chord.triadPcs);
 		const pattern = [upper[0], upper[1], upper[2], upper[1]] as const;
 		for (let slot = 0; slot < 12; slot += 1) {
-			const time = bar * 4 + slot / 3;
+			const time = bar * 4 + slot / 3 + offset;
 			const downbeat = slot === 0;
 			const beatStart = slot % 3 === 0;
 			if (downbeat) {
 				events.push({
-					duration: 1.5,
+					duration: 2,
 					kind: "tone",
 					midi: chord.bassMidi,
 					time,
@@ -273,7 +280,7 @@ function renderLeftHand(
 			} else {
 				const midi = pattern[(slot - 1) % pattern.length] as number;
 				events.push({
-					duration: beatStart ? 1 : 0.8,
+					duration: 1.2,
 					kind: "tone",
 					midi,
 					time,
@@ -285,11 +292,17 @@ function renderLeftHand(
 	}
 }
 
-function renderGuideMelody(
+function renderCantabile(
 	events: MusicEvent[],
 	key: NocturneKey,
 	progression: readonly NocturneChord[],
-	sections: { aBars: number; bBars: number; tagBars: number },
+	random: RandomSource,
+	sections: {
+		aBars: number;
+		bBars: number;
+		tagBars: number;
+		totalBars: number;
+	},
 ): void {
 	const total = progression.length;
 	const antecedentLength = Math.ceil(sections.aBars / 2);
@@ -308,40 +321,270 @@ function renderGuideMelody(
 	fixed.set(bEnd, leadingMelody(key));
 	fixed.set(tagDominant, leadingMelody(key));
 	fixed.set(tagEnd, tonicMelody(key));
-	const aMelody = new Map<number, number>();
+	const structural = new Map<number, number>();
 	let previous = tonicMelody(key);
 	for (let bar = 0; bar < total; bar += 1) {
 		const chord = progression[bar] as NocturneChord;
 		let midi: number;
 		if (bar >= aPrimeStart && bar <= aPrimeEnd) {
-			const sourceBar = bar - (aPrimeStart - 0);
+			const sourceBar = bar - aPrimeStart;
 			midi =
-				aMelody.get(sourceBar) ?? nearestChordTone(chord.triadPcs, previous);
+				structural.get(sourceBar) ?? nearestChordTone(chord.triadPcs, previous);
 		} else if (fixed.has(bar)) {
 			midi = fixed.get(bar) as number;
 		} else {
 			midi = nearestChordTone(chord.triadPcs, previous);
 		}
-		if (bar < aPrimeStart) {
-			aMelody.set(bar, midi);
-		}
-		// Tag opening repeats the tonic when it prolongs the close.
-		if (bar >= tagStart && bar < tagDominant) {
-			const tagChord = progression[bar] as NocturneChord;
-			if (tagChord.degree === "I" || tagChord.degree === "i") {
-				midi = tonicMelody(key);
-			}
-		}
-		events.push({
-			duration: 3.5,
-			kind: "tone",
-			midi,
-			time: bar * 4,
-			velocity: bar === tagEnd ? 0.6 : 0.58,
-			voice: "lead",
-		});
+		structural.set(bar, midi);
 		previous = midi;
 	}
+	// Tag opening repeats the tonic when it prolongs the close.
+	for (let bar = tagStart; bar < tagDominant; bar += 1) {
+		const tagChord = progression[bar] as NocturneChord;
+		if (tagChord.degree === "I" || tagChord.degree === "i") {
+			structural.set(bar, tonicMelody(key));
+		}
+	}
+	const breathBars = new Set<number>([
+		aAntecedentEnd,
+		aEnd,
+		bEnd,
+		aPrimeStart + antecedentLength - 1,
+		aPrimeEnd,
+		tagDominant,
+		tagEnd,
+	]);
+	const phraseOf = (bar: number): { start: number; length: number } => {
+		if (bar < sections.aBars) {
+			return { length: sections.aBars, start: 0 };
+		}
+		if (bar < sections.aBars + sections.bBars) {
+			return { length: sections.bBars, start: sections.aBars };
+		}
+		if (bar <= aPrimeEnd) {
+			return { length: sections.aBars, start: aPrimeStart };
+		}
+		return { length: sections.tagBars, start: tagStart };
+	};
+	const archVelocity = (bar: number, base: number, span: number): number => {
+		const phrase = phraseOf(bar);
+		const position =
+			phrase.length <= 1 ? 0.5 : (bar - phrase.start) / (phrase.length - 1);
+		return base + span * Math.sin(Math.PI * position);
+	};
+	for (let bar = 0; bar < total; bar += 1) {
+		const offset = rubatoOffset(bar, sections.totalBars);
+		const midi = structural.get(bar) as number;
+		const breath = breathBars.has(bar);
+		events.push({
+			duration: breath ? 2 : 3,
+			kind: "tone",
+			midi,
+			time: bar * 4 + offset,
+			velocity: bar === tagEnd ? 0.62 : archVelocity(bar, 0.58, 0.07),
+			voice: "lead",
+		});
+		if (!breath && bar < tagStart) {
+			const next = structural.get(bar + 1) as number;
+			const passing = passingTone(key, midi, next);
+			events.push({
+				duration: 1.5,
+				kind: "tone",
+				midi: passing,
+				time: bar * 4 + 2 + offset,
+				velocity: archVelocity(bar, 0.52, 0.05),
+				voice: "lead",
+			});
+		}
+	}
+	for (let bar = aPrimeStart + 1; bar < aPrimeEnd; bar += 1) {
+		if (breathBars.has(bar)) {
+			continue;
+		}
+		const midi = structural.get(bar) as number;
+		const next = structural.get(bar + 1) as number;
+		const offset = rubatoOffset(bar, sections.totalBars);
+		const choice = random();
+		if (choice < 0.3) {
+			ornamentTurn(events, key, bar, offset, midi);
+		} else if (choice < 0.6) {
+			ornamentMordent(events, key, bar, offset, midi);
+		} else if (choice < 0.8) {
+			ornamentFioritura(events, key, bar, offset, midi, next);
+		} else {
+			ornamentAppoggiatura(events, key, bar, next);
+		}
+	}
+}
+
+function ornamentTurn(
+	events: MusicEvent[],
+	key: NocturneKey,
+	bar: number,
+	offset: number,
+	main: number,
+): void {
+	const upper = diatonicNeighbor(key, main, 1);
+	const lower = diatonicNeighbor(key, main, -1);
+	const base = bar * 4 + offset;
+	const notes = [upper, main, lower, main];
+	const times = [0.1, 0.2, 0.3, 0.4];
+	for (const [index, midi] of notes.entries()) {
+		events.push({
+			duration: 0.1,
+			kind: "tone",
+			midi,
+			time: base + (times[index] as number),
+			velocity: 0.5,
+			voice: "lead",
+		});
+	}
+}
+
+function ornamentMordent(
+	events: MusicEvent[],
+	key: NocturneKey,
+	bar: number,
+	offset: number,
+	main: number,
+): void {
+	const upper = diatonicNeighbor(key, main, 1);
+	const base = bar * 4 + offset;
+	const notes = [upper, main];
+	const times = [0.12, 0.24];
+	for (const [index, midi] of notes.entries()) {
+		events.push({
+			duration: 0.12,
+			kind: "tone",
+			midi,
+			time: base + (times[index] as number),
+			velocity: 0.5,
+			voice: "lead",
+		});
+	}
+}
+
+function ornamentFioritura(
+	events: MusicEvent[],
+	key: NocturneKey,
+	bar: number,
+	offset: number,
+	from: number,
+	toward: number,
+): void {
+	// Step from the current structural pitch toward the next one, stopping
+	// at the diatonic neighbor before it, so the run always resolves
+	// stepwise into the next downbeat instead of overshooting it.
+	const step: 1 | -1 = toward >= from ? 1 : -1;
+	const back: 1 | -1 = step === 1 ? -1 : 1;
+	const target = diatonicNeighbor(key, toward, back);
+	const notes: number[] = [];
+	let pitch = from;
+	for (let s = 0; s < 4; s += 1) {
+		const nextPitch = diatonicNeighbor(key, pitch, step);
+		if (step === 1 ? nextPitch > target : nextPitch < target) {
+			break;
+		}
+		notes.push(nextPitch);
+		pitch = nextPitch;
+		if (pitch === target) {
+			break;
+		}
+	}
+	if (notes.length === 0) {
+		notes.push(diatonicNeighbor(key, from, 1), diatonicNeighbor(key, from, -1));
+	}
+	const base = bar * 4 + 2 + offset;
+	for (const [index, midi] of notes.entries()) {
+		events.push({
+			duration: 0.12,
+			kind: "tone",
+			midi,
+			time: base + 0.15 * (index + 1),
+			velocity: 0.5,
+			voice: "lead",
+		});
+	}
+}
+
+function ornamentAppoggiatura(
+	events: MusicEvent[],
+	key: NocturneKey,
+	bar: number,
+	next: number,
+): void {
+	const grace = diatonicNeighbor(key, next, 1);
+	// Anchor to the integer downbeat so the grace never crosses into the
+	// next beat even when rubato pushes the resolution late.
+	const time = (bar + 1) * 4 - 0.25;
+	events.push({
+		duration: 0.2,
+		kind: "tone",
+		midi: grace,
+		time,
+		velocity: 0.52,
+		voice: "lead",
+	});
+}
+
+function passingTone(key: NocturneKey, from: number, to: number): number {
+	if (from === to) {
+		return diatonicNeighbor(key, from, 1);
+	}
+	const midpoint = (from + to) / 2;
+	let best: number | null = null;
+	for (let midi = MELODY_LOW; midi <= MELODY_HIGH; midi += 1) {
+		if (!isDiatonic(key, midi)) {
+			continue;
+		}
+		if (
+			best === null ||
+			Math.abs(midi - midpoint) < Math.abs(best - midpoint)
+		) {
+			best = midi;
+		}
+	}
+	if (best === null) {
+		throw new Error("No diatonic passing tone");
+	}
+	return best;
+}
+
+function diatonicNeighbor(
+	key: NocturneKey,
+	pitch: number,
+	direction: 1 | -1,
+): number {
+	if (direction === 1) {
+		for (let midi = pitch + 1; midi <= MELODY_HIGH; midi += 1) {
+			if (isDiatonic(key, midi)) {
+				return midi;
+			}
+		}
+		for (let midi = pitch - 1; midi >= MELODY_LOW; midi -= 1) {
+			if (isDiatonic(key, midi)) {
+				return midi;
+			}
+		}
+	} else {
+		for (let midi = pitch - 1; midi >= MELODY_LOW; midi -= 1) {
+			if (isDiatonic(key, midi)) {
+				return midi;
+			}
+		}
+		for (let midi = pitch + 1; midi <= MELODY_HIGH; midi += 1) {
+			if (isDiatonic(key, midi)) {
+				return midi;
+			}
+		}
+	}
+	throw new Error("No diatonic neighbor");
+}
+
+function isDiatonic(key: NocturneKey, midi: number): boolean {
+	const steps =
+		key.mode === "major" ? [0, 2, 4, 5, 7, 9, 11] : [0, 2, 3, 5, 7, 8, 10, 11];
+	return steps.includes((midiPc(midi) - key.tonicPc + 12) % 12);
 }
 
 function tonicMelody(key: NocturneKey): number {
@@ -349,11 +592,13 @@ function tonicMelody(key: NocturneKey): number {
 }
 
 function leadingMelody(key: NocturneKey): number {
-	return melodyMidiForPc((key.tonicPc + 11) % 12);
+	// Voice one semitone below the tonic so the authentic resolution steps
+	// up instead of leaping a seventh down to a low tonic octave.
+	return tonicMelody(key) - 1;
 }
 
 function scaleMelody(key: NocturneKey, steps: number): number {
-	return melodyMidiForPc((key.tonicPc + steps) % 12);
+	return tonicMelody(key) + steps;
 }
 
 function melodyMidiForPc(targetPc: number): number {

@@ -5,6 +5,7 @@ import {
 	composeNocturne,
 	createSeededRandom,
 	type NocturneResult,
+	rubatoOffset,
 } from "./nocturne";
 import { nearestSampleMidi, SAMPLE_MAPS } from "./samples";
 
@@ -18,6 +19,34 @@ function diatonicPcs(tonicPc: number, mode: "major" | "minor"): Set<number> {
 
 function pc(midi: number): number {
 	return ((midi % 12) + 12) % 12;
+}
+
+function structuralLeads(
+	result: NocturneResult,
+): { bar: number; midi: number }[] {
+	const { events, progression } = result;
+	const total = progression.length;
+	const found: { bar: number; midi: number }[] = [];
+	for (let bar = 0; bar < total; bar += 1) {
+		const expected = bar * 4 + rubatoOffset(bar, total);
+		let best: { midi: number; time: number } | null = null;
+		for (const event of events) {
+			if (event.kind !== "tone" || event.voice !== "lead") {
+				continue;
+			}
+			if (Math.abs(event.time - expected) > 0.001) {
+				continue;
+			}
+			if (best === null || event.time < best.time) {
+				best = { midi: event.midi, time: event.time };
+			}
+		}
+		if (best === null) {
+			throw new Error(`Missing structural lead in bar ${String(bar)}`);
+		}
+		found.push({ bar, midi: best.midi });
+	}
+	return found;
 }
 
 function checkNocturne(result: NocturneResult): void {
@@ -49,54 +78,49 @@ function checkNocturne(result: NocturneResult): void {
 				expect(Math.abs(nearest - event.midi)).toBeLessThanOrEqual(3);
 			} else {
 				expect(event.voice).toBe("bass");
-				expect(Number.isInteger(event.time)).toBe(true);
-				expect(event.time % 4).toBe(0);
 			}
 		}
 	}
 
-	const bassTimes = events
+	const bassByTime = events
 		.filter((event) => event.kind === "tone" && event.voice === "bass")
-		.map((event) => event.time)
-		.sort((a, b) => a - b);
-	for (let index = 1; index < bassTimes.length; index += 1) {
-		expect(
-			(bassTimes[index] as number) > (bassTimes[index - 1] as number),
-		).toBe(true);
+		.sort((a, b) => a.time - b.time);
+	for (let index = 1; index < bassByTime.length; index += 1) {
+		const previous = bassByTime[index - 1];
+		const current = bassByTime[index];
+		if (previous?.kind === "tone" && current?.kind === "tone") {
+			expect(current.time > previous.time).toBe(true);
+		}
 	}
 	const seen = recordDispatch(events, 100, 0.5);
 	expect(seen).toHaveLength(events.length);
 	expectDispatchedInOrder(seen);
 
 	const diatonic = diatonicPcs(key.tonicPc, key.mode);
-	const downbeats = events.filter(
-		(event) =>
-			event.kind === "tone" &&
-			event.voice === "bass" &&
-			Number.isInteger(event.time) &&
-			event.time % 4 === 0,
-	);
-	expect(downbeats.length).toBe(beats / 4);
-	for (const event of downbeats) {
-		if (event.kind !== "tone") {
-			continue;
+	const downbeats: typeof bassByTime = [];
+	for (let bar = 0; bar < beats / 4; bar += 1) {
+		const slice = bassByTime.filter(
+			(event) => event.time >= bar * 4 - 0.2 && event.time < bar * 4 + 0.5,
+		);
+		expect(slice.length).toBeGreaterThan(0);
+		const first = slice[0];
+		if (first?.kind === "tone") {
+			downbeats.push(first);
+			expect(diatonic.has(pc(first.midi))).toBe(true);
 		}
-		expect(diatonic.has(pc(event.midi))).toBe(true);
 	}
+	expect(downbeats.length).toBe(beats / 4);
 
-	const leads = events
-		.filter((event) => event.kind === "tone" && event.voice === "lead")
-		.sort((a, b) => a.time - b.time);
-	expect(leads.length).toBe(beats / 4);
-	for (const [bar, event] of leads.entries()) {
-		if (event.kind !== "tone") {
-			continue;
-		}
+	const structural = structuralLeads(result);
+	expect(structural.length).toBe(beats / 4);
+	for (const { bar, midi } of structural) {
 		const chord = progression[bar];
 		expect(chord).toBeDefined();
-		expect(chord?.triadPcs).toContain(pc(event.midi));
-		expect(event.time).toBe(bar * 4);
+		expect(chord?.triadPcs).toContain(pc(midi));
 	}
+	const leads = events.filter(
+		(event) => event.kind === "tone" && event.voice === "lead",
+	);
 	const diatonicLeads = leads.filter(
 		(event) => event.kind === "tone" && diatonic.has(pc(event.midi)),
 	);
@@ -110,19 +134,50 @@ function checkNocturne(result: NocturneResult): void {
 	expect(penultimate?.bassPc).toBe((key.tonicPc + 7) % 12);
 	expect(last?.degree === "I" || last?.degree === "i").toBe(true);
 	expect(penultimate?.degree).toBe("V");
-	const firstLead = leads[0];
-	const lastLead = leads[leads.length - 1];
-	const penultimateLead = leads[leads.length - 2];
+	const firstStructural = structural[0];
+	const lastStructural = structural[structural.length - 1];
+	const penultimateStructural = structural[structural.length - 2];
+	expect(firstStructural).toBeDefined();
+	expect(lastStructural).toBeDefined();
+	expect(penultimateStructural).toBeDefined();
 	if (
-		firstLead?.kind === "tone" &&
-		lastLead?.kind === "tone" &&
-		penultimateLead?.kind === "tone"
+		firstStructural !== undefined &&
+		lastStructural !== undefined &&
+		penultimateStructural !== undefined
 	) {
-		expect(pc(firstLead.midi)).toBe(key.tonicPc);
-		expect(pc(lastLead.midi)).toBe(key.tonicPc);
-		expect(pc(penultimateLead.midi)).toBe((key.tonicPc + 11) % 12);
-	} else {
-		throw new Error("Missing lead notes for cadence check");
+		expect(pc(firstStructural.midi)).toBe(key.tonicPc);
+		expect(pc(lastStructural.midi)).toBe(key.tonicPc);
+		expect(pc(penultimateStructural.midi)).toBe((key.tonicPc + 11) % 12);
+	}
+
+	const bassNotes = events.filter(
+		(event) => event.kind === "tone" && event.voice === "bass",
+	);
+	const leadTones = events.filter(
+		(event) => event.kind === "tone" && event.voice === "lead",
+	);
+	const bassVelocities = bassNotes.map((event) =>
+		event.kind === "tone" ? event.velocity : 0,
+	);
+	const leadVelocities = leadTones.map((event) =>
+		event.kind === "tone" ? event.velocity : 0,
+	);
+	const bassMidis = bassNotes.map((event) =>
+		event.kind === "tone" ? event.midi : 0,
+	);
+	const leadMidis = leadTones.map((event) =>
+		event.kind === "tone" ? event.midi : 0,
+	);
+	expect(Math.min(...leadMidis) > Math.max(...bassMidis)).toBe(true);
+	expect(Math.min(...leadVelocities) > Math.max(...bassVelocities)).toBe(true);
+
+	for (const event of leads) {
+		if (event.kind !== "tone" || event.duration >= 0.3) {
+			continue;
+		}
+		expect(Math.floor(event.time)).toBe(
+			Math.floor(event.time + event.duration),
+		);
 	}
 }
 
@@ -181,12 +236,38 @@ describe("nocturne composer", () => {
 		}
 	});
 
+	test("reprise keeps the tune and adds ornament density", () => {
+		for (const seed of SEEDS.slice(0, 20)) {
+			const result = composeNocturne(createSeededRandom(seed));
+			const { events, sections } = result;
+			const structural = structuralLeads(result);
+			const aStructural = structural
+				.slice(0, sections.aBars)
+				.map((entry) => entry.midi);
+			const aPrimeStart = sections.aBars + sections.bBars;
+			const aPrimeStructural = structural
+				.slice(aPrimeStart, aPrimeStart + sections.aBars)
+				.map((entry) => entry.midi);
+			expect(aPrimeStructural).toEqual(aStructural);
+			const countIn = (start: number, length: number): number =>
+				events.filter(
+					(event) =>
+						event.kind === "tone" &&
+						event.voice === "lead" &&
+						event.time >= start * 4 - 0.2 &&
+						event.time < (start + length) * 4,
+				).length;
+			const aCount = countIn(0, sections.aBars);
+			const aPrimeCount = countIn(aPrimeStart, sections.aBars);
+			expect(aPrimeCount > aCount).toBe(true);
+		}
+	});
+
 	test("compositionForGenre returns a fresh nocturne each call", () => {
 		const first = compositionForGenre("nocturne");
 		const second = compositionForGenre("nocturne");
 		expect(first.beats % 4).toBe(0);
 		expect(second.beats % 4).toBe(0);
-		// Fresh RNG draws rarely collide exactly across all events.
 		expect(
 			first.beats !== second.beats ||
 				first.tempo !== second.tempo ||
