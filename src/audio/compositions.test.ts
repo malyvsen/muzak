@@ -1,5 +1,7 @@
 import { describe, expect, test } from "vitest";
 import {
+	type AmbientPiece,
+	composeAmbientPiece,
 	compositionForGenre,
 	type MusicEvent,
 	orderEventsByTime,
@@ -14,6 +16,7 @@ import {
 	nocturneBeatsRange,
 } from "./nocturne/theory";
 import { POP_TEMPO_MAX, POP_TEMPO_MIN, popBeatsRange } from "./pop/theory";
+import { createSeededRandom as createAmbientSeed } from "./random";
 import { coverageGaps, SAMPLE_MAPS, SAMPLE_RANGES } from "./samples";
 import {
 	composeSonatina,
@@ -116,6 +119,9 @@ describe("compositions", () => {
 			expect(beats % 4).toBe(0);
 			expect(beats).toBeGreaterThanOrEqual(range.min);
 			expect(beats).toBeLessThanOrEqual(range.max);
+		} else if (id === "ambient") {
+			expect(beats).toBeGreaterThanOrEqual(20);
+			expect(beats).toBeLessThanOrEqual(120);
 		} else {
 			expect(beats).toBe(16);
 		}
@@ -144,6 +150,9 @@ describe("compositions", () => {
 		} else if (id === "pop") {
 			expect(tempo).toBeGreaterThanOrEqual(POP_TEMPO_MIN);
 			expect(tempo).toBeLessThanOrEqual(POP_TEMPO_MAX);
+		} else if (id === "ambient") {
+			expect(tempo).toBeGreaterThanOrEqual(52);
+			expect(tempo).toBeLessThanOrEqual(68);
 		} else {
 			expect(tempo).toBe(genreById(id).bpm);
 		}
@@ -387,5 +396,90 @@ describe("generative sonatina", () => {
 		const last = lead[lead.length - 1] as { midi: number; time: number };
 		expect(last.midi % 12).toBe(tonicPc);
 		expect(beats - last.time).toBeGreaterThanOrEqual(4);
+	});
+});
+
+const ambientSeeds = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+
+function ambientPieces(): AmbientPiece[] {
+	return ambientSeeds.map((seed) =>
+		composeAmbientPiece(createAmbientSeed(seed)),
+	);
+}
+
+describe("generative ambient piece", () => {
+	test("varies beats across seeds instead of a preset loop", () => {
+		const pieces = ambientPieces();
+		const beats = pieces.map((piece) => piece.beats);
+		expect(new Set(beats).size).toBeGreaterThanOrEqual(3);
+		for (const piece of pieces) {
+			expect(piece.beats).toBeGreaterThanOrEqual(20);
+			expect(piece.beats).toBeLessThanOrEqual(120);
+		}
+	});
+
+	test("replays the same piece for the same seed", () => {
+		const first = composeAmbientPiece(createAmbientSeed(42));
+		const second = composeAmbientPiece(createAmbientSeed(42));
+		expect(second).toEqual(first);
+	});
+
+	test("satisfies the event contract and stays in sampled ranges", () => {
+		for (const piece of ambientPieces()) {
+			expect(piece.events.length).toBeGreaterThan(0);
+			expect(piece.tempo).toBeGreaterThanOrEqual(52);
+			expect(piece.tempo).toBeLessThanOrEqual(68);
+			for (const event of piece.events) {
+				expect(event.time).toBeGreaterThanOrEqual(0);
+				expect(event.time).toBeLessThan(piece.beats);
+				expect(event.velocity).toBeGreaterThan(0);
+				expect(event.velocity).toBeLessThanOrEqual(1);
+				expect(event.kind).toBe("tone");
+				if (event.kind === "tone") {
+					expect(event.duration).toBeGreaterThan(0);
+					expect(event.midi).toBeGreaterThanOrEqual(36);
+					expect(event.midi).toBeLessThanOrEqual(91);
+					expect(["lead", "pad"]).toContain(event.voice);
+				}
+			}
+		}
+	});
+
+	test("exercises lead droplets over pads", () => {
+		for (const piece of ambientPieces()) {
+			const voices = new Set(
+				piece.events
+					.filter((event) => event.kind === "tone")
+					.map((event) => event.voice),
+			);
+			expect([...voices].sort()).toEqual(["lead", "pad"]);
+		}
+	});
+
+	test("stays sparse and ends with a silent breath", () => {
+		for (const piece of ambientPieces()) {
+			const leads = piece.events
+				.filter((event) => event.kind === "tone" && event.voice === "lead")
+				.map((event) => event.time)
+				.sort((a, b) => a - b);
+			expect(leads.length).toBeGreaterThan(0);
+			for (let i = 1; i < leads.length; i += 1) {
+				expect(
+					(leads[i] as number) - (leads[i - 1] as number),
+				).toBeGreaterThanOrEqual(2);
+			}
+			for (const event of piece.events) {
+				expect(event.time).toBeLessThan(piece.beats - 2);
+				expect(event.velocity).toBeLessThanOrEqual(0.5);
+			}
+		}
+	});
+
+	test("dispatches in order and covers every event", () => {
+		for (const piece of ambientPieces()) {
+			const seen = recordDispatch(piece.events, 100, 0.5);
+			expect(seen).toHaveLength(piece.events.length);
+			expectDispatchedInOrder(seen);
+		}
 	});
 });
