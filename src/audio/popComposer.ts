@@ -1,9 +1,12 @@
 import type { MusicEvent } from "./compositions";
 import {
+	chordIntervals,
 	composeProgression,
 	createRng,
 	degreeFunction,
-	degreeOffset,
+	degreeRootOffset,
+	diatonicStepsBetween,
+	nearestScaleTone,
 	type PopKey,
 	pickKey,
 	pickTempo,
@@ -147,7 +150,7 @@ function varyProgression(
 }
 
 function bassRoot(key: PopKey, degree: number): number {
-	return 36 + ((key.tonicPc + degreeOffset(key.mode, degree)) % 12);
+	return 36 + ((key.tonicPc + degreeRootOffset(key.mode, degree)) % 12);
 }
 
 function pushBass(
@@ -169,6 +172,9 @@ function pushBass(
 	};
 	slots.forEach((slot, slotIndex) => {
 		const root = bassRoot(key, slot.degree);
+		// The fifth follows the chord quality so diminished chords keep
+		// their flat fifth instead of a chromatic perfect one.
+		const fifth = root + (chordIntervals(key.mode, slot.degree)[2] as number);
 		const isLast = slotIndex === slots.length - 1;
 		const kind = sectionOf(slot.start);
 		if (isLast) {
@@ -189,10 +195,10 @@ function pushBass(
 					step === 0
 						? root
 						: step === 1
-							? root + 7
+							? fifth
 							: step === 2
 								? root + 12
-								: root + 7;
+								: fifth;
 				events.push({
 					duration: 0.4,
 					kind: "tone",
@@ -216,7 +222,7 @@ function pushBass(
 			events.push({
 				duration: 1.8,
 				kind: "tone",
-				midi: Math.min(root + 7, 60),
+				midi: Math.min(fifth, 60),
 				time: slot.start + 2,
 				velocity: 0.46,
 				voice: "bass",
@@ -318,10 +324,17 @@ function pushPad(
 		const target = voicePianoChord(
 			spellChord(tonicMid, key.mode, next.degree),
 		)[0] as number;
+		// Diatonic approach into the next section instead of chromatic steps.
 		events.push({
 			duration: 0.4,
 			kind: "tone",
-			midi: clampMidi(target - 2, 60, 91),
+			midi: nearestScaleTone(
+				tonicMid,
+				key.mode,
+				transposeDiatonic(tonicMid, key.mode, target, -2),
+				60,
+				91,
+			),
 			time: end - 1,
 			velocity: 0.36,
 			voice: "pad",
@@ -329,16 +342,18 @@ function pushPad(
 		events.push({
 			duration: 0.4,
 			kind: "tone",
-			midi: clampMidi(target - 1, 60, 91),
+			midi: nearestScaleTone(
+				tonicMid,
+				key.mode,
+				transposeDiatonic(tonicMid, key.mode, target, -1),
+				60,
+				91,
+			),
 			time: end - 0.5,
 			velocity: 0.38,
 			voice: "pad",
 		});
 	}
-}
-
-function clampMidi(midi: number, low: number, high: number): number {
-	return Math.min(high, Math.max(low, Math.round(midi)));
 }
 
 function tonicInWindow(tonicPc: number, low: number, high: number): number {
@@ -423,7 +438,7 @@ function pushMelody(
 				steps > 0 ? 1 : -1,
 			);
 		}
-		candidate = clampMidi(candidate, low, high);
+		candidate = nearestScaleTone(tonicRef, key.mode, candidate, low, high);
 		if (barLine && rng() < 0.7) {
 			const chordTone = chordToneNear(time, candidate);
 			if (Math.abs(chordTone - from) <= 5) {
@@ -497,16 +512,18 @@ function pushMelody(
 			? (verseLine.motif[verseLine.motif.length - 1] as MotifNote).midi
 			: startMidi;
 	choruses.forEach((chorus, chorusIndex) => {
-		const deltas = motifDeltas(verseLine.motif);
+		const deltas = motifDeltas(tonicRef, key, verseLine.motif);
 		let current = transposeDiatonic(
 			tonicRef,
 			key.mode,
 			verseLine.motif[0]?.midi ?? startMidi,
 			lift + chorusIndex,
 		);
-		current = clampMidi(current, low, high);
+		current = nearestScaleTone(tonicRef, key.mode, current, low, high);
 		if (Math.abs(current - previousEnd) > 4) {
-			const stepped = clampMidi(
+			const stepped = nearestScaleTone(
+				tonicRef,
+				key.mode,
 				stepToward(tonicRef, key, previousEnd, lift),
 				low,
 				high,
@@ -598,9 +615,20 @@ function layoutMotif(
 	return notes;
 }
 
-function motifDeltas(motif: MotifNote[]): number[] {
+function motifDeltas(
+	tonicRef: number,
+	key: PopKey,
+	motif: MotifNote[],
+): number[] {
 	return motif.map((note, index) =>
-		index === 0 ? 0 : note.midi - (motif[index - 1] as MotifNote).midi,
+		index === 0
+			? 0
+			: diatonicStepsBetween(
+					tonicRef,
+					key.mode,
+					(motif[index - 1] as MotifNote).midi,
+					note.midi,
+				),
 	);
 }
 
@@ -635,7 +663,13 @@ function fitContour(
 	for (let index = 0; index < motif.length && cursor < end - 0.5; index += 1) {
 		const note = motif[index] as MotifNote;
 		if (index > 0) {
-			current = clampMidi(current + (deltas[index] as number), low, high);
+			current = nearestScaleTone(
+				tonicRef,
+				key.mode,
+				transposeDiatonic(tonicRef, key.mode, current, deltas[index] as number),
+				low,
+				high,
+			);
 		}
 		const remaining = end - cursor;
 		const duration = Math.min(note.duration, remaining);
@@ -655,7 +689,7 @@ function fitContour(
 			current,
 			rng() < 0.5 ? 1 : -1,
 		);
-		current = clampMidi(stepped, low, high);
+		current = nearestScaleTone(tonicRef, key.mode, stepped, low, high);
 		if (Math.abs(cursor % 4) < 0.01) {
 			const snapped = chordToneNear(cursor, current);
 			if (Math.abs(snapped - current) <= 4) {

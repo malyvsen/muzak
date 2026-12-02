@@ -74,14 +74,25 @@ export function degreeOffset(mode: PopMode, degree: number): number {
 	return scaleSteps(mode)[degree - 1] as number;
 }
 
+// Harmony root: minor vii° is built on the raised leading tone (so it
+// resolves as a true leading-tone chord), while the scale itself keeps the
+// natural flat seventh for melody and passing tones.
+export function degreeRootOffset(mode: PopMode, degree: number): number {
+	assertDegree(degree);
+	if (mode === "minor" && degree === 7) {
+		return 11;
+	}
+	return degreeOffset(mode, degree);
+}
+
 // Triad quality per degree: major uses I ii iii IV V vi vii°; minor uses
 // natural-minor i ii° III iv v VI VII with a raised leading tone for V/VII
 // when they carry dominant function (handled in chordIntervals).
 function triadThird(mode: PopMode, degree: number): number {
 	if (mode === "major") {
-		return degree === 2 || degree === 3 || degree === 6 ? 3 : 4;
+		return degree === 1 || degree === 4 || degree === 5 ? 4 : 3;
 	}
-	return degree === 1 || degree === 4 || degree === 5 ? 3 : 4;
+	return degree === 3 || degree === 6 || degree === 7 ? 4 : 3;
 }
 
 function triadFifth(mode: PopMode, degree: number): number {
@@ -222,6 +233,50 @@ export function degreeMidi(
 	return tonicMidi + octaves * 12 + (steps[normalized] as number);
 }
 
+// Diatonic steps from one MIDI to another along the key (both snap to the
+// nearest scale tone first, so motif contours survive transposition).
+export function diatonicStepsBetween(
+	tonicMidi: number,
+	mode: PopMode,
+	from: number,
+	to: number,
+): number {
+	return (
+		Math.round(midiToDegreeFloat(tonicMidi, mode, to)) -
+		Math.round(midiToDegreeFloat(tonicMidi, mode, from))
+	);
+}
+
+// Nearest scale tone to a MIDI inside a range (chromatic clamps to the range
+// edge can land off-key, so search scale tones instead).
+export function nearestScaleTone(
+	tonicMidi: number,
+	mode: PopMode,
+	midi: number,
+	low: number,
+	high: number,
+): number {
+	if (high < low) {
+		throw new Error(`Invalid range: ${low}–${high}`);
+	}
+	const bottom = Math.floor(midiToDegreeFloat(tonicMidi, mode, low)) - 1;
+	const top = Math.ceil(midiToDegreeFloat(tonicMidi, mode, high)) + 1;
+	let best = low;
+	let bestDistance = Infinity;
+	for (let degree = bottom; degree <= top; degree += 1) {
+		const candidate = degreeMidi(tonicMidi, mode, degree);
+		if (candidate < low || candidate > high) {
+			continue;
+		}
+		const distance = Math.abs(candidate - midi);
+		if (distance < bestDistance) {
+			bestDistance = distance;
+			best = candidate;
+		}
+	}
+	return best;
+}
+
 // Root/third/fifth (+ optional seventh) spelled above a tonic MIDI.
 export function spellChord(
 	tonicMidi: number,
@@ -230,14 +285,25 @@ export function spellChord(
 	options: { seventh?: boolean } = {},
 ): number[] {
 	assertDegree(degree);
-	const root = tonicMidi + degreeOffset(mode, degree);
+	const root = tonicMidi + degreeRootOffset(mode, degree);
 	const tones = chordIntervals(mode, degree).map((interval) => root + interval);
 	if (options.seventh === true) {
-		tones.push(
-			root + (mode === "major" && degree === 7 ? 10 : degree === 5 ? 10 : 11),
-		);
+		tones.push(root + seventhInterval(mode, degree));
 	}
 	return tones;
+}
+
+// Diatonic seventh per degree: major has maj7 on I/IV; minor (with the
+// harmonic raised leading tone on V/vii°) has maj7 on III/VI and a diminished
+// seventh (9 semitones) on vii°.
+function seventhInterval(mode: PopMode, degree: number): number {
+	if (mode === "major") {
+		return degree === 1 || degree === 4 ? 11 : 10;
+	}
+	if (degree === 7) {
+		return 9;
+	}
+	return degree === 3 || degree === 6 ? 11 : 10;
 }
 
 // Shift a chord voicing by octaves until its lowest note sits at or above

@@ -6,7 +6,9 @@ import {
 	degreeFunction,
 	degreeMidi,
 	degreeOffset,
+	diatonicStepsBetween,
 	fitVoicingInRange,
+	nearestScaleTone,
 	POP_KEYS,
 	pickKey,
 	pickOne,
@@ -158,7 +160,34 @@ describe("chords and voicings", () => {
 		expect(spellChord(57, "minor", 1)).toEqual([57, 60, 64]);
 		// Dominant in minor borrows the leading tone: V is major.
 		expect(spellChord(57, "minor", 5)).toEqual([64, 68, 71]);
+		// Diminished triads keep the minor third and flat fifth.
+		expect(spellChord(60, "major", 7)).toEqual([71, 74, 77]);
+		expect(spellChord(57, "minor", 2)).toEqual([59, 62, 65]);
+		// Minor vii° rises to the leading tone: D# F# A in A minor.
+		expect(spellChord(57, "minor", 7)).toEqual([68, 71, 74]);
 		expect(chordIntervals("major", 1)).toHaveLength(3);
+	});
+
+	test("spells diatonic sevenths per degree", () => {
+		expect(spellChord(60, "major", 1, { seventh: true })).toEqual([
+			60, 64, 67, 71,
+		]);
+		expect(spellChord(60, "major", 2, { seventh: true })).toEqual([
+			62, 65, 69, 72,
+		]);
+		expect(spellChord(60, "major", 5, { seventh: true })).toEqual([
+			67, 71, 74, 77,
+		]);
+		expect(spellChord(57, "minor", 5, { seventh: true })).toEqual([
+			64, 68, 71, 74,
+		]);
+		expect(spellChord(57, "minor", 3, { seventh: true })).toEqual([
+			60, 64, 67, 71,
+		]);
+		// Fully-diminished vii°7 stacks another minor third (9 semitones).
+		expect(spellChord(57, "minor", 7, { seventh: true })).toEqual([
+			68, 71, 74, 77,
+		]);
 	});
 
 	test("keeps piano voicings inside 60–91 near vendored samples", () => {
@@ -191,5 +220,25 @@ describe("chords and voicings", () => {
 		expect(transposeDiatonic(60, "major", 64, -1)).toBe(62);
 		expect(transposeDiatonic(60, "major", 71, 1)).toBe(72);
 		expect(transposeDiatonic(57, "minor", 57, 2)).toBe(60);
+	});
+
+	test("measures diatonic contours between pitches", () => {
+		expect(diatonicStepsBetween(60, "major", 60, 62)).toBe(1);
+		expect(diatonicStepsBetween(60, "major", 62, 60)).toBe(-1);
+		expect(diatonicStepsBetween(60, "major", 60, 67)).toBe(4);
+	});
+
+	test("snaps to the nearest scale tone inside a range", () => {
+		expect(nearestScaleTone(60, "major", 61, 60, 91)).toBe(60);
+		expect(nearestScaleTone(60, "major", 61, 62, 91)).toBe(62);
+		expect(nearestScaleTone(60, "major", 200, 72, 84)).toBe(84);
+		expect(nearestScaleTone(60, "major", 0, 72, 84)).toBe(72);
+		// Range edges that are off-key resolve to scale tones.
+		expect(nearestScaleTone(62, "major", 72, 72, 84) % 12).not.toBe(0);
+		for (const midi of [72, 73, 74, 83, 84]) {
+			const snapped = nearestScaleTone(62, "major", midi, 72, 84);
+			expect(snapped).toBeGreaterThanOrEqual(72);
+			expect(snapped).toBeLessThanOrEqual(84);
+		}
 	});
 });
