@@ -1,8 +1,8 @@
 import { SAMPLE_RANGES } from "../samples";
 
 // Theory building blocks for the sonatina composer: the allowed major
-// keys, scale degrees, diatonic triads with inversions, transposition,
-// and octave-preserving clamps into the sampled violin/piano ranges.
+// keys, scale degrees, diatonic triads with inversions, and octave-preserving
+// folding into the sampled violin range.
 export const SONATINA_KEYS = ["C", "G", "F", "D"] as const;
 
 export type SonatinaKey = (typeof SONATINA_KEYS)[number];
@@ -10,10 +10,10 @@ export type SonatinaKey = (typeof SONATINA_KEYS)[number];
 export type TriadQuality = "major" | "minor" | "diminished";
 
 export interface Triad {
-	fifthPc: number;
 	quality: TriadQuality;
 	rootPc: number;
 	thirdPc: number;
+	fifthPc: number;
 }
 
 const TONIC_PITCH_CLASS: Record<SonatinaKey, number> = {
@@ -34,39 +34,14 @@ export function tonicPitchClass(key: SonatinaKey): number {
 	return pc;
 }
 
-export function majorScalePitchClasses(key: SonatinaKey): readonly number[] {
-	return majorScaleForTonic(tonicPitchClass(key));
-}
-
-// Generic major scale from any tonic pitch class (0–11): the dominant-key
-// areas of the development need keys outside the four tonic choices
-// (e.g. A major as V of D), and the math is identical.
+// Major scale from any tonic pitch class (0–11): the development's
+// neighbour keys reach outside the four tonic choices (e.g. A major as V
+// of D), and the math is identical.
 export function majorScaleForTonic(tonicPc: number): readonly number[] {
 	assertPitchClass(tonicPc);
 	return MAJOR_STEPS.map((step) => (tonicPc + step) % 12);
 }
 
-export function scaleDegreePitchClass(
-	key: SonatinaKey,
-	degree: number,
-): number {
-	assertDegree(degree);
-	const scale = majorScalePitchClasses(key);
-	return scale[degree - 1] as number;
-}
-
-export function isScaleTone(key: SonatinaKey, midi: number): boolean {
-	assertMidi(midi);
-	const scale = majorScalePitchClasses(key);
-	return scale.includes(pitchClass(midi));
-}
-
-export function diatonicTriad(key: SonatinaKey, degree: number): Triad {
-	return diatonicTriadForTonic(tonicPitchClass(key), degree);
-}
-
-// Same diatonic stack as diatonicTriad, but from an explicit tonic pitch
-// class so secondary/dominant areas can use any key.
 export function diatonicTriadForTonic(tonicPc: number, degree: number): Triad {
 	assertPitchClass(tonicPc);
 	assertDegree(degree);
@@ -91,18 +66,10 @@ export function diatonicTriadForTonic(tonicPc: number, degree: number): Triad {
 	return { fifthPc, quality, rootPc, thirdPc };
 }
 
-export function transpose(midi: number, semitones: number): number {
-	assertMidi(midi);
-	if (!Number.isInteger(semitones)) {
-		throw new Error(`Transposition must be whole semitones: ${semitones}`);
-	}
-	const result = midi + semitones;
-	assertMidi(result);
-	return result;
-}
-
 // Close-position voicing, ascending: root position and its two inversions.
-// Pitch classes are preserved; only the octave placement changes.
+// Pitch classes are preserved; only the octave placement changes. The
+// stacked thirds are always below the octave, so each inversion is already
+// ascending without sorting.
 export function triadVoicing(
 	rootMidi: number,
 	quality: TriadQuality,
@@ -114,21 +81,24 @@ export function triadVoicing(
 	}
 	const thirdInterval = quality === "major" ? 4 : 3;
 	const fifthInterval = quality === "diminished" ? 6 : 7;
-	const tones = [rootMidi, rootMidi + thirdInterval, rootMidi + fifthInterval];
-	for (const tone of tones) {
+	for (const tone of [
+		rootMidi,
+		rootMidi + thirdInterval,
+		rootMidi + fifthInterval,
+	]) {
 		assertMidi(tone);
 	}
 	if (inversion === 0) {
-		return [tones[0] as number, tones[1] as number, tones[2] as number];
+		return [rootMidi, rootMidi + thirdInterval, rootMidi + fifthInterval];
 	}
 	if (inversion === 1) {
-		return [tones[1] as number, tones[2] as number, tones[0] as number] //
-			.map((tone, index) => (index === 2 ? tone + 12 : tone))
-			.sort((a, b) => a - b) as [number, number, number];
+		return [rootMidi + thirdInterval, rootMidi + fifthInterval, rootMidi + 12];
 	}
-	return [tones[2] as number, tones[0] as number, tones[1] as number] //
-		.map((tone, index) => (index === 0 ? tone : tone + 12))
-		.sort((a, b) => a - b) as [number, number, number];
+	return [
+		rootMidi + fifthInterval,
+		rootMidi + 12,
+		rootMidi + thirdInterval + 12,
+	];
 }
 
 // Fold by octaves into [low, high], preserving pitch class. Both sonatina
@@ -159,14 +129,6 @@ export function fitRange(midi: number, low: number, high: number): number {
 
 export function clampViolin(midi: number): number {
 	return fitRange(midi, SAMPLE_RANGES.violin.low, SAMPLE_RANGES.violin.high);
-}
-
-export function clampPiano(midi: number): number {
-	return fitRange(midi, SAMPLE_RANGES.piano.low, SAMPLE_RANGES.piano.high);
-}
-
-function pitchClass(midi: number): number {
-	return ((midi % 12) + 12) % 12;
 }
 
 function assertDegree(degree: number): void {

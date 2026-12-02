@@ -2,6 +2,7 @@ import type { Composition, MusicEvent } from "../compositions";
 import { SAMPLE_RANGES } from "../samples";
 import { createRng, nextFloat, nextInt, pick, type Rng } from "./rng";
 import {
+	clampViolin,
 	diatonicTriadForTonic,
 	majorScaleForTonic,
 	SONATINA_KEYS,
@@ -43,6 +44,10 @@ const PIANO_SWELL_GAIN = 0.06;
 const PIANO_DOWNBEAT_BONUS = 0.04;
 const PIANO_DURATION = 0.34;
 
+// Eighth-note Alberti patterns, alternating per bar for variety.
+const ALBERTI_A = [0, 2, 1, 2, 0, 2, 1, 2];
+const ALBERTI_B = [0, 1, 2, 1, 0, 1, 2, 1];
+
 interface ChordSpec {
 	degree: number;
 	forceInversion?: 0 | 1 | 2;
@@ -52,7 +57,7 @@ interface ChordSpec {
 
 interface BarPlan {
 	chord: ChordSpec;
-	kind: "cadence" | "flow" | "hold" | "silent";
+	kind: "cadence" | "hold" | "rest" | "walk";
 	motive: boolean;
 	scale: readonly number[];
 	// Phrase swell 0–1: 1 on cadence arrivals, 0 at phrase starts.
@@ -79,35 +84,31 @@ function pianoVelocity(swell: number, slot: number): number {
 
 export function composeSonatina(seed: number): Composition {
 	let rng = createRng(seed);
-	const keyPick = pick(rng, SONATINA_KEYS);
-	rng = keyPick.rng;
-	const key = keyPick.value;
+	const keyStep = pick(rng, SONATINA_KEYS);
+	rng = keyStep.rng;
+	const key = keyStep.value;
 	const tonicPc = tonicPitchClass(key);
 	const dominantPc = (tonicPc + 7) % 12;
-	const motivePick = {
-		deltas: [] as number[],
-		rng,
-	};
+	const motiveDeltas: number[] = [];
 	for (let index = 0; index < 3; index += 1) {
-		const size = nextInt(motivePick.rng, 1, 5);
+		const size = nextInt(rng, 1, 5);
 		const sign = nextFloat(size.rng);
-		motivePick.deltas.push(sign.value < 0.5 ? -size.value : size.value);
-		motivePick.rng = sign.rng;
+		motiveDeltas.push(sign.value < 0.5 ? -size.value : size.value);
+		rng = sign.rng;
 	}
-	rng = motivePick.rng;
-	const developmentPick = pick(rng, DEVELOPMENT_CHOICES);
-	rng = developmentPick.rng;
-	const codaPick = pick(rng, CODA_CHOICES);
-	rng = codaPick.rng;
-	const developmentBars = developmentPick.value;
-	const codaBars = codaPick.value;
+	const developmentStep = pick(rng, DEVELOPMENT_CHOICES);
+	rng = developmentStep.rng;
+	const codaStep = pick(rng, CODA_CHOICES);
+	rng = codaStep.rng;
+	const developmentBars = developmentStep.value;
+	const codaBars = codaStep.value;
 
 	const plans = buildForm(tonicPc, dominantPc, developmentBars, codaBars);
 	const events: MusicEvent[] = [];
-	let violinMidi = violinStart(tonicPc);
+	let violinMidi = nearestChordTone(77, [tonicPc]);
 	let pianoLow = 64;
 	for (const [index, plan] of plans.entries()) {
-		if (plan.kind === "silent") {
+		if (plan.kind === "rest") {
 			continue;
 		}
 		if (plan.kind === "hold") {
@@ -128,7 +129,7 @@ export function composeSonatina(seed: number): Composition {
 		const toneSet = [...new Set([...plan.scale, ...chord.tones])];
 		if (plan.motive) {
 			const start = nearestChordTone(violinMidi, chord.tones);
-			const line = playMotive(start, motivePick.deltas, toneSet);
+			const line = playMotive(start, motiveDeltas, toneSet);
 			for (const [slot, midi] of line.entries()) {
 				events.push({
 					duration: VIOLIN_QUARTER_DURATION,
@@ -140,7 +141,7 @@ export function composeSonatina(seed: number): Composition {
 				});
 			}
 			violinMidi = line[line.length - 1] as number;
-		} else if (plan.kind === "flow") {
+		} else if (plan.kind === "walk") {
 			for (let slot = 0; slot < 4; slot += 1) {
 				const step = walkNote(rng, violinMidi, toneSet);
 				rng = step.rng;
@@ -181,10 +182,7 @@ export function composeSonatina(seed: number): Composition {
 		}
 		const patternPick = nextFloat(rng);
 		rng = patternPick.rng;
-		const pattern =
-			patternPick.value < 0.5
-				? [0, 2, 1, 2, 0, 2, 1, 2]
-				: [0, 1, 2, 1, 0, 1, 2, 1];
+		const pattern = patternPick.value < 0.5 ? ALBERTI_A : ALBERTI_B;
 		for (const [slot, voice] of pattern.entries()) {
 			events.push({
 				duration: PIANO_DURATION,
@@ -226,35 +224,35 @@ function buildForm(
 		{ degree: 5, tonicPc: dominantPc },
 		{ degree: 1, forceInversion: 0, tonicPc: dominantPc },
 	];
-	const expoKinds: ("cadence" | "flow")[] = [
-		"flow",
-		"flow",
-		"flow",
+	const expoKinds: ("cadence" | "walk")[] = [
+		"walk",
+		"walk",
+		"walk",
 		"cadence",
-		"flow",
-		"flow",
-		"flow",
+		"walk",
+		"walk",
+		"walk",
 		"cadence",
-		"flow",
-		"flow",
-		"flow",
+		"walk",
+		"walk",
+		"walk",
 		"cadence",
-		"flow",
-		"flow",
-		"flow",
+		"walk",
+		"walk",
+		"walk",
 		"cadence",
-		"flow",
-		"flow",
-		"flow",
+		"walk",
+		"walk",
+		"walk",
 		"cadence",
-		"flow",
+		"walk",
 		"cadence",
 	];
 	const expoMotive = new Set([0, 4, 8, 12, 16, 20]);
 	for (const [index, chord] of expo.entries()) {
 		plans.push({
 			chord,
-			kind: expoKinds[index] as "cadence" | "flow",
+			kind: expoKinds[index] as "cadence" | "walk",
 			motive: expoMotive.has(index),
 			scale:
 				index < PRIMARY_BARS + TRANSITION_BARS ? tonicScale : dominantScale,
@@ -274,7 +272,7 @@ function buildForm(
 				: majorScaleForTonic((areaTonic + 3) % 12);
 		plans.push({
 			chord: { degree: 1, qualityOverride: areaQuality, tonicPc: areaTonic },
-			kind: "flow",
+			kind: "walk",
 			motive: true,
 			scale: areaScale,
 			swell: 0,
@@ -294,7 +292,7 @@ function buildForm(
 	}
 	plans.push({
 		chord: { degree: 1, forceInversion: 2, tonicPc },
-		kind: "flow",
+		kind: "walk",
 		motive: false,
 		scale: tonicScale,
 		swell: 0,
@@ -320,19 +318,13 @@ function buildForm(
 		plans.push({
 			chord:
 				secondaryEnd || transitionEnd ? { ...chord, forceInversion: 0 } : chord,
-			kind: inRecap || secondaryEnd || transitionEnd ? "cadence" : "flow",
+			kind: inRecap || secondaryEnd || transitionEnd ? "cadence" : "walk",
 			motive: recapMotive.has(index),
 			scale: tonicScale,
 			swell: (index % 4) / 3,
 		});
 	}
-	const soundingCoda = codaBars - 1;
-	const bodyOptions: Record<number, number[]> = {
-		2: [5, 1],
-		3: [4, 5, 1],
-		4: [1, 4, 5, 1],
-	};
-	const bodyDegrees = bodyOptions[soundingCoda - 1] ?? [5, 1];
+	const bodyDegrees = codaBody(codaBars - 2);
 	for (const [index, degree] of bodyDegrees.entries()) {
 		const last = index === bodyDegrees.length - 1;
 		plans.push({
@@ -340,7 +332,7 @@ function buildForm(
 				last || degree === 5
 					? { degree, forceInversion: 0, tonicPc }
 					: { degree, tonicPc },
-			kind: last ? "cadence" : "flow",
+			kind: last ? "cadence" : "walk",
 			motive: index === 0,
 			scale: tonicScale,
 			swell: bodyDegrees.length === 1 ? 1 : index / (bodyDegrees.length - 1),
@@ -355,12 +347,27 @@ function buildForm(
 	});
 	plans.push({
 		chord: { degree: 1, tonicPc },
-		kind: "silent",
+		kind: "rest",
 		motive: false,
 		scale: tonicScale,
 		swell: 0,
 	});
 	return plans;
+}
+
+// Coda body progressions by length: the final hold and rest bars complete
+// the coda, so the body is two bars shorter than the coda itself.
+function codaBody(bars: number): number[] {
+	if (bars === 2) {
+		return [5, 1];
+	}
+	if (bars === 3) {
+		return [4, 5, 1];
+	}
+	if (bars === 4) {
+		return [1, 4, 5, 1];
+	}
+	throw new Error(`Coda body must be 2–4 bars: ${bars}`);
 }
 
 function degrees(tonicPc: number, pattern: number[]): ChordSpec[] {
@@ -392,8 +399,12 @@ function resolveChord(spec: ChordSpec, prevLow: number): ResolvedChord {
 			voicing: triadVoicing(rootMidi, quality, spec.forceInversion),
 		};
 	}
-	let best = triadVoicing(rootMidi, quality, 0);
-	for (const inversion of [1, 2] as const) {
+	let best: readonly [number, number, number] = triadVoicing(
+		rootMidi,
+		quality,
+		0,
+	);
+	for (const inversion of [0, 1, 2] as const) {
 		const candidate = triadVoicing(rootMidi, quality, inversion);
 		if (Math.abs(candidate[0] - prevLow) < Math.abs(best[0] - prevLow)) {
 			best = candidate;
@@ -412,35 +423,15 @@ function triadPitchClasses(
 }
 
 function nearestRoot(prevLow: number, rootPc: number): number {
-	let best = PIANO_ROOT_LOW + ((((rootPc - PIANO_ROOT_LOW) % 12) + 12) % 12);
-	if (best < PIANO_ROOT_LOW) {
-		best += 12;
-	}
-	let candidate = best;
-	while (candidate + 12 <= PIANO_ROOT_HIGH) {
-		candidate += 12;
-		if (Math.abs(candidate - prevLow) < Math.abs(best - prevLow)) {
+	const base = PIANO_ROOT_LOW + ((((rootPc - PIANO_ROOT_LOW) % 12) + 12) % 12);
+	let best = base;
+	for (const candidate of [base - 12, base + 12]) {
+		if (
+			candidate >= PIANO_ROOT_LOW &&
+			candidate <= PIANO_ROOT_HIGH &&
+			Math.abs(candidate - prevLow) < Math.abs(best - prevLow)
+		) {
 			best = candidate;
-		}
-	}
-	candidate = best;
-	while (candidate - 12 >= PIANO_ROOT_LOW) {
-		candidate -= 12;
-		if (Math.abs(candidate - prevLow) < Math.abs(best - prevLow)) {
-			best = candidate;
-		}
-	}
-	return best;
-}
-
-function violinStart(tonicPc: number): number {
-	let best = VIOLIN_LOW + ((((tonicPc - VIOLIN_LOW) % 12) + 12) % 12);
-	while (best + 12 <= VIOLIN_HIGH) {
-		const higher = best + 12;
-		if (Math.abs(higher - 77) < Math.abs(best - 77)) {
-			best = higher;
-		} else {
-			break;
 		}
 	}
 	return best;
@@ -470,11 +461,16 @@ function playMotive(
 	const line = [startMidi];
 	let current = startMidi;
 	for (const delta of deltas) {
-		current = confine(current + delta, current, delta, toneSet);
+		current = fitViolin(current + delta, current, delta, toneSet);
 		line.push(current);
 	}
 	return line;
 }
+
+// Step magnitudes in semitones by roll: mostly stepwise, occasionally wider,
+// always under an octave. The tritone (6) stays out for consonance.
+const WALK_MAGNITUDES = [0, 1, 2, 3, 4, 5, 7] as const;
+const WALK_CUTPOINTS = [0.1, 0.38, 0.63, 0.8, 0.9, 0.95] as const;
 
 function walkNote(
 	rng: Rng,
@@ -482,59 +478,25 @@ function walkNote(
 	toneSet: readonly number[],
 ): { midi: number; rng: Rng } {
 	const roll = nextFloat(rng);
-	let delta: number;
-	if (roll.value < 0.1) {
-		delta = 0;
-	} else if (roll.value < 0.38) {
-		const sign = nextFloat(roll.rng);
-		delta = sign.value < 0.5 ? -1 : 1;
-		return {
-			midi: confine(fromMidi + delta, fromMidi, delta, toneSet),
-			rng: sign.rng,
-		};
-	} else if (roll.value < 0.63) {
-		const sign = nextFloat(roll.rng);
-		delta = sign.value < 0.5 ? -2 : 2;
-		return {
-			midi: confine(fromMidi + delta, fromMidi, delta, toneSet),
-			rng: sign.rng,
-		};
-	} else if (roll.value < 0.8) {
-		const sign = nextFloat(roll.rng);
-		delta = sign.value < 0.5 ? -3 : 3;
-		return {
-			midi: confine(fromMidi + delta, fromMidi, delta, toneSet),
-			rng: sign.rng,
-		};
-	} else if (roll.value < 0.9) {
-		const sign = nextFloat(roll.rng);
-		delta = sign.value < 0.5 ? -4 : 4;
-		return {
-			midi: confine(fromMidi + delta, fromMidi, delta, toneSet),
-			rng: sign.rng,
-		};
-	} else if (roll.value < 0.95) {
-		const sign = nextFloat(roll.rng);
-		delta = sign.value < 0.5 ? -5 : 5;
-		return {
-			midi: confine(fromMidi + delta, fromMidi, delta, toneSet),
-			rng: sign.rng,
-		};
-	} else {
-		const sign = nextFloat(roll.rng);
-		delta = sign.value < 0.5 ? -7 : 7;
-		return {
-			midi: confine(fromMidi + delta, fromMidi, delta, toneSet),
-			rng: sign.rng,
-		};
+	let magnitude: number = WALK_MAGNITUDES[WALK_MAGNITUDES.length - 1] as number;
+	for (const [index, cutpoint] of WALK_CUTPOINTS.entries()) {
+		if (roll.value < cutpoint) {
+			magnitude = WALK_MAGNITUDES[index] as number;
+			break;
+		}
 	}
+	if (magnitude === 0) {
+		return { midi: fitViolin(fromMidi, fromMidi, 0, toneSet), rng: roll.rng };
+	}
+	const sign = nextFloat(roll.rng);
+	const delta = sign.value < 0.5 ? -magnitude : magnitude;
 	return {
-		midi: confine(fromMidi + delta, fromMidi, delta, toneSet),
-		rng: roll.rng,
+		midi: fitViolin(fromMidi + delta, fromMidi, delta, toneSet),
+		rng: sign.rng,
 	};
 }
 
-function confine(
+function fitViolin(
 	raw: number,
 	fromMidi: number,
 	delta: number,
@@ -548,8 +510,7 @@ function confine(
 	if (mirrored >= VIOLIN_LOW && mirrored <= VIOLIN_HIGH) {
 		return mirrored;
 	}
-	const folded = (((snapped - VIOLIN_LOW) % 12) + 12) % 12;
-	return VIOLIN_LOW + folded;
+	return clampViolin(snapped);
 }
 
 function snapToToneSet(raw: number, toneSet: readonly number[]): number {

@@ -27,8 +27,9 @@ export interface Composition {
 	events: MusicEvent[];
 }
 
-// compositionForGenre is the seam where future long-form generative
-// composers plug in: today it returns one frozen piece per genre.
+// compositionForGenre is the seam where long-form generative composers plug
+// in: the sonatina composes a fresh piece per seed, the rest return one
+// frozen piece per genre.
 const COMPOSITIONS: Record<GenreId, () => Composition> = {
 	ambient: ambientComposition,
 	jazz: jazzComposition,
