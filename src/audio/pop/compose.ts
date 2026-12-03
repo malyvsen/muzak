@@ -1,6 +1,6 @@
 import type { Composition, MusicEvent } from "../compositions";
 import {
-	createSeededRandom,
+	createRandomSource,
 	intBetween,
 	pickFrom,
 	type RandomSource,
@@ -40,7 +40,7 @@ interface ChordSlot {
 
 // Songwriter order: key/tempo → form → harmony → bass → piano → melody → groove.
 export function composePopPiece(seed: number): PopPiece {
-	const rng = createSeededRandom(seed);
+	const rng = createRandomSource(seed);
 	const key = pickKey(rng);
 	const tempo = pickTempo(rng);
 	const sections = composeForm(rng);

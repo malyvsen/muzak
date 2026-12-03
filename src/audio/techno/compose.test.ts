@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { SAMPLE_RANGES } from "../samples";
-import { createSeededRandom } from "../sonatina/rng";
+import { createRandomSource } from "../sonatina/rng";
 import { composeTechno } from "./compose";
 import {
 	TECHNO_TEMPO_MAX,
@@ -22,15 +22,15 @@ const VOICE_RANGE: Record<string, { high: number; low: number }> = {
 
 describe("composeTechno", () => {
 	test("is deterministic for a fixed seed", () => {
-		const first = composeTechno(createSeededRandom(7));
-		const second = composeTechno(createSeededRandom(7));
+		const first = composeTechno(createRandomSource(7));
+		const second = composeTechno(createRandomSource(7));
 		expect(second).toEqual(first);
 	});
 
 	test("rolls BPM in a weighted techno range", () => {
 		const bpms = Array.from(
 			{ length: 60 },
-			(_, index) => composeTechno(createSeededRandom(index + 1)).tempo,
+			(_, index) => composeTechno(createRandomSource(index + 1)).tempo,
 		);
 		for (const bpm of bpms) {
 			expect(bpm).toBeGreaterThanOrEqual(TECHNO_TEMPO_MIN);
@@ -42,7 +42,7 @@ describe("composeTechno", () => {
 
 	test("varies length across seeds within a DJ-sensible bound", () => {
 		const pieces = Array.from({ length: 20 }, (_, index) =>
-			composeTechno(createSeededRandom(100 + index)),
+			composeTechno(createRandomSource(100 + index)),
 		);
 		const beats = new Set(pieces.map((piece) => piece.beats));
 		expect(beats.size).toBeGreaterThan(1);
@@ -60,7 +60,7 @@ describe("composeTechno", () => {
 
 	test("uses a sensible palette: always drums+bass, usually stabs, rarely one colour", () => {
 		const pieces = Array.from({ length: 40 }, (_, index) =>
-			composeTechno(createSeededRandom(1000 + index)),
+			composeTechno(createRandomSource(1000 + index)),
 		);
 		const palettes: TechnoPalette[] = pieces.map((piece) => piece.palette);
 		let stabCount = 0;
@@ -87,7 +87,7 @@ describe("composeTechno", () => {
 	});
 
 	test("writes an idiomatic core: four-on-floor, off-beat hats, claps on 2 & 4", () => {
-		const piece = composeTechno(createSeededRandom(42));
+		const piece = composeTechno(createRandomSource(42));
 		const kicks = piece.events
 			.filter((event) => event.kind === "kick")
 			.map((event) => event.time)
@@ -122,7 +122,7 @@ describe("composeTechno", () => {
 	});
 
 	test("rolls a 16th bassline with accents and sparse minor stabs apart from bass", () => {
-		const piece = composeTechno(createSeededRandom(11));
+		const piece = composeTechno(createRandomSource(11));
 		const bass = piece.events
 			.filter(
 				(event): event is Extract<typeof event, { kind: "tone" }> =>
@@ -160,7 +160,7 @@ describe("composeTechno", () => {
 
 	test("keeps every tone in its voice range with positive duration and velocity", () => {
 		for (let seed = 1; seed <= 20; seed += 1) {
-			const piece = composeTechno(createSeededRandom(seed));
+			const piece = composeTechno(createRandomSource(seed));
 			for (const event of piece.events) {
 				expect(event.time).toBeGreaterThanOrEqual(0);
 				expect(event.time).toBeLessThan(piece.beats);
@@ -179,7 +179,7 @@ describe("composeTechno", () => {
 
 	test("keeps mono voices strictly increasing for dispatch", () => {
 		for (let seed = 1; seed <= 20; seed += 1) {
-			const piece = composeTechno(createSeededRandom(seed));
+			const piece = composeTechno(createRandomSource(seed));
 			for (const key of ["kick", "hat", "clap"] as const) {
 				const times = piece.events
 					.filter((event) => event.kind === key)

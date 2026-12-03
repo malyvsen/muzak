@@ -1,7 +1,12 @@
 import { describe, expect, test } from "vitest";
+import { composeAmbientPiece } from "./ambient/compose";
 import {
-	type AmbientPiece,
-	composeAmbientPiece,
+	TEMPO_MAX as AMBIENT_TEMPO_MAX,
+	TEMPO_MIN as AMBIENT_TEMPO_MIN,
+	ambientBeatsRange,
+} from "./ambient/theory";
+import {
+	type Composition,
 	compositionForGenre,
 	type MusicEvent,
 	orderEventsByTime,
@@ -16,14 +21,14 @@ import {
 	nocturneBeatsRange,
 } from "./nocturne/theory";
 import { POP_TEMPO_MAX, POP_TEMPO_MIN, popBeatsRange } from "./pop/theory";
-import { createSeededRandom as createAmbientSeed } from "./random";
+import { createSeededRandom } from "./random";
 import { coverageGaps, SAMPLE_MAPS, SAMPLE_RANGES } from "./samples";
 import {
 	composeSonatina,
 	SONATINA_EXPOSITION_BARS,
 	sonatinaBeatsRange,
 } from "./sonatina/compose";
-import { createSeededRandom } from "./sonatina/rng";
+import { createRandomSource } from "./sonatina/rng";
 import { diatonicTriadForTonic } from "./sonatina/theory";
 import {
 	TECHNO_TEMPO_MAX,
@@ -120,8 +125,9 @@ describe("compositions", () => {
 			expect(beats).toBeGreaterThanOrEqual(range.min);
 			expect(beats).toBeLessThanOrEqual(range.max);
 		} else if (id === "ambient") {
-			expect(beats).toBeGreaterThanOrEqual(20);
-			expect(beats).toBeLessThanOrEqual(120);
+			const range = ambientBeatsRange();
+			expect(beats).toBeGreaterThanOrEqual(range.min);
+			expect(beats).toBeLessThanOrEqual(range.max);
 		} else {
 			expect(beats).toBe(16);
 		}
@@ -151,8 +157,8 @@ describe("compositions", () => {
 			expect(tempo).toBeGreaterThanOrEqual(POP_TEMPO_MIN);
 			expect(tempo).toBeLessThanOrEqual(POP_TEMPO_MAX);
 		} else if (id === "ambient") {
-			expect(tempo).toBeGreaterThanOrEqual(52);
-			expect(tempo).toBeLessThanOrEqual(68);
+			expect(tempo).toBeGreaterThanOrEqual(AMBIENT_TEMPO_MIN);
+			expect(tempo).toBeLessThanOrEqual(AMBIENT_TEMPO_MAX);
 		} else {
 			expect(tempo).toBe(genreById(id).bpm);
 		}
@@ -223,7 +229,7 @@ describe("compositions", () => {
 		const beatsSet = new Set<number>();
 		const range = jazzBeatsRange();
 		for (let seed = 1; seed <= 20; seed += 1) {
-			const piece = composeJazz(createSeededRandom(seed));
+			const piece = composeJazz(createRandomSource(seed));
 			expect(piece.events.length).toBeGreaterThan(0);
 			expect(piece.beats % 4).toBe(0);
 			expect(piece.beats).toBeGreaterThanOrEqual(range.min);
@@ -239,7 +245,7 @@ describe("compositions", () => {
 
 	test("jazz keeps tempo and registers in range", () => {
 		for (let seed = 1; seed <= 10; seed += 1) {
-			const piece = composeJazz(createSeededRandom(seed));
+			const piece = composeJazz(createRandomSource(seed));
 			expect(piece.tempo).toBeGreaterThanOrEqual(JAZZ_TEMPO_MIN);
 			expect(piece.tempo).toBeLessThanOrEqual(JAZZ_TEMPO_MAX);
 			for (const event of piece.events) {
@@ -267,7 +273,7 @@ describe("compositions", () => {
 
 	test("jazz ends with a sustained hit plus trailing silence", () => {
 		for (let seed = 1; seed <= 10; seed += 1) {
-			const piece = composeJazz(createSeededRandom(seed));
+			const piece = composeJazz(createRandomSource(seed));
 			const maxTime = Math.max(...piece.events.map((event) => event.time));
 			expect(maxTime).toBeLessThan(piece.beats);
 			expect(piece.beats - maxTime).toBeGreaterThanOrEqual(2);
@@ -401,9 +407,9 @@ describe("generative sonatina", () => {
 
 const ambientSeeds = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 
-function ambientPieces(): AmbientPiece[] {
+function ambientPieces(): Composition[] {
 	return ambientSeeds.map((seed) =>
-		composeAmbientPiece(createAmbientSeed(seed)),
+		composeAmbientPiece(createSeededRandom(seed)),
 	);
 }
 
@@ -411,24 +417,25 @@ describe("generative ambient piece", () => {
 	test("varies beats across seeds instead of a preset loop", () => {
 		const pieces = ambientPieces();
 		const beats = pieces.map((piece) => piece.beats);
+		const range = ambientBeatsRange();
 		expect(new Set(beats).size).toBeGreaterThanOrEqual(3);
 		for (const piece of pieces) {
-			expect(piece.beats).toBeGreaterThanOrEqual(20);
-			expect(piece.beats).toBeLessThanOrEqual(120);
+			expect(piece.beats).toBeGreaterThanOrEqual(range.min);
+			expect(piece.beats).toBeLessThanOrEqual(range.max);
 		}
 	});
 
 	test("replays the same piece for the same seed", () => {
-		const first = composeAmbientPiece(createAmbientSeed(42));
-		const second = composeAmbientPiece(createAmbientSeed(42));
+		const first = composeAmbientPiece(createSeededRandom(42));
+		const second = composeAmbientPiece(createSeededRandom(42));
 		expect(second).toEqual(first);
 	});
 
 	test("satisfies the event contract and stays in sampled ranges", () => {
 		for (const piece of ambientPieces()) {
 			expect(piece.events.length).toBeGreaterThan(0);
-			expect(piece.tempo).toBeGreaterThanOrEqual(52);
-			expect(piece.tempo).toBeLessThanOrEqual(68);
+			expect(piece.tempo).toBeGreaterThanOrEqual(AMBIENT_TEMPO_MIN);
+			expect(piece.tempo).toBeLessThanOrEqual(AMBIENT_TEMPO_MAX);
 			for (const event of piece.events) {
 				expect(event.time).toBeGreaterThanOrEqual(0);
 				expect(event.time).toBeLessThan(piece.beats);

@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, type Mock, test, vi } from "vitest";
+import { composeAmbientPiece } from "./ambient/compose";
 import * as compositionsModule from "./compositions";
 import {
 	type Composition,
-	composeAmbientPiece,
 	compositionForGenre,
 	type MusicEvent,
 } from "./compositions";
@@ -27,7 +27,7 @@ import {
 import { type GenreId, genreById, genres } from "./genres";
 import { JAZZ_TEMPO_MAX, JAZZ_TEMPO_MIN } from "./jazz/theory";
 import { NOCTURNE_TEMPO_MAX, NOCTURNE_TEMPO_MIN } from "./nocturne/theory";
-import { createSeededRandom as createAmbientSeed } from "./random";
+import { createSeededRandom } from "./random";
 import type { SampleInstrument } from "./samples";
 import { composeSonatina, SONATINA_DEFAULT_SEED } from "./sonatina/compose";
 
@@ -1033,9 +1033,9 @@ describe("ambient chaining", () => {
 	}
 
 	test("chains pieces with exact once-only coverage and silent breaths", async () => {
-		const first = composeAmbientPiece(createAmbientSeed(123));
-		const second = composeAmbientPiece(createAmbientSeed(456));
-		const third = composeAmbientPiece(createAmbientSeed(789));
+		const first = composeAmbientPiece(createSeededRandom(123));
+		const second = composeAmbientPiece(createSeededRandom(456));
+		const third = composeAmbientPiece(createSeededRandom(789));
 		expect(second.events).not.toEqual(first.events);
 		compositionMocks.queue.push(first, second, third);
 		const engine = await startEngine("ambient");
@@ -1076,8 +1076,8 @@ describe("ambient chaining", () => {
 	});
 
 	test("keeps a single musical-time loop while pieces turn over", async () => {
-		const first = composeAmbientPiece(createAmbientSeed(7));
-		const second = composeAmbientPiece(createAmbientSeed(8));
+		const first = composeAmbientPiece(createSeededRandom(7));
+		const second = composeAmbientPiece(createSeededRandom(8));
 		compositionMocks.queue.push(first, second);
 		const engine = await startEngine("ambient");
 		const tick = loopCallback();

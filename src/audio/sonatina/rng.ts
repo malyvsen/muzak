@@ -42,7 +42,7 @@ export function nextInt(
 // Closure form of the same core: same seed replays the same sequence.
 export type RandomSource = () => number;
 
-export function createSeededRandom(seed: number): RandomSource {
+export function createRandomSource(seed: number): RandomSource {
 	let rng = createRng(seed);
 	return () => {
 		const step = nextFloat(rng);

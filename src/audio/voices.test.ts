@@ -1,7 +1,8 @@
 import type * as Tone from "tone";
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import { composeAmbientPiece } from "./ambient/compose";
+import { HIGH_BAND, LOW_BAND } from "./ambient/theory";
 import {
-	composeAmbientPiece,
 	compositionForGenre,
 	type MusicEvent,
 	type Voice,
@@ -16,9 +17,9 @@ import {
 	scheduledTimes,
 	toSampler,
 } from "./fakeTone";
-import { createSeededRandom as createAmbientSeed } from "./random";
+import { createSeededRandom } from "./random";
 import type { SampleInstrument } from "./samples";
-import { createSeededRandom } from "./sonatina/rng";
+import { createRandomSource } from "./sonatina/rng";
 import { composeTechno } from "./techno/compose";
 import {
 	buildAmbient,
@@ -524,7 +525,7 @@ describe("voice builders", () => {
 				piano: toSampler(pianoSampler),
 				violin: toSampler(violinSampler),
 			});
-			const { events } = composeAmbientPiece(createAmbientSeed(seed));
+			const { events } = composeAmbientPiece(createSeededRandom(seed));
 			expect(() => dispatchEvents(voices, events, 0, spb)).not.toThrow();
 			for (const event of events) {
 				if (event.kind !== "tone") {
@@ -532,9 +533,9 @@ describe("voice builders", () => {
 				}
 				if (event.voice === "lead") {
 					leads += 1;
-				} else if (event.midi <= 60) {
+				} else if (event.midi <= LOW_BAND.high) {
 					lows += 1;
-				} else if (event.midi >= 72) {
+				} else if (event.midi >= HIGH_BAND.low) {
 					highs += 1;
 				} else {
 					mids += 1;
@@ -831,7 +832,7 @@ describe("voice builders", () => {
 				trumpet: toSampler(trumpetSampler),
 				violin: toSampler(violinSampler),
 			});
-			const piece = composeTechno(createSeededRandom(seed));
+			const piece = composeTechno(createRandomSource(seed));
 			expect(() =>
 				dispatchEvents(techno, piece.events, 100, 60 / piece.tempo),
 			).not.toThrow();

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { coverageGaps, SAMPLE_MAPS, SAMPLE_RANGES } from "../samples";
-import { createSeededRandom } from "../sonatina/rng";
+import { createRandomSource } from "../sonatina/rng";
 import {
 	chordIntervals,
 	composeProgression,
@@ -43,14 +43,14 @@ describe("keys and scales", () => {
 	});
 
 	test("pickKey stays inside the table", () => {
-		const rng = createSeededRandom(42);
+		const rng = createRandomSource(42);
 		for (let index = 0; index < 20; index += 1) {
 			expect(POP_KEYS).toContain(pickKey(rng));
 		}
 	});
 
 	test("pickTempo stays in the classical-pop pocket", () => {
-		const rng = createSeededRandom(9);
+		const rng = createRandomSource(9);
 		for (let index = 0; index < 20; index += 1) {
 			const tempo = pickTempo(rng);
 			expect(tempo).toBeGreaterThanOrEqual(POP_TEMPO_MIN);
@@ -89,7 +89,7 @@ describe("functional harmony", () => {
 		const seen = new Set<string>();
 		for (let seed = 1; seed <= 20; seed += 1) {
 			const progression = composeProgression(
-				createSeededRandom(seed),
+				createRandomSource(seed),
 				"major",
 				4,
 			);
@@ -106,13 +106,13 @@ describe("functional harmony", () => {
 
 	test("ends sections with an authentic cadence when asked", () => {
 		for (let seed = 1; seed <= 30; seed += 1) {
-			const major = composeProgression(createSeededRandom(seed), "major", 4, {
+			const major = composeProgression(createRandomSource(seed), "major", 4, {
 				endWithCadence: true,
 			});
 			expect([5, 7]).toContain(major[major.length - 2]);
 			expect(major[major.length - 1]).toBe(1);
 			const minor = composeProgression(
-				createSeededRandom(seed + 1000),
+				createRandomSource(seed + 1000),
 				"minor",
 				5,
 				{
@@ -126,7 +126,7 @@ describe("functional harmony", () => {
 
 	test("rejects non-positive lengths", () => {
 		expect(() =>
-			composeProgression(createSeededRandom(1), "major", 0),
+			composeProgression(createRandomSource(1), "major", 0),
 		).toThrow();
 	});
 });
@@ -169,7 +169,7 @@ describe("chords and voicings", () => {
 	});
 
 	test("keeps piano voicings inside 60–91 near vendored samples", () => {
-		const rng = createSeededRandom(11);
+		const rng = createRandomSource(11);
 		for (let index = 0; index < 30; index += 1) {
 			const key = pickKey(rng);
 			const tonic = 60 + ((key.tonicPc - 0 + 12) % 12);

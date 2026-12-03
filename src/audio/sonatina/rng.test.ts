@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import {
+	createRandomSource,
 	createRng,
-	createSeededRandom,
 	intBetween,
 	nextFloat,
 	nextInt,
@@ -70,38 +70,38 @@ describe("sonatina rng", () => {
 	});
 
 	test("seeded closure replays the same sequence as threaded draws", () => {
-		const random = createSeededRandom(7);
+		const random = createRandomSource(7);
 		let rng = createRng(7);
 		for (let index = 0; index < 20; index += 1) {
 			const step = nextFloat(rng);
 			rng = step.rng;
 			expect(random()).toBe(step.value);
 		}
-		expect(createSeededRandom(7)()).toBe(createSeededRandom(7)());
+		expect(createRandomSource(7)()).toBe(createRandomSource(7)());
 	});
 
 	test("pickFrom returns members and rejects empty lists", () => {
 		const keys = ["C", "G", "F", "D"] as const;
-		const random = createSeededRandom(5);
+		const random = createRandomSource(5);
 		for (let index = 0; index < 50; index += 1) {
 			expect(keys).toContain(pickFrom(random, keys));
 		}
-		expect(() => pickFrom(createSeededRandom(1), [])).toThrow();
+		expect(() => pickFrom(createRandomSource(1), [])).toThrow();
 	});
 
 	test("intBetween spans inclusive bounds and rejects bad ranges", () => {
-		const random = createSeededRandom(99);
+		const random = createRandomSource(99);
 		for (let index = 0; index < 200; index += 1) {
 			const value = intBetween(random, 1, 2);
 			expect(value).toBeGreaterThanOrEqual(1);
 			expect(value).toBeLessThanOrEqual(2);
 		}
 		const seen = new Set<number>();
-		const wide = createSeededRandom(3);
+		const wide = createRandomSource(3);
 		for (let index = 0; index < 200; index += 1) {
 			seen.add(intBetween(wide, 2, 4));
 		}
 		expect(seen).toEqual(new Set([2, 3, 4]));
-		expect(() => intBetween(createSeededRandom(1), 2, 1)).toThrow();
+		expect(() => intBetween(createRandomSource(1), 2, 1)).toThrow();
 	});
 });

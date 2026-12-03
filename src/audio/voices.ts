@@ -1,4 +1,5 @@
 import * as Tone from "tone";
+import { HIGH_BAND, LOW_BAND } from "./ambient/theory";
 import type { MusicEvent, Voice } from "./compositions";
 
 // Per-generation routing: builders write dry to `out` and wet to `verb`,
@@ -187,17 +188,17 @@ export function buildAmbient(
 			if (event.kind !== "tone") {
 				return;
 			}
-			// Register bands match the composer's: low pads to cello, high
-			// pads to violin, mid pads to the wash; lead droplets to piano.
-			// Out-of-band pads fall through to the wash, which renders any
-			// MIDI safely.
+			// Register bands match the composer's (see ambient/theory):
+			// low pads to cello, high pads to violin, mid pads to the wash;
+			// lead droplets to piano. Out-of-band pads fall through to the
+			// wash, which renders any MIDI safely.
 			if (event.voice === "lead") {
 				triggerTone(piano, ctx, event, time);
 				return;
 			}
-			if (event.midi <= 60) {
+			if (event.midi <= LOW_BAND.high) {
 				triggerTone(cello, ctx, event, time);
-			} else if (event.midi >= 72) {
+			} else if (event.midi >= HIGH_BAND.low) {
 				triggerTone(violin, ctx, event, time);
 			} else {
 				triggerTone(wash, ctx, event, time);
