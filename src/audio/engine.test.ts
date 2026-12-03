@@ -461,7 +461,7 @@ describe("Engine", () => {
 		expect(loops()[0]?.stop).toHaveBeenCalled();
 		expect(loops()[0]?.dispose).toHaveBeenCalled();
 
-		// Techno now loads samplers too, so its switch also gates.
+		// Techno loads samplers, so its switch also gates.
 		const technoSwitch = engine.setGenre("techno");
 		releaseLoad();
 		await technoSwitch;

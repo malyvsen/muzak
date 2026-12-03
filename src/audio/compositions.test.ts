@@ -21,21 +21,30 @@ import {
 } from "./sonatina/compose";
 import { createSeededRandom } from "./sonatina/rng";
 import { diatonicTriadForTonic } from "./sonatina/theory";
+import {
+	TECHNO_TEMPO_MAX,
+	TECHNO_TEMPO_MIN,
+	technoBeatsRange,
+} from "./techno/theory";
 
-const frozenIds: Exclude<GenreId, "techno">[] = [
+const allIds: GenreId[] = [
 	"sonatina",
 	"nocturne",
 	"jazz",
 	"ambient",
 	"pop",
+	"techno",
 ];
 
-const expectedVoices: Record<Exclude<GenreId, "techno">, string[]> = {
+const expectedVoices: Record<GenreId, readonly string[] | null> = {
 	sonatina: ["bass", "lead"],
 	nocturne: ["bass", "lead"],
 	jazz: ["bass", "lead", "trumpet"],
 	ambient: ["lead", "pad"],
 	pop: ["bass", "lead", "pad"],
+	// Techno voices vary per piece: always synth bass, usually synth stabs,
+	// occasionally one sampled colour. Covered by the techno test below.
+	techno: null,
 };
 
 const SONATINA_SEEDS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
@@ -78,18 +87,8 @@ function lastLeadBefore(events: readonly MusicEvent[], before: number): number {
 	return last.midi;
 }
 
-const TECHNO_VOICES = new Set([
-	"bass",
-	"lead",
-	"pad",
-	"trumpet",
-	"piano",
-	"cello",
-	"violin",
-]);
-
 describe("compositions", () => {
-	test.each(frozenIds)("%s is a non-empty loop with bounded events", (id) => {
+	test.each(allIds)("%s is a non-empty loop with bounded events", (id) => {
 		const { beats, events } = compositionForGenre(id);
 		expect(events.length).toBeGreaterThan(0);
 		if (id === "sonatina") {
@@ -103,6 +102,11 @@ describe("compositions", () => {
 			expect(beats).toBeLessThanOrEqual(range.max);
 		} else if (id === "jazz") {
 			const range = jazzBeatsRange();
+			expect(beats % 4).toBe(0);
+			expect(beats).toBeGreaterThanOrEqual(range.min);
+			expect(beats).toBeLessThanOrEqual(range.max);
+		} else if (id === "techno") {
+			const range = technoBeatsRange();
 			expect(beats % 4).toBe(0);
 			expect(beats).toBeGreaterThanOrEqual(range.min);
 			expect(beats).toBeLessThanOrEqual(range.max);
@@ -120,26 +124,28 @@ describe("compositions", () => {
 		}
 	});
 
-	test.each([...frozenIds, "techno"] as GenreId[])(
-		"%s carries its tempo",
-		(id) => {
-			const { tempo } = compositionForGenre(id);
-			if (id === "nocturne") {
-				expect(tempo).toBeGreaterThanOrEqual(NOCTURNE_TEMPO_MIN);
-				expect(tempo).toBeLessThanOrEqual(NOCTURNE_TEMPO_MAX);
-			} else if (id === "jazz") {
-				expect(tempo).toBeGreaterThanOrEqual(JAZZ_TEMPO_MIN);
-				expect(tempo).toBeLessThanOrEqual(JAZZ_TEMPO_MAX);
-			} else if (id === "techno") {
-				expect(tempo).toBeGreaterThanOrEqual(124);
-				expect(tempo).toBeLessThanOrEqual(136);
-			} else {
-				expect(tempo).toBe(genreById(id).bpm);
-			}
-		},
-	);
+	test.each(allIds)("%s carries its tempo", (id) => {
+		const { tempo } = compositionForGenre(id);
+		if (id === "nocturne") {
+			expect(tempo).toBeGreaterThanOrEqual(NOCTURNE_TEMPO_MIN);
+			expect(tempo).toBeLessThanOrEqual(NOCTURNE_TEMPO_MAX);
+		} else if (id === "jazz") {
+			expect(tempo).toBeGreaterThanOrEqual(JAZZ_TEMPO_MIN);
+			expect(tempo).toBeLessThanOrEqual(JAZZ_TEMPO_MAX);
+		} else if (id === "techno") {
+			expect(tempo).toBeGreaterThanOrEqual(TECHNO_TEMPO_MIN);
+			expect(tempo).toBeLessThanOrEqual(TECHNO_TEMPO_MAX);
+		} else {
+			expect(tempo).toBe(genreById(id).bpm);
+		}
+	});
 
-	test.each(frozenIds)("%s exercises its own voices", (id) => {
+	test.each(allIds)("%s exercises its own voices", (id) => {
+		const expected = expectedVoices[id];
+		// Techno palettes vary per piece; the techno test below covers them.
+		if (expected === null) {
+			return;
+		}
 		const { events } = compositionForGenre(id);
 		const voices = new Set<string>();
 		for (const event of events) {
@@ -147,29 +153,27 @@ describe("compositions", () => {
 				voices.add(event.voice);
 			}
 		}
-		expect([...voices].sort()).toEqual([...expectedVoices[id]].sort());
+		expect([...voices].sort()).toEqual([...expected].sort());
 	});
 
-	test.each([...frozenIds, "techno"] as GenreId[])(
-		"%s dispatches in order and covers every event",
-		(id) => {
-			const { events } = compositionForGenre(id);
-			const seen = recordDispatch(events, 100, 0.5);
-			expect(seen).toHaveLength(events.length);
-			expectDispatchedInOrder(seen);
-		},
-	);
+	test.each(allIds)("%s dispatches in order and covers every event", (id) => {
+		const { events } = compositionForGenre(id);
+		const seen = recordDispatch(events, 100, 0.5);
+		expect(seen).toHaveLength(events.length);
+		expectDispatchedInOrder(seen);
+	});
 
 	test("techno composes variable-length pieces with idiomatic drums", () => {
 		const beats = new Set<number>();
+		const range = technoBeatsRange();
 		for (let call = 0; call < 20; call += 1) {
 			const piece = compositionForGenre("techno");
 			expect(piece.events.length).toBeGreaterThan(0);
 			expect(piece.beats % 4).toBe(0);
-			expect(piece.beats / 4).toBeGreaterThanOrEqual(20);
-			expect(piece.beats / 4).toBeLessThanOrEqual(80);
-			expect(piece.tempo).toBeGreaterThanOrEqual(124);
-			expect(piece.tempo).toBeLessThanOrEqual(136);
+			expect(piece.beats).toBeGreaterThanOrEqual(range.min);
+			expect(piece.beats).toBeLessThanOrEqual(range.max);
+			expect(piece.tempo).toBeGreaterThanOrEqual(TECHNO_TEMPO_MIN);
+			expect(piece.tempo).toBeLessThanOrEqual(TECHNO_TEMPO_MAX);
 			beats.add(piece.beats);
 			const kinds = new Set(piece.events.map((event) => event.kind));
 			expect(kinds.has("kick")).toBe(true);
@@ -182,7 +186,6 @@ describe("compositions", () => {
 			const voices = new Set<string>();
 			for (const event of piece.events) {
 				if (event.kind === "tone") {
-					expect(TECHNO_VOICES.has(event.voice)).toBe(true);
 					voices.add(event.voice);
 				}
 				expect(event.time).toBeGreaterThanOrEqual(0);

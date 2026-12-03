@@ -300,7 +300,15 @@ export class Engine {
 			);
 		}
 		if (genre.id === "techno") {
-			return this.prepareTechnoLoop(ctx, voices, out, verb, first);
+			return this.prepareChainedLoop(
+				ctx,
+				voices,
+				out,
+				verb,
+				first,
+				() => compositionForGenre("techno"),
+				{ gapBeats: TECHNO_GAP_BEATS },
+			);
 		}
 		let slice = 0;
 		let cycleStartTime = 0;
@@ -332,11 +340,13 @@ export class Engine {
 		};
 	}
 
-	// Endless streams chain freshly composed pieces barline to barline: the
-	// next piece is composed once the current one is nearly out (a couple of
-	// beats early for jazz, so the heavy compose stays off the barline tick;
-	// on the wrap for fixed-tempo streams) and the swap retunes to the new
-	// piece's tempo before slices continue without gap or overlap.
+	// Endless streams chain freshly composed pieces: the next piece is
+	// composed once the current one is nearly out (a couple of beats early
+	// for jazz, so the heavy compose stays off the barline tick; on the
+	// wrap otherwise) and the swap retunes to the new piece's tempo.
+	// Techno leaves a silent gap after each piece so the tail rings and a
+	// short breath lands before the next track: an audible ending rather
+	// than a seamless crossfade.
 	private prepareChainedLoop(
 		ctx: VoiceContext,
 		voices: VoiceSet,
@@ -344,7 +354,10 @@ export class Engine {
 		verb: Tone.Gain,
 		first: Composition,
 		composeNext: () => Composition,
-		{ lookaheadBeats = 0 }: { lookaheadBeats?: number } = {},
+		{
+			gapBeats = 0,
+			lookaheadBeats = 0,
+		}: { gapBeats?: number; lookaheadBeats?: number } = {},
 	): PreparedGenre {
 		let current = first;
 		let next: Composition | null = lookaheadBeats > 0 ? composeNext() : null;
@@ -356,16 +369,18 @@ export class Engine {
 			if (slice === 0) {
 				cycleStartTime = time;
 			}
-			const sliceEvents = current.events.filter(
-				(event) => event.time >= slice && event.time < slice + 1,
-			);
-			dispatchEvents(voices, sliceEvents, cycleStartTime, currentSpb);
-			const remaining = current.beats - (slice + 1);
+			if (slice < current.beats) {
+				const sliceEvents = current.events.filter(
+					(event) => event.time >= slice && event.time < slice + 1,
+				);
+				dispatchEvents(voices, sliceEvents, cycleStartTime, currentSpb);
+			}
+			const remaining = current.beats + gapBeats - (slice + 1);
 			if (remaining <= lookaheadBeats && next === null) {
 				next = composeNext();
 			}
 			slice += 1;
-			if (slice >= current.beats) {
+			if (slice >= current.beats + gapBeats) {
 				if (next === null) {
 					next = composeNext();
 				}
@@ -379,58 +394,6 @@ export class Engine {
 		}, SLICE_INTERVAL);
 		return {
 			tempo: current.tempo,
-			dispose: () => {
-				loop.dispose();
-				voices.dispose();
-				out.dispose();
-				verb.dispose();
-			},
-			loop,
-			out,
-			verb,
-			voices,
-		};
-	}
-
-	// Techno chaining: one long-lived superset generation plays freshly
-	// composed pieces back-to-back with an audible ending. Each boundary
-	// composes lazily (runtime randomness) and retunes the transport, so
-	// duration and tempo fall out of the composition process. Gap slices
-	// carry no events: the tail rings and a short breath lands before the
-	// next track.
-	private prepareTechnoLoop(
-		ctx: VoiceContext,
-		voices: VoiceSet,
-		out: Tone.Gain,
-		verb: Tone.Gain,
-		first: Composition,
-	): PreparedGenre {
-		let piece = first;
-		let slice = 0;
-		let cycleStartTime = 0;
-		let currentSpb = 60 / piece.tempo;
-		ctx.spb = currentSpb;
-		const loop = new Tone.Loop((time) => {
-			if (slice === 0) {
-				cycleStartTime = time;
-			}
-			if (slice < piece.beats) {
-				const sliceEvents = piece.events.filter(
-					(event) => event.time >= slice && event.time < slice + 1,
-				);
-				dispatchEvents(voices, sliceEvents, cycleStartTime, currentSpb);
-			}
-			slice += 1;
-			if (slice >= piece.beats + TECHNO_GAP_BEATS) {
-				piece = compositionForGenre("techno");
-				currentSpb = 60 / piece.tempo;
-				ctx.spb = currentSpb;
-				Tone.getTransport().bpm.value = piece.tempo;
-				slice = 0;
-			}
-		}, SLICE_INTERVAL);
-		return {
-			tempo: first.tempo,
 			dispose: () => {
 				loop.dispose();
 				voices.dispose();

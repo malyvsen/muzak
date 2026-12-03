@@ -2,7 +2,7 @@ import { type GenreId, genreById } from "./genres";
 import { composeJazz } from "./jazz/compose";
 import { composeNocturne } from "./nocturne/compose";
 import { composeSonatina, SONATINA_DEFAULT_SEED } from "./sonatina/compose";
-import { composeTechno } from "./techno";
+import { composeTechno } from "./techno/compose";
 
 // "lead" is the upper line (melody or chordal stabs) and "pad" the sustained
 // comp; "bass" is the low line; "trumpet" is the independent jazz lead.

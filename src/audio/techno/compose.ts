@@ -1,149 +1,49 @@
-import type { Composition, MusicEvent } from "./compositions";
-import type { SampleInstrument } from "./samples";
+import type { Composition, MusicEvent } from "../compositions";
+import type { RandomSource } from "../sonatina/rng";
+import {
+	buildSections,
+	pickPalette,
+	pickRoot,
+	pickTempo,
+	type TechnoPalette,
+	type TechnoSection,
+	type TechnoSectionName,
+} from "./theory";
 
 // Setup → core loop → arrangement → humanization, modelled on a producer
 // arc: pick tempo/root/palette, write an idiomatic groove, arrange it into
 // sections so duration falls out, then humanize velocities and fills.
-export type TechnoRandom = () => number;
-
-export interface TechnoPalette {
-	colour: SampleInstrument | null;
-	stab: boolean;
-}
-
 export interface TechnoPiece extends Composition {
-	bpm: number;
 	palette: TechnoPalette;
 	root: number;
-	// tempo mirrors bpm so the piece satisfies Composition once wired into
-	// compositionForGenre; the engine retunes the transport from it.
 }
 
-export function composeTechno(random: TechnoRandom = Math.random): TechnoPiece {
-	const bpm = rollBpm(random);
-	const root = rollRoot(random);
-	const palette = rollPalette(random);
-	const sections = rollSections(random);
+export function composeTechno(random: RandomSource = Math.random): TechnoPiece {
+	const tempo = pickTempo(random);
+	const root = pickRoot(random);
+	const palette = pickPalette(random);
+	const sections = buildSections(random);
 	const events = arrangeSections(sections, root, palette, random);
-	const humanized = humanize(events, random);
-	const beats = totalBeats(sections);
-	return { beats, bpm, events: humanized, palette, root, tempo: bpm };
-}
-
-// Deterministic RNG for tests; runtime passes Math.random.
-export function createSeededRandom(seed: number): TechnoRandom {
-	let state = seed >>> 0;
-	return () => {
-		state = (state + 0x6d2b79f5) >>> 0;
-		let mixed = state;
-		mixed = Math.imul(mixed ^ (mixed >>> 15), mixed | 1);
-		mixed ^= mixed + Math.imul(mixed ^ (mixed >>> 7), mixed | 61);
-		return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
-	};
-}
-
-const TECHNO_BPM_MIN = 124;
-const TECHNO_BPM_MAX = 136;
-const TECHNO_BPM_FOCUS_LOW = 128;
-const TECHNO_BPM_FOCUS_HIGH = 132;
-
-// Low E/F/G territory an octave up for audibility: E2/F2/G2 sits in the
-// bass sampler range so a sampled-bass colour can double the same root.
-const TECHNO_ROOTS = [40, 41, 43] as const;
-
-const COLOUR_CHOICES: readonly SampleInstrument[] = [
-	"piano",
-	"cello",
-	"violin",
-	"trumpet",
-	"bass",
-] as const;
-
-type SectionName =
-	| "intro"
-	| "grooveA"
-	| "grooveB"
-	| "breakdown"
-	| "peak"
-	| "outro";
-
-interface Section {
-	bars: number;
-	name: SectionName;
-}
-
-function rollBpm(random: TechnoRandom): number {
-	if (random() < 0.7) {
-		return (
-			TECHNO_BPM_FOCUS_LOW +
-			Math.floor(random() * (TECHNO_BPM_FOCUS_HIGH - TECHNO_BPM_FOCUS_LOW + 1))
-		);
-	}
-	return (
-		TECHNO_BPM_MIN +
-		Math.floor(random() * (TECHNO_BPM_MAX - TECHNO_BPM_MIN + 1))
-	);
-}
-
-function rollRoot(random: TechnoRandom): number {
-	const pick = TECHNO_ROOTS[Math.floor(random() * TECHNO_ROOTS.length)];
-	if (pick === undefined) {
-		throw new Error("Empty techno root table");
-	}
-	return pick;
-}
-
-function rollPalette(random: TechnoRandom): TechnoPalette {
-	const stab = random() < 0.8;
-	if (random() < 0.7) {
-		return { colour: null, stab };
-	}
-	const colour =
-		COLOUR_CHOICES[Math.floor(random() * COLOUR_CHOICES.length)] ?? null;
-	return { colour, stab };
-}
-
-function rollBars(random: TechnoRandom, small: number, large: number): number {
-	return random() < 0.5 ? small : large;
-}
-
-function rollSections(random: TechnoRandom): Section[] {
-	const sections: Section[] = [
-		{ bars: rollBars(random, 4, 8), name: "intro" },
-		{ bars: rollBars(random, 8, 16), name: "grooveA" },
-	];
-	if (random() < 0.5) {
-		sections.push({ bars: 8, name: "grooveB" });
-	}
-	sections.push(
-		{ bars: rollBars(random, 4, 8), name: "breakdown" },
-		{ bars: rollBars(random, 8, 16), name: "peak" },
-		{ bars: rollBars(random, 4, 8), name: "outro" },
-	);
-	return sections;
-}
-
-function totalBeats(sections: readonly Section[]): number {
-	return sections.reduce((sum, section) => sum + section.bars * 4, 0);
+	const beats = sections.reduce((sum, section) => sum + section.bars * 4, 0);
+	return { beats, events: humanize(events, random), palette, root, tempo };
 }
 
 function arrangeSections(
-	sections: readonly Section[],
+	sections: readonly TechnoSection[],
 	root: number,
 	palette: TechnoPalette,
-	random: TechnoRandom,
+	random: RandomSource,
 ): MusicEvent[] {
 	const events: MusicEvent[] = [];
 	let barCursor = 0;
 	for (const section of sections) {
 		for (let bar = 0; bar < section.bars; bar += 1) {
 			const barTime = (barCursor + bar) * 4;
-			const isLastBar = bar === section.bars - 1;
 			writeBar(
 				section.name,
 				bar,
 				barTime,
-				isLastBar,
+				bar === section.bars - 1,
 				root,
 				palette,
 				events,
@@ -156,14 +56,14 @@ function arrangeSections(
 }
 
 function writeBar(
-	section: SectionName,
+	section: TechnoSectionName,
 	barInSection: number,
 	barTime: number,
 	isLastBar: boolean,
 	root: number,
 	palette: TechnoPalette,
 	events: MusicEvent[],
-	random: TechnoRandom,
+	random: RandomSource,
 ): void {
 	switch (section) {
 		case "intro":
@@ -182,7 +82,7 @@ function writeBar(
 			}
 			break;
 		case "breakdown":
-			writeBreakdownBar(barTime, barInSection, root, palette, events);
+			writeBreakdownBar(barTime, root, palette, events);
 			break;
 		case "peak":
 			writeGrooveBar(barTime, barInSection, root, palette, "A", events, true);
@@ -191,7 +91,7 @@ function writeBar(
 			}
 			break;
 		case "outro":
-			writeOutroBar(barTime, barInSection, root, events);
+			writeOutroBar(barTime, root, events);
 			break;
 	}
 }
@@ -202,13 +102,7 @@ function writeIntroBar(
 	barTime: number,
 	events: MusicEvent[],
 ): void {
-	for (let beat = 0; beat < 4; beat += 1) {
-		events.push({
-			kind: "kick",
-			time: barTime + beat,
-			velocity: beat % 4 === 0 ? 1 : 0.9,
-		});
-	}
+	writeKicks(barTime, events);
 	if (barInSection >= 2) {
 		for (let beat = 0; beat < 4; beat += 1) {
 			events.push({
@@ -234,13 +128,7 @@ function writeGrooveBar(
 	events: MusicEvent[],
 	denseStab = false,
 ): void {
-	for (let beat = 0; beat < 4; beat += 1) {
-		events.push({
-			kind: "kick",
-			time: barTime + beat,
-			velocity: beat % 4 === 0 ? 1 : 0.9,
-		});
-	}
+	writeKicks(barTime, events);
 	for (let beat = 0; beat < 4; beat += 1) {
 		events.push({
 			kind: "hat",
@@ -263,7 +151,6 @@ function writeGrooveBar(
 // Breakdown drops drums to expose harmony: bass plus stabs/colour.
 function writeBreakdownBar(
 	barTime: number,
-	barInSection: number,
 	root: number,
 	palette: TechnoPalette,
 	events: MusicEvent[],
@@ -274,27 +161,27 @@ function writeBreakdownBar(
 	}
 	if (palette.colour !== null) {
 		writeColour(barTime + 3.5, root, palette.colour, events);
-	} else if (!palette.stab && barInSection === 0) {
-		// Minimal electronic-only palette without stabs still exposes the bass.
 	}
 }
 
-// Stripped outro: kick plus bass, last bar kick only for a clean tail.
+// Stripped outro: kick plus bass for a clean tail.
 function writeOutroBar(
 	barTime: number,
-	barInSection: number,
 	root: number,
 	events: MusicEvent[],
 ): void {
-	void barInSection;
+	writeKicks(barTime, events);
+	writeBassBar(barTime, root, "A", events);
+}
+
+function writeKicks(barTime: number, events: MusicEvent[]): void {
 	for (let beat = 0; beat < 4; beat += 1) {
 		events.push({
 			kind: "kick",
 			time: barTime + beat,
-			velocity: beat % 4 === 0 ? 1 : 0.9,
+			velocity: beat === 0 ? 1 : 0.9,
 		});
 	}
-	writeBassBar(barTime, root, "A", events);
 }
 
 function writeBassBar(
@@ -336,13 +223,13 @@ function writeStab(at: number, root: number, events: MusicEvent[]): void {
 	}
 }
 
-// One sampled colour at most; voice identifies the sampler so the superset
-// graph can stay connected and the piece selects via event sparsity. Pad
-// carries sampled bass to avoid colliding with synth bass on "bass".
+// One sampled colour at most: the superset graph stays connected and the
+// piece selects via event sparsity. Pad carries sampled bass to avoid
+// colliding with synth bass on "bass".
 function writeColour(
 	at: number,
 	root: number,
-	colour: SampleInstrument,
+	colour: NonNullable<TechnoPalette["colour"]>,
 	events: MusicEvent[],
 ): void {
 	switch (colour) {
@@ -403,8 +290,8 @@ function writeColour(
 	}
 }
 
-// 16th hat roll in the fill bar; times avoid existing off-beat hats so the
-// hat voice stays strictly increasing.
+// 16th hat roll in the fill bar; times avoid off-beat hats so the hat voice
+// stays strictly increasing.
 function writeHatFill(barTime: number, events: MusicEvent[]): void {
 	for (const offset of [0.25, 0.75, 1.25, 1.75, 2.25, 2.75, 3.25, 3.75]) {
 		events.push({
@@ -417,7 +304,7 @@ function writeHatFill(barTime: number, events: MusicEvent[]): void {
 
 function humanize(
 	events: readonly MusicEvent[],
-	random: TechnoRandom,
+	random: RandomSource,
 ): MusicEvent[] {
 	return events.map((event) => {
 		const jitter = 0.9 + random() * 0.2;

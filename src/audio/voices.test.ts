@@ -16,7 +16,8 @@ import {
 	toSampler,
 } from "./fakeTone";
 import type { SampleInstrument } from "./samples";
-import { composeTechno, createSeededRandom } from "./techno";
+import { createSeededRandom } from "./sonatina/rng";
+import { composeTechno } from "./techno/compose";
 import {
 	buildAmbient,
 	buildJazz,
@@ -735,7 +736,7 @@ describe("voice builders", () => {
 			});
 			const piece = composeTechno(createSeededRandom(seed));
 			expect(() =>
-				dispatchEvents(techno, piece.events, 100, 60 / piece.bpm),
+				dispatchEvents(techno, piece.events, 100, 60 / piece.tempo),
 			).not.toThrow();
 			for (const kind of MONO_KINDS) {
 				for (const times of scheduledTimes(toneFakes.nodes, kind)) {

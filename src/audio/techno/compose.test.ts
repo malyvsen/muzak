@@ -1,10 +1,13 @@
 import { describe, expect, test } from "vitest";
-import { SAMPLE_RANGES } from "./samples";
+import { SAMPLE_RANGES } from "../samples";
+import { createSeededRandom } from "../sonatina/rng";
+import { composeTechno } from "./compose";
 import {
-	composeTechno,
-	createSeededRandom,
+	TECHNO_TEMPO_MAX,
+	TECHNO_TEMPO_MIN,
 	type TechnoPalette,
-} from "./techno";
+	technoBeatsRange,
+} from "./theory";
 
 const VOICE_RANGE: Record<string, { high: number; low: number }> = {
 	// Synth bass rolls root/fifth/octave; sampled bass on pad stays in range.
@@ -27,11 +30,11 @@ describe("composeTechno", () => {
 	test("rolls BPM in a weighted techno range", () => {
 		const bpms = Array.from(
 			{ length: 60 },
-			(_, index) => composeTechno(createSeededRandom(index + 1)).bpm,
+			(_, index) => composeTechno(createSeededRandom(index + 1)).tempo,
 		);
 		for (const bpm of bpms) {
-			expect(bpm).toBeGreaterThanOrEqual(124);
-			expect(bpm).toBeLessThanOrEqual(136);
+			expect(bpm).toBeGreaterThanOrEqual(TECHNO_TEMPO_MIN);
+			expect(bpm).toBeLessThanOrEqual(TECHNO_TEMPO_MAX);
 		}
 		const focused = bpms.filter((bpm) => bpm >= 128 && bpm <= 132).length;
 		expect(focused / bpms.length).toBeGreaterThan(0.5);
@@ -43,12 +46,13 @@ describe("composeTechno", () => {
 		);
 		const beats = new Set(pieces.map((piece) => piece.beats));
 		expect(beats.size).toBeGreaterThan(1);
+		const range = technoBeatsRange();
 		for (const piece of pieces) {
 			// Tens of bars at 4 beats each, roughly 1–3 minutes at techno tempo.
 			expect(piece.beats % 4).toBe(0);
-			expect(piece.beats / 4).toBeGreaterThanOrEqual(20);
-			expect(piece.beats / 4).toBeLessThanOrEqual(80);
-			const minutes = piece.beats / piece.bpm;
+			expect(piece.beats).toBeGreaterThanOrEqual(range.min);
+			expect(piece.beats).toBeLessThanOrEqual(range.max);
+			const minutes = piece.beats / piece.tempo;
 			expect(minutes).toBeGreaterThan(0.7);
 			expect(minutes).toBeLessThan(3.2);
 		}
