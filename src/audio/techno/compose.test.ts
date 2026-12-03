@@ -199,4 +199,86 @@ describe("composeTechno", () => {
 			}
 		}
 	});
+
+	test("balances bass and stab under kick with palette parity", () => {
+		const bassGaps: number[] = [];
+		const colourGaps = new Map<string, number[]>();
+		for (let seed = 1; seed <= 20; seed += 1) {
+			const piece = composeTechno(seed);
+			const avg = (
+				filter: (event: (typeof piece.events)[number]) => boolean,
+			): number => {
+				const values = piece.events.flatMap((event) =>
+					filter(event) && "velocity" in event ? [event.velocity] : [],
+				);
+				return values.reduce((sum, value) => sum + value, 0) / values.length;
+			};
+			const bass = avg(
+				(event) => event.kind === "tone" && event.voice === "bass",
+			);
+			const stab = avg(
+				(event) => event.kind === "tone" && event.voice === "lead",
+			);
+			const kick = avg((event) => event.kind === "kick");
+			const hat = avg((event) => event.kind === "hat");
+			const clap = avg((event) => event.kind === "clap");
+			// Effective: synth bass (-10) vs kick (-6), stab (-12) vs kick (-6).
+			// Humanize jitter averages out over many notes.
+			const bassGap = -4 + 20 * Math.log10(bass / kick);
+			const stabGap = -6 + 20 * Math.log10(stab / kick);
+			expect(bassGap).toBeGreaterThanOrEqual(-7);
+			expect(bassGap).toBeLessThanOrEqual(-2.5);
+			if (!Number.isNaN(stabGap)) {
+				expect(stabGap).toBeGreaterThanOrEqual(-11);
+				expect(stabGap).toBeLessThanOrEqual(-7);
+			}
+			// Drums forward: kick ref near 1, hats/claps audible.
+			expect(kick).toBeGreaterThan(0.8);
+			expect(hat).toBeGreaterThan(0.5);
+			expect(clap).toBeGreaterThan(0.6);
+			bassGaps.push(bassGap);
+			if (piece.palette.colour !== null) {
+				const colourEvents = piece.events.filter(
+					(event): event is Extract<typeof event, { kind: "tone" }> =>
+						event.kind === "tone" &&
+						(event.voice === "cello" ||
+							event.voice === "piano" ||
+							event.voice === "violin" ||
+							event.voice === "trumpet" ||
+							event.voice === "pad"),
+				);
+				if (colourEvents.length > 0) {
+					const colourAvg =
+						colourEvents.reduce((sum, event) => sum + event.velocity, 0) /
+						colourEvents.length;
+					// Sampler bases: piano -15 (with trim), cello -8, violin -6,
+					// trumpet -5, pad (bass) -6. Normalized to ~-10 under kick.
+					const base =
+						piece.palette.colour === "piano"
+							? -15
+							: piece.palette.colour === "cello"
+								? -8
+								: piece.palette.colour === "violin"
+									? -6
+									: piece.palette.colour === "trumpet"
+										? -5
+										: -6;
+					const gap = base + 6 + 20 * Math.log10(colourAvg / kick);
+					expect(gap).toBeGreaterThanOrEqual(-12);
+					expect(gap).toBeLessThanOrEqual(-8);
+					const list = colourGaps.get(piece.palette.colour) ?? [];
+					list.push(gap);
+					colourGaps.set(piece.palette.colour, list);
+				}
+			}
+		}
+		expect(Math.max(...bassGaps) - Math.min(...bassGaps)).toBeGreaterThan(0.2);
+		// Palette no longer jumps the mix: every colour sits in the same window.
+		const means = [...colourGaps.values()].map(
+			(gaps) => gaps.reduce((sum, gap) => sum + gap, 0) / gaps.length,
+		);
+		if (means.length > 1) {
+			expect(Math.max(...means) - Math.min(...means)).toBeLessThan(3);
+		}
+	});
 });

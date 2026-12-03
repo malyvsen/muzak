@@ -25,11 +25,35 @@ export function composeTechno(seed: number = randomSeed()): TechnoPiece {
 	const root = pickRoot(random);
 	const palette = pickPalette(random);
 	const sections = buildSections(random);
-	const events = arrangeSections(sections, root, palette, random);
+	// Per-piece balance: kick ref, bass tucked, stab further back, colours
+	// normalized so palette no longer jumps the mix.
+	const bassLift = 0.9 + random() * 0.2;
+	const stabLift = 0.9 + random() * 0.2;
+	const colourLift = 0.9 + random() * 0.2;
+	const kickLift = 0.9 + random() * 0.2;
+	const hatLift = 0.9 + random() * 0.2;
+	const clapLift = 0.9 + random() * 0.2;
+	const events = arrangeSections(sections, root, palette, random, {
+		bass: bassLift,
+		clap: clapLift,
+		colour: colourLift,
+		hat: hatLift,
+		kick: kickLift,
+		stab: stabLift,
+	});
 	const beats =
 		sections.reduce((sum, section) => sum + section.bars * 4, 0) +
 		TECHNO_TAIL_BEATS;
 	return { beats, events: humanize(events, random), palette, root, tempo };
+}
+
+interface TechnoLifts {
+	bass: number;
+	clap: number;
+	colour: number;
+	hat: number;
+	kick: number;
+	stab: number;
 }
 
 function arrangeSections(
@@ -37,6 +61,7 @@ function arrangeSections(
 	root: number,
 	palette: TechnoPalette,
 	random: RandomSource,
+	lifts: TechnoLifts,
 ): MusicEvent[] {
 	const events: MusicEvent[] = [];
 	let barCursor = 0;
@@ -52,6 +77,7 @@ function arrangeSections(
 				palette,
 				events,
 				random,
+				lifts,
 			);
 		}
 		barCursor += section.bars;
@@ -68,34 +94,44 @@ function writeBar(
 	palette: TechnoPalette,
 	events: MusicEvent[],
 	random: RandomSource,
+	lifts: TechnoLifts,
 ): void {
 	switch (section) {
 		case "intro":
-			writeIntroBar(barInSection, barTime, events);
+			writeIntroBar(barInSection, barTime, events, lifts);
 			break;
 		case "grooveA":
-			writeGrooveBar(barTime, barInSection, root, palette, "A", events);
+			writeGrooveBar(barTime, barInSection, root, palette, "A", events, lifts);
 			if (isLastBar && random() < 0.5) {
-				writeHatFill(barTime, events);
+				writeHatFill(barTime, events, lifts);
 			}
 			break;
 		case "grooveB":
-			writeGrooveBar(barTime, barInSection, root, palette, "B", events);
+			writeGrooveBar(barTime, barInSection, root, palette, "B", events, lifts);
 			if (isLastBar && random() < 0.5) {
-				writeHatFill(barTime, events);
+				writeHatFill(barTime, events, lifts);
 			}
 			break;
 		case "breakdown":
-			writeBreakdownBar(barTime, root, palette, events);
+			writeBreakdownBar(barTime, root, palette, events, lifts);
 			break;
 		case "peak":
-			writeGrooveBar(barTime, barInSection, root, palette, "A", events, true);
+			writeGrooveBar(
+				barTime,
+				barInSection,
+				root,
+				palette,
+				"A",
+				events,
+				lifts,
+				true,
+			);
 			if (isLastBar) {
-				writeHatFill(barTime, events);
+				writeHatFill(barTime, events, lifts);
 			}
 			break;
 		case "outro":
-			writeOutroBar(barTime, root, events);
+			writeOutroBar(barTime, root, events, lifts);
 			break;
 	}
 }
@@ -105,20 +141,25 @@ function writeIntroBar(
 	barInSection: number,
 	barTime: number,
 	events: MusicEvent[],
+	lifts: TechnoLifts,
 ): void {
-	writeKicks(barTime, events);
+	writeKicks(barTime, events, lifts);
 	if (barInSection >= 2) {
 		for (let beat = 0; beat < 4; beat += 1) {
 			events.push({
 				kind: "hat",
 				time: barTime + beat + 0.5,
-				velocity: beat % 2 === 1 ? 0.75 : 0.6,
+				velocity: clampVelocity((beat % 2 === 1 ? 0.75 : 0.6) * lifts.hat),
 			});
 		}
 	}
 	if (barInSection >= 3) {
 		for (const offset of [1, 3]) {
-			events.push({ kind: "clap", time: barTime + offset, velocity: 0.8 });
+			events.push({
+				kind: "clap",
+				time: barTime + offset,
+				velocity: clampVelocity(0.8 * lifts.clap),
+			});
 		}
 	}
 }
@@ -130,25 +171,30 @@ function writeGrooveBar(
 	palette: TechnoPalette,
 	variant: "A" | "B",
 	events: MusicEvent[],
+	lifts: TechnoLifts,
 	denseStab = false,
 ): void {
-	writeKicks(barTime, events);
+	writeKicks(barTime, events, lifts);
 	for (let beat = 0; beat < 4; beat += 1) {
 		events.push({
 			kind: "hat",
 			time: barTime + beat + 0.5,
-			velocity: beat % 2 === 1 ? 0.75 : 0.6,
+			velocity: clampVelocity((beat % 2 === 1 ? 0.75 : 0.6) * lifts.hat),
 		});
 	}
 	for (const offset of [1, 3]) {
-		events.push({ kind: "clap", time: barTime + offset, velocity: 0.8 });
+		events.push({
+			kind: "clap",
+			time: barTime + offset,
+			velocity: clampVelocity(0.8 * lifts.clap),
+		});
 	}
-	writeBassBar(barTime, root, variant, events);
+	writeBassBar(barTime, root, variant, events, lifts);
 	if (palette.stab && (denseStab || barInSection % 2 === 0)) {
-		writeStab(barTime + 1.5, root, events);
+		writeStab(barTime + 1.5, root, events, lifts);
 	}
 	if (palette.colour !== null && barInSection % 2 === 1) {
-		writeColour(barTime + 3.5, root, palette.colour, events);
+		writeColour(barTime + 3.5, root, palette.colour, events, lifts);
 	}
 }
 
@@ -158,13 +204,14 @@ function writeBreakdownBar(
 	root: number,
 	palette: TechnoPalette,
 	events: MusicEvent[],
+	lifts: TechnoLifts,
 ): void {
-	writeBassBar(barTime, root, "A", events);
+	writeBassBar(barTime, root, "A", events, lifts);
 	if (palette.stab) {
-		writeStab(barTime + 1.5, root, events);
+		writeStab(barTime + 1.5, root, events, lifts);
 	}
 	if (palette.colour !== null) {
-		writeColour(barTime + 3.5, root, palette.colour, events);
+		writeColour(barTime + 3.5, root, palette.colour, events, lifts);
 	}
 }
 
@@ -173,17 +220,22 @@ function writeOutroBar(
 	barTime: number,
 	root: number,
 	events: MusicEvent[],
+	lifts: TechnoLifts,
 ): void {
-	writeKicks(barTime, events);
-	writeBassBar(barTime, root, "A", events);
+	writeKicks(barTime, events, lifts);
+	writeBassBar(barTime, root, "A", events, lifts);
 }
 
-function writeKicks(barTime: number, events: MusicEvent[]): void {
+function writeKicks(
+	barTime: number,
+	events: MusicEvent[],
+	lifts: TechnoLifts,
+): void {
 	for (let beat = 0; beat < 4; beat += 1) {
 		events.push({
 			kind: "kick",
 			time: barTime + beat,
-			velocity: beat === 0 ? 1 : 0.9,
+			velocity: clampVelocity((beat === 0 ? 1 : 0.9) * lifts.kick),
 		});
 	}
 }
@@ -193,6 +245,7 @@ function writeBassBar(
 	root: number,
 	variant: "A" | "B",
 	events: MusicEvent[],
+	lifts: TechnoLifts,
 ): void {
 	for (let step = 0; step < 16; step += 1) {
 		let offset = 0;
@@ -206,14 +259,19 @@ function writeBassBar(
 			kind: "tone",
 			midi: root + offset,
 			time: barTime + step * 0.25,
-			velocity: step % 4 === 0 ? 0.7 : 0.45,
+			velocity: clampVelocity((step % 4 === 0 ? 0.9 : 0.8) * lifts.bass),
 			voice: "bass",
 		});
 	}
 }
 
 // Sparse minor stabs on lead, never on bass so mono asserts never fire.
-function writeStab(at: number, root: number, events: MusicEvent[]): void {
+function writeStab(
+	at: number,
+	root: number,
+	events: MusicEvent[],
+	lifts: TechnoLifts,
+): void {
 	const chord = [root + 24, root + 27, root + 31];
 	for (const midi of chord) {
 		events.push({
@@ -221,7 +279,7 @@ function writeStab(at: number, root: number, events: MusicEvent[]): void {
 			kind: "tone",
 			midi,
 			time: at,
-			velocity: 0.5,
+			velocity: clampVelocity(0.65 * lifts.stab),
 			voice: "lead",
 		});
 	}
@@ -229,12 +287,14 @@ function writeStab(at: number, root: number, events: MusicEvent[]): void {
 
 // One sampled colour at most: the superset graph stays connected and the
 // piece selects via event sparsity. Pad carries sampled bass to avoid
-// colliding with synth bass on "bass".
+// colliding with synth bass on "bass". Velocities normalize every colour to
+// the same effective loudness (~-10 dB under kick) across sampler bases.
 function writeColour(
 	at: number,
 	root: number,
 	colour: NonNullable<TechnoPalette["colour"]>,
 	events: MusicEvent[],
+	lifts: TechnoLifts,
 ): void {
 	switch (colour) {
 		case "piano": {
@@ -245,7 +305,7 @@ function writeColour(
 					kind: "tone",
 					midi,
 					time: at,
-					velocity: 0.5,
+					velocity: clampVelocity(0.82 * lifts.colour),
 					voice: "piano",
 				});
 			}
@@ -257,7 +317,7 @@ function writeColour(
 				kind: "tone",
 				midi: root + 12,
 				time: at - 1.5,
-				velocity: 0.5,
+				velocity: clampVelocity(0.37 * lifts.colour),
 				voice: "cello",
 			});
 			break;
@@ -267,7 +327,7 @@ function writeColour(
 				kind: "tone",
 				midi: root + 36,
 				time: at - 1.5,
-				velocity: 0.45,
+				velocity: clampVelocity(0.29 * lifts.colour),
 				voice: "violin",
 			});
 			break;
@@ -277,7 +337,7 @@ function writeColour(
 				kind: "tone",
 				midi: root + 36,
 				time: at,
-				velocity: 0.55,
+				velocity: clampVelocity(0.26 * lifts.colour),
 				voice: "trumpet",
 			});
 			break;
@@ -287,7 +347,7 @@ function writeColour(
 				kind: "tone",
 				midi: root,
 				time: at - 1.5,
-				velocity: 0.5,
+				velocity: clampVelocity(0.29 * lifts.colour),
 				voice: "pad",
 			});
 			break;
@@ -296,14 +356,22 @@ function writeColour(
 
 // 16th hat roll in the fill bar; times avoid off-beat hats so the hat voice
 // stays strictly increasing.
-function writeHatFill(barTime: number, events: MusicEvent[]): void {
+function writeHatFill(
+	barTime: number,
+	events: MusicEvent[],
+	lifts: TechnoLifts,
+): void {
 	for (const offset of [0.25, 0.75, 1.25, 1.75, 2.25, 2.75, 3.25, 3.75]) {
 		events.push({
 			kind: "hat",
 			time: barTime + offset,
-			velocity: 0.65,
+			velocity: clampVelocity(0.65 * lifts.hat),
 		});
 	}
+}
+
+function clampVelocity(velocity: number): number {
+	return Math.min(1, Math.max(0.01, velocity));
 }
 
 function humanize(

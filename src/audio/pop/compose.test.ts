@@ -211,4 +211,46 @@ describe("pop composer contract", () => {
 		}
 		expect(sliced).toEqual(full);
 	});
+
+	test("balances cello and pad under the lead with forward drums", () => {
+		const celloGaps: number[] = [];
+		for (let seed = 1; seed <= 12; seed += 1) {
+			const piece = composePopPiece(seed);
+			const avg = (
+				filter: (event: (typeof piece.events)[number]) => boolean,
+			): number => {
+				const values = piece.events.flatMap((event) =>
+					filter(event) && "velocity" in event ? [event.velocity] : [],
+				);
+				return values.reduce((sum, value) => sum + value, 0) / values.length;
+			};
+			const bass = avg(
+				(event) => event.kind === "tone" && event.voice === "bass",
+			);
+			const pad = avg(
+				(event) => event.kind === "tone" && event.voice === "pad",
+			);
+			const lead = avg(
+				(event) => event.kind === "tone" && event.voice === "lead",
+			);
+			const kick = avg((event) => event.kind === "kick");
+			const hat = avg((event) => event.kind === "hat");
+			const clap = avg((event) => event.kind === "clap");
+			// Effective: cello (-8) vs violin lead (-6), pad (-10-3 trim).
+			const celloGap = -2 + 20 * Math.log10(bass / lead);
+			const padGap = -7 + 20 * Math.log10(pad / lead);
+			expect(celloGap).toBeGreaterThanOrEqual(-6.5);
+			expect(celloGap).toBeLessThanOrEqual(-2.5);
+			expect(padGap).toBeGreaterThanOrEqual(-12.5);
+			expect(padGap).toBeLessThanOrEqual(-8);
+			// Kick/clap/hats forward: chorus kick 0.7, hats audible.
+			expect(kick).toBeGreaterThan(0.5);
+			expect(hat).toBeGreaterThan(0.3);
+			expect(clap).toBeGreaterThan(0.35);
+			celloGaps.push(celloGap);
+		}
+		expect(Math.max(...celloGaps) - Math.min(...celloGaps)).toBeGreaterThan(
+			0.2,
+		);
+	});
 });

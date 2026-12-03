@@ -290,6 +290,44 @@ describe("compositions", () => {
 		}
 	});
 
+	test("jazz balances bass under trumpet with audible ride", () => {
+		const gaps: number[] = [];
+		for (let seed = 1; seed <= 20; seed += 1) {
+			const piece = composeJazz(seed);
+			const avg = (filter: (event: MusicEvent) => boolean): number => {
+				const values = piece.events.flatMap((event) =>
+					filter(event) && "velocity" in event ? [event.velocity] : [],
+				);
+				return values.reduce((sum, value) => sum + value, 0) / values.length;
+			};
+			const bass = avg(
+				(event) => event.kind === "tone" && event.voice === "bass",
+			);
+			const comp = avg(
+				(event) => event.kind === "tone" && event.voice === "lead",
+			);
+			const trumpet = avg(
+				(event) => event.kind === "tone" && event.voice === "trumpet",
+			);
+			const kick = avg((event) => event.kind === "kick");
+			const hat = avg((event) => event.kind === "hat");
+			const clap = avg((event) => event.kind === "clap");
+			// Effective: bass (-6) vs trumpet (-5), comp (-10-2 trim).
+			const bassGap = -1 + 20 * Math.log10(bass / trumpet);
+			const compGap = -7 + 20 * Math.log10(comp / trumpet);
+			expect(bassGap).toBeGreaterThanOrEqual(-7);
+			expect(bassGap).toBeLessThanOrEqual(-2.5);
+			expect(compGap).toBeGreaterThanOrEqual(-11);
+			expect(compGap).toBeLessThanOrEqual(-7);
+			// Ride audible, kick feathered back under hats.
+			expect(hat).toBeGreaterThan(0.3);
+			expect(kick).toBeLessThan(0.4);
+			expect(clap).toBeGreaterThan(0.3);
+			gaps.push(bassGap);
+		}
+		expect(Math.max(...gaps) - Math.min(...gaps)).toBeGreaterThan(0.2);
+	});
+
 	test("pop writes a fresh variable-length song per call", () => {
 		const range = popBeatsRange();
 		const beats = Array.from(
