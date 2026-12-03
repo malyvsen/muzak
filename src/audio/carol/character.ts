@@ -1,6 +1,9 @@
 // Character vector for a carol motif: pure features from offsets and
 // beatsPerNote plus derived affects in [0,1]. No per-carol tables.
-import type { CarolMotif } from "./theory";
+export interface CarolNotes {
+	beatsPerNote: readonly number[];
+	offsets: readonly number[];
+}
 
 export interface CarolCharacter {
 	beatVariance: number;
@@ -17,7 +20,7 @@ export interface CarolCharacter {
 	totalBeats: number;
 }
 
-export function carolCharacter(motif: CarolMotif): CarolCharacter {
+export function carolCharacter(motif: CarolNotes): CarolCharacter {
 	const noteCount = motif.offsets.length;
 	const totalBeats = motif.beatsPerNote.reduce((sum, beats) => sum + beats, 0);
 	const density = noteCount / totalBeats;

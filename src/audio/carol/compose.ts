@@ -13,12 +13,14 @@ import {
 	type CarolKey,
 	type CarolMotif,
 	type CarolSelection,
+	headBeatsFor,
 	motifHead,
 	motifTail,
 	pickCarols,
 	resolveMotif,
 	sampleDesign,
 	sampleKeys,
+	tailBeatsFor,
 	transpose,
 } from "./theory";
 
@@ -35,14 +37,22 @@ export interface CarolResult extends Composition {
 	seed: number;
 	selection: CarolSelection;
 	tonics: {
-		stormBass: number;
-		stormLead: number;
-		trioBass: number;
-		trioLead: number;
+		middleBass: number;
+		middleLead: number;
+		outerBass: number;
+		outerLead: number;
 	};
 }
 
 const MAJOR_SCALE_PCS = [0, 2, 4, 5, 7, 9, 11];
+
+// Notes per bar for the outer figuration: turbulent outer runs every
+// sixteenth, danced outer every eighth, sustained outer every quarter.
+const OUTER_STEPS: Record<CarolArchetype, number> = {
+	cradleFrame: 4,
+	danceFrame: 8,
+	stormFrame: 16,
+};
 
 export function composeCarol(
 	seed: number = randomSeed(),
@@ -59,10 +69,10 @@ export function composeCarol(
 	const bassLift = subtleLift(random);
 	const leadLift = subtleLift(random);
 	const tonics: CarolResult["tonics"] = {
-		stormBass: midiForPc(key.outerPc, 33),
-		stormLead: midiForPc(key.outerPc, 60),
-		trioBass: midiForPc(key.middlePc, 41),
-		trioLead: midiForPc(key.middlePc, 62),
+		middleBass: midiForPc(key.middlePc, 41),
+		middleLead: midiForPc(key.middlePc, 62),
+		outerBass: midiForPc(key.outerPc, 33),
+		outerLead: midiForPc(key.outerPc, 60),
 	};
 	const sections: CarolResult["sections"] = {
 		aBars,
@@ -81,17 +91,17 @@ export function composeCarol(
 	const runs = deriveRuns(character);
 	const rootCycle = deriveRootCycle(character);
 	const outerVel = deriveOuterVelocities(character);
-	const trioVel = deriveTrioVelocities(character);
-	const headBeats = 2 + Math.round(((aBars - 6) * 2) / 6);
-	const tailBeats = 4 + Math.round(((aBars - 6) * 4) / 6);
-	renderOuterBass(events, 0, aBars, tonics.stormBass, bassLift, {
+	const middleVel = deriveMiddleVelocities(character);
+	const headBeats = headBeatsFor(aBars);
+	const tailBeats = tailBeatsFor(aBars);
+	renderOuterBass(events, 0, aBars, tonics.outerBass, bassLift, {
 		archetype,
 		churnBase,
 		downbeatVelocity: outerVel.downbeat,
 		rootCycle,
 		velocity: outerVel.bass,
 	});
-	renderOuterLead(events, 0, aBars, tonics.stormLead, leadLift, contrastMotif, {
+	renderOuterLead(events, 0, aBars, tonics.outerLead, leadLift, contrastMotif, {
 		archetype,
 		headBeats,
 		leadVelocity: outerVel.lead,
@@ -99,7 +109,7 @@ export function composeCarol(
 		quoteVelocity: outerVel.quote,
 		runs,
 	});
-	renderLyrical(
+	renderMiddle(
 		events,
 		bStart,
 		bBars,
@@ -109,12 +119,12 @@ export function composeCarol(
 		random,
 		{
 			archetype,
-			bassVelocity: trioVel.bass,
+			bassVelocity: middleVel.bass,
 			character,
-			leadVelocity: trioVel.lead,
+			leadVelocity: middleVel.lead,
 		},
 	);
-	renderOuterBass(events, aPrimeStart, aBars, tonics.stormBass, bassLift, {
+	renderOuterBass(events, aPrimeStart, aBars, tonics.outerBass, bassLift, {
 		archetype,
 		churnBase,
 		downbeatVelocity: outerVel.downbeat,
@@ -125,7 +135,7 @@ export function composeCarol(
 		events,
 		aPrimeStart,
 		aBars,
-		tonics.stormLead,
+		tonics.outerLead,
 		leadLift,
 		tailMotif,
 		{
@@ -220,7 +230,7 @@ function deriveOuterVelocities(character: CarolCharacter): {
 	};
 }
 
-function deriveTrioVelocities(character: CarolCharacter): {
+function deriveMiddleVelocities(character: CarolCharacter): {
 	bass: number;
 	lead: number;
 } {
@@ -248,42 +258,40 @@ function renderOuterBass(
 	for (const tone of opts.churnBase) {
 		churnFull.push(tone, 12);
 	}
+	const steps = OUTER_STEPS[opts.archetype];
 	for (let bar = 0; bar < bars; bar += 1) {
 		const root =
 			tonic + (opts.rootCycle[bar % opts.rootCycle.length] as number);
-		if (opts.archetype === "stormFrame") {
-			for (let step = 0; step < 16; step += 1) {
+		for (let step = 0; step < steps; step += 1) {
+			const time = (startBar + bar) * 4 + step * (4 / steps);
+			if (opts.archetype === "stormFrame") {
 				const downbeat = step === 0;
 				events.push({
 					duration: downbeat ? 0.3 : 0.22,
 					kind: "tone",
 					midi: root + (churnFull[step % churnFull.length] as number),
-					time: (startBar + bar) * 4 + step * 0.25,
+					time,
 					velocity: clampVelocity(
 						(downbeat ? opts.downbeatVelocity : opts.velocity) * lift,
 					),
 					voice: "bass",
 				});
-			}
-		} else if (opts.archetype === "danceFrame") {
-			for (let step = 0; step < 8; step += 1) {
+			} else if (opts.archetype === "danceFrame") {
 				events.push({
 					duration: 0.4,
 					kind: "tone",
 					midi: root + (opts.churnBase[step % opts.churnBase.length] as number),
-					time: (startBar + bar) * 4 + step * 0.5,
+					time,
 					velocity: clampVelocity(opts.velocity * lift),
 					voice: "bass",
 				});
-			}
-		} else {
-			for (let step = 0; step < 4; step += 1) {
+			} else {
 				const indices = [0, 2, 4, 6];
 				events.push({
 					duration: 0.9,
 					kind: "tone",
 					midi: root + (opts.churnBase[indices[step] as number] as number),
-					time: (startBar + bar) * 4 + step,
+					time,
 					velocity: clampVelocity(opts.velocity * lift),
 					voice: "bass",
 				});
@@ -385,38 +393,23 @@ function layOuterRun(
 	run: readonly number[],
 	opts: { archetype: CarolArchetype; velocity: number },
 ): void {
-	if (opts.archetype === "stormFrame") {
-		for (let step = 0; step < 16; step += 1) {
-			events.push({
-				duration: 0.2,
-				kind: "tone",
-				midi: tonic + (run[step % run.length] as number),
-				time: startTime + step * 0.25,
-				velocity: clampVelocity(opts.velocity),
-				voice: "lead",
-			});
-		}
-		return;
-	}
-	if (opts.archetype === "danceFrame") {
-		for (let step = 0; step < 8; step += 1) {
-			events.push({
-				duration: 0.4,
-				kind: "tone",
-				midi: tonic + (run[step % run.length] as number),
-				time: startTime + step * 0.5,
-				velocity: clampVelocity(opts.velocity),
-				voice: "lead",
-			});
-		}
-		return;
-	}
-	for (let step = 0; step < 4; step += 1) {
+	const steps = OUTER_STEPS[opts.archetype];
+	const duration =
+		opts.archetype === "stormFrame"
+			? 0.2
+			: opts.archetype === "danceFrame"
+				? 0.4
+				: 0.9;
+	for (let step = 0; step < steps; step += 1) {
+		const offset =
+			opts.archetype === "cradleFrame"
+				? (run[(step * 2) % run.length] as number)
+				: (run[step % run.length] as number);
 		events.push({
-			duration: 0.9,
+			duration,
 			kind: "tone",
-			midi: tonic + (run[(step * 2) % run.length] as number),
-			time: startTime + step,
+			midi: tonic + offset,
+			time: startTime + step * (4 / steps),
 			velocity: clampVelocity(opts.velocity),
 			voice: "lead",
 		});
@@ -424,7 +417,7 @@ function layOuterRun(
 }
 
 // One loop for every lead quote: outer foreshadows, reprise tails, and
-// lyrical statements all lay consecutive midis over their beat grid.
+// middle statements all lay consecutive midis over their beat grid.
 function layMotif(
 	events: MusicEvent[],
 	midis: readonly number[],
@@ -449,7 +442,7 @@ function layMotif(
 	return time;
 }
 
-function renderLyrical(
+function renderMiddle(
 	events: MusicEvent[],
 	startBar: number,
 	bBars: number,
@@ -473,7 +466,7 @@ function renderLyrical(
 				events.push({
 					duration: 0.4,
 					kind: "tone",
-					midi: tonics.trioBass + (step % 2 === 1 ? 7 : 0),
+					midi: tonics.middleBass + (step % 2 === 1 ? 7 : 0),
 					time: start + bar * 4 + step * 0.5,
 					velocity: clampVelocity(opts.bassVelocity * lifts.bassLift),
 					voice: "bass",
@@ -486,7 +479,7 @@ function renderLyrical(
 				events.push({
 					duration: 1.8,
 					kind: "tone",
-					midi: tonics.trioBass + (half === 2 ? 7 : 0),
+					midi: tonics.middleBass + (half === 2 ? 7 : 0),
 					time: start + bar * 4 + half,
 					velocity: clampVelocity(opts.bassVelocity * lifts.bassLift),
 					voice: "bass",
@@ -499,7 +492,7 @@ function renderLyrical(
 				events.push({
 					duration: 0.9,
 					kind: "tone",
-					midi: tonics.trioBass + (quarter % 2 === 1 ? 7 : 0),
+					midi: tonics.middleBass + (quarter % 2 === 1 ? 7 : 0),
 					time: start + bar * 4 + quarter,
 					velocity: clampVelocity(opts.bassVelocity * lifts.bassLift),
 					voice: "bass",
@@ -507,7 +500,7 @@ function renderLyrical(
 			}
 		}
 	}
-	const midis = transpose(motif.offsets, tonics.trioLead);
+	const midis = transpose(motif.offsets, tonics.middleLead);
 	const total = motif.beatsPerNote.reduce((sum, beats) => sum + beats, 0);
 	// The first statement is always complete and consecutive, so every
 	// piece carries the protagonist carol verbatim in order.
@@ -534,14 +527,14 @@ function renderLyrical(
 		layFioritura(
 			events,
 			time,
-			tonics.trioLead,
+			tonics.middleLead,
 			random() < 0.5 ? 1 : -1,
 			lifts.leadLift,
 		);
 		events.push({
 			duration: 0.15,
 			kind: "tone",
-			midi: diatonicUpperNeighbor(tonics.trioLead),
+			midi: diatonicUpperNeighbor(tonics.middleLead),
 			time: breathStart - 0.25,
 			velocity: clampVelocity(0.56 * lifts.leadLift),
 			voice: "lead",
@@ -551,7 +544,7 @@ function renderLyrical(
 		events.push({
 			duration: 3.5,
 			kind: "tone",
-			midi: tonics.trioLead,
+			midi: tonics.middleLead,
 			time: breathStart,
 			velocity: clampVelocity(0.58 * lifts.leadLift),
 			voice: "lead",
@@ -611,7 +604,7 @@ function renderTag(
 	const leadVelocity = 0.54 + 0.06 * character.grandeur;
 	const lastLeadVelocity = 0.6 + 0.06 * character.grandeur;
 	for (const [bar, offset] of roots.entries()) {
-		const root = tonics.stormBass + offset;
+		const root = tonics.outerBass + offset;
 		const last = bar === roots.length - 1;
 		for (const half of [0, 2]) {
 			events.push({
@@ -625,7 +618,7 @@ function renderTag(
 				voice: "bass",
 			});
 		}
-		const lead = leadForTagBar(bar, roots.length, tonics.stormLead);
+		const lead = leadForTagBar(bar, roots.length, tonics.outerLead);
 		events.push({
 			duration: last ? 3.8 : 3.5,
 			kind: "tone",
@@ -656,14 +649,14 @@ function tagRoots(tagBars: number, character: CarolCharacter): number[] {
 	return [0, 3, 5, 0];
 }
 
-function leadForTagBar(bar: number, bars: number, stormLead: number): number {
+function leadForTagBar(bar: number, bars: number, outerLead: number): number {
 	if (bar === bars - 1) {
-		return stormLead + 12;
+		return outerLead + 12;
 	}
 	if (bar === bars - 2) {
-		return stormLead + 11;
+		return outerLead + 11;
 	}
-	return stormLead;
+	return outerLead;
 }
 
 function midiForPc(pc: number, low: number): number {

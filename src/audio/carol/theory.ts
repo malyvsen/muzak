@@ -18,11 +18,56 @@ export type CarolMode = "major" | "minor";
 
 export interface CarolMotif {
 	beatsPerNote: readonly number[];
-	id: CarolId;
+	id: string;
 	mode: CarolMode;
 	offsets: readonly number[];
 	source: string;
 }
+
+export interface CarolSelection<Id extends string = CarolId> {
+	contrast: Id;
+	protagonist: Id;
+	repriseTail: Id;
+}
+
+type CarolKeyMove = "nostalgia" | "dominant" | "subdominant";
+
+export interface CarolKey {
+	middlePc: number;
+	move: CarolKeyMove;
+	outerPc: number;
+}
+
+export type CarolArchetype = "stormFrame" | "cradleFrame" | "danceFrame";
+
+export interface CarolDesign {
+	aBars: number;
+	archetype: CarolArchetype;
+	bBars: number;
+	tagBars: number;
+	tempo: number;
+}
+
+export interface MotifSlice {
+	beatsPerNote: readonly number[];
+	offsets: readonly number[];
+}
+
+export type CarolCatalog<Id extends string = CarolId> = Readonly<
+	Record<Id, CarolMotif>
+>;
+
+// Playable band for the single-tempo engine: outer figuration runs at the
+// same BPM where the middle section sings in longer notes.
+export const CAROL_TEMPO_MIN = 100;
+export const CAROL_TEMPO_MAX = 144;
+
+export const CAROL_A_BARS_MIN = 6;
+export const CAROL_A_BARS_MAX = 12;
+export const CAROL_B_BARS_MIN = 6;
+export const CAROL_B_BARS_MAX = 10;
+export const CAROL_TAG_BARS_MIN = 2;
+export const CAROL_TAG_BARS_MAX = 4;
 
 // Lulajze Jezuniu: major lullaby 3/4, scale degrees 5-8-9-8-7-6-5 over one
 // beat each. Matches G-major harmonization G / Am / D7 / G in spiewniks.
@@ -121,21 +166,44 @@ export const CAROLS: Record<CarolId, CarolMotif> = {
 
 // One protagonist carries the piece: uniform over the catalog so adding a
 // carol means only adding its notes. Contrast partners favor complementary
-// characters (lullaby vs dance/fanfare) the way Chopin set the Lulajze-like
-// Trio against a storm, with a small uniform floor keeping every pairing
-// reachable.
-export interface CarolSelection {
-	contrast: CarolId;
-	protagonist: CarolId;
-	repriseTail: CarolId;
+// characters (lullaby vs dance/fanfare), with a small uniform floor keeping
+// every pairing reachable.
+export function pickCarols(random: RandomSource): CarolSelection<CarolId>;
+export function pickCarols<Id extends string>(
+	random: RandomSource,
+	catalog: CarolCatalog<Id>,
+): CarolSelection<Id>;
+export function pickCarols<Id extends string>(
+	random: RandomSource,
+	catalog: CarolCatalog<Id> = CAROLS as unknown as CarolCatalog<Id>,
+): CarolSelection<Id> {
+	const ids = Object.keys(catalog) as Id[];
+	const protagonist = pickFrom(random, ids);
+	const characters = new Map<Id, CarolCharacter>();
+	for (const id of ids) {
+		characters.set(id, carolCharacter(catalog[id] as CarolMotif));
+	}
+	const protagonistCharacter = characters.get(protagonist) as CarolCharacter;
+	const candidates = ids.filter((id) => id !== protagonist);
+	const weights = candidates.map(
+		(id) =>
+			Math.exp(
+				CONTRAST_BETA *
+					characterDistance(
+						protagonistCharacter,
+						characters.get(id) as CarolCharacter,
+					),
+			) + CONTRAST_FLOOR,
+	);
+	const contrast = pickByWeights(random, candidates, weights);
+	const repriseTail = pickFrom(random, ids);
+	return { contrast, protagonist, repriseTail };
 }
 
-const CONTRAST_BETA = 2;
-const CONTRAST_FLOOR = 0.1;
-
-function characterDistance(aId: CarolId, bId: CarolId): number {
-	const a = carolCharacter(CAROLS[aId] as CarolMotif);
-	const b = carolCharacter(CAROLS[bId] as CarolMotif);
+export function characterDistance(
+	a: CarolCharacter,
+	b: CarolCharacter,
+): number {
 	return (
 		Math.abs(a.density - b.density) +
 		Math.abs(a.stepwiseFraction - b.stepwiseFraction) +
@@ -143,37 +211,56 @@ function characterDistance(aId: CarolId, bId: CarolId): number {
 	);
 }
 
-export function pickCarols(random: RandomSource): CarolSelection {
-	const ids = Object.keys(CAROLS) as CarolId[];
-	const protagonist = pickFrom(random, ids);
-	const candidates = ids.filter((id) => id !== protagonist);
-	const weights = candidates.map(
-		(id) =>
-			Math.exp(CONTRAST_BETA * characterDistance(protagonist, id)) +
-			CONTRAST_FLOOR,
-	);
-	const contrast = pickWeighted(random, candidates, weights);
-	const repriseTail = pickFrom(random, ids);
-	return { contrast, protagonist, repriseTail };
+// Piece frame sampled from the protagonist character: calm grandeur favors
+// a turbulent outer, calm without grandeur a sustained one, drive a danced
+// one. Temperature keeps every frame reachable for every carol.
+export function sampleDesign(
+	random: RandomSource,
+	character: CarolCharacter,
+): CarolDesign {
+	const archetype = sampleArchetype(random, character);
+	const aBars = sampleABars(random, character.totalBeats, archetype);
+	const bBars = sampleBBars(random, character.totalBeats, archetype);
+	const tagBars = sampleTagBars(random, character.grandeur, archetype);
+	const tempo = sampleTempo(random, character.drive, archetype);
+	return { aBars, archetype, bBars, tagBars, tempo };
 }
 
-function pickWeighted<T>(
+// Key trajectory sampled from mode and character: minor protagonists resolve
+// to their relative major; major lullabies take the minor-third nostalgia,
+// energetic dances incline to the dominant or subdominant instead. Tonics
+// stay near bass 33 and lead 60/62 via transposition so registers never
+// leave the sampled band.
+export function sampleKeys(
 	random: RandomSource,
-	items: readonly T[],
-	weights: readonly number[],
-): T {
-	let total = 0;
-	for (const weight of weights) {
-		total += weight;
+	mode: CarolMode,
+	character: CarolCharacter,
+): CarolKey {
+	const outerPc = intBetween(random, 0, 11);
+	if (mode === "minor") {
+		return { middlePc: (outerPc + 3) % 12, move: "nostalgia", outerPc };
 	}
-	let roll = random() * total;
-	for (let index = 0; index < items.length; index += 1) {
-		roll -= weights[index] as number;
-		if (roll <= 0) {
-			return items[index] as T;
-		}
-	}
-	return items[items.length - 1] as T;
+	const moves: CarolKeyMove[] = ["nostalgia", "dominant", "subdominant"];
+	const move = pickByWeights(
+		random,
+		moves,
+		softmax(
+			[
+				1.5 * character.calm + 0.5 * character.grandeur,
+				1.5 * character.drive,
+				character.drive + 0.5 * character.calm,
+			],
+			SOFTMAX_TEMPERATURE,
+		),
+	);
+	const interval = move === "nostalgia" ? 3 : move === "dominant" ? 7 : 5;
+	return { middlePc: (outerPc + interval) % 12, move, outerPc };
+}
+
+export function carolBeatsRange(): { max: number; min: number } {
+	const minBars = CAROL_A_BARS_MIN * 2 + CAROL_B_BARS_MIN + CAROL_TAG_BARS_MIN;
+	const maxBars = CAROL_A_BARS_MAX * 2 + CAROL_B_BARS_MAX + CAROL_TAG_BARS_MAX;
+	return { max: maxBars * 4, min: minBars * 4 };
 }
 
 export function transpose(
@@ -183,29 +270,34 @@ export function transpose(
 	return offsets.map((offset) => tonicMidi + offset);
 }
 
-export function modeOf(id: CarolId): CarolMode {
-	const motif = CAROLS[id];
+export function modeOf(
+	id: string,
+	catalog: Readonly<Record<string, CarolMotif>> = CAROLS,
+): CarolMode {
+	const motif = catalog[id];
 	if (motif === undefined) {
-		throw new Error(`Unknown carol: ${String(id)}`);
+		throw new Error(`Unknown carol: ${id}`);
 	}
 	return motif.mode;
 }
 
 // Only Oj Maluśki has a dialect variant; every other tune ignores sharp.
-export function resolveMotif(id: CarolId, sharp: boolean): CarolMotif {
-	const motif = CAROLS[id];
+export function resolveMotif(
+	id: string,
+	sharp: boolean,
+	catalog: Readonly<Record<string, CarolMotif>> = CAROLS,
+): CarolMotif {
+	const motif = catalog[id];
+	if (motif === undefined) {
+		throw new Error(`Unknown carol: ${id}`);
+	}
 	if (id === "ojMaluski" && sharp) {
 		return { ...motif, offsets: OJ_MALUSKI_LYDIAN_OFFSETS };
 	}
 	return motif;
 }
 
-export interface MotifSlice {
-	beatsPerNote: readonly number[];
-	offsets: readonly number[];
-}
-
-// Leading notes fitting inside maxBeats: the storm foreshadow that names
+// Leading notes fitting inside maxBeats: the outer foreshadow that names
 // the tune without stating it in full.
 export function motifHead(motif: CarolMotif, maxBeats: number): MotifSlice {
 	const offsets: number[] = [];
@@ -241,117 +333,62 @@ export function motifTail(motif: CarolMotif, maxBeats: number): MotifSlice {
 	return { beatsPerNote, offsets };
 }
 
-// Mode-aware nostalgia move: minor protagonists resolve to their relative
-// major as before; major lullabies take the minor-outer to major-middle
-// nostalgia a minor third below; energetic dances incline to the dominant
-// or subdominant instead. Tonics stay near bass 33 and lead 60/62 via
-// transposition so registers never leave the sampled band.
-type CarolKeyMove = "nostalgia" | "dominant" | "subdominant";
-
-export interface CarolKey {
-	middlePc: number;
-	move: CarolKeyMove;
-	outerPc: number;
+// Quotation budgets sized by the outer length: short motifs fit whole
+// heads, long 23-43-note tunes fit only an incipit or cadence.
+export function headBeatsFor(aBars: number): number {
+	return 2 + Math.round(((aBars - 6) * 2) / 6);
 }
 
-export function sampleKeys(
+export function tailBeatsFor(aBars: number): number {
+	return 4 + Math.round(((aBars - 6) * 4) / 6);
+}
+
+const CONTRAST_BETA = 2;
+const CONTRAST_FLOOR = 0.1;
+const SOFTMAX_TEMPERATURE = 0.8;
+
+function softmax(logits: readonly number[], temperature: number): number[] {
+	const scaled = logits.map((logit) => logit / temperature);
+	const maxLogit = Math.max(...scaled);
+	const weights = scaled.map((logit) => Math.exp(logit - maxLogit));
+	return weights;
+}
+
+function pickByWeights<T>(
 	random: RandomSource,
-	mode: CarolMode,
-	character: CarolCharacter,
-): CarolKey {
-	const outerPc = intBetween(random, 0, 11);
-	if (mode === "minor") {
-		return { middlePc: (outerPc + 3) % 12, move: "nostalgia", outerPc };
+	items: readonly T[],
+	weights: readonly number[],
+): T {
+	let total = 0;
+	for (const weight of weights) {
+		total += weight;
 	}
-	const nostalgia = 1.5 * character.calm + 0.5 * character.grandeur;
-	const dominant = 1.5 * character.drive;
-	const subdominant = character.drive + 0.5 * character.calm;
-	const temperature = 0.8;
-	const logits = [nostalgia, dominant, subdominant].map(
-		(logit) => logit / temperature,
-	);
-	const maxLogit = Math.max(...logits);
-	const weights = logits.map((logit) => Math.exp(logit - maxLogit));
-	const total = weights.reduce((sum, weight) => sum + weight, 0);
 	let roll = random() * total;
-	const moves: CarolKeyMove[] = ["nostalgia", "dominant", "subdominant"];
-	let move: CarolKeyMove = moves[moves.length - 1] as CarolKeyMove;
-	for (let index = 0; index < moves.length; index += 1) {
+	for (let index = 0; index < items.length; index += 1) {
 		roll -= weights[index] as number;
 		if (roll <= 0) {
-			move = moves[index] as CarolKeyMove;
-			break;
+			return items[index] as T;
 		}
 	}
-	const interval = move === "nostalgia" ? 3 : move === "dominant" ? 7 : 5;
-	return { middlePc: (outerPc + interval) % 12, move, outerPc };
-}
-
-// Single-tempo emulation of two tempi: storm figuration is 16th-note
-// churn at the same BPM where the Trio sings in half/whole notes.
-export const CAROL_TEMPO_MIN = 100;
-export const CAROL_TEMPO_MAX = 144;
-
-export const CAROL_A_BARS_MIN = 6;
-export const CAROL_A_BARS_MAX = 12;
-export const CAROL_B_BARS_MIN = 6;
-export const CAROL_B_BARS_MAX = 10;
-export const CAROL_TAG_BARS_MIN = 2;
-export const CAROL_TAG_BARS_MAX = 4;
-
-export function carolBeatsRange(): { max: number; min: number } {
-	const minBars = CAROL_A_BARS_MIN * 2 + CAROL_B_BARS_MIN + CAROL_TAG_BARS_MIN;
-	const maxBars = CAROL_A_BARS_MAX * 2 + CAROL_B_BARS_MAX + CAROL_TAG_BARS_MAX;
-	return { max: maxBars * 4, min: minBars * 4 };
-}
-
-export type CarolArchetype = "stormFrame" | "cradleFrame" | "danceFrame";
-
-export interface CarolDesign {
-	aBars: number;
-	archetype: CarolArchetype;
-	bBars: number;
-	tagBars: number;
-	tempo: number;
-}
-
-// Chopin step 2 in code: imagine the opposite affect, choose the frame it
-// needs. Lullaby calm plus grandeur favors a turbulent stormFrame; high
-// drive favors a danceFrame; calm without grandeur favors a sustained
-// cradleFrame. Temperature keeps every frame reachable for every carol.
-export function sampleDesign(
-	random: RandomSource,
-	character: CarolCharacter,
-): CarolDesign {
-	const archetype = sampleArchetype(random, character);
-	const aBars = sampleABars(random, character.totalBeats, archetype);
-	const bBars = sampleBBars(random, character.totalBeats, archetype);
-	const tagBars = sampleTagBars(random, character.grandeur, archetype);
-	const tempo = sampleTempo(random, character.drive, archetype);
-	return { aBars, archetype, bBars, tagBars, tempo };
+	return items[items.length - 1] as T;
 }
 
 function sampleArchetype(
 	random: RandomSource,
 	character: CarolCharacter,
 ): CarolArchetype {
-	const storm = 1.2 * character.calm + character.grandeur;
-	const cradle = 1.5 * character.calm - 0.8 * character.drive + 0.3;
-	const dance = 1.8 * character.drive;
-	const temperature = 0.8;
-	const logits = [storm, cradle, dance].map((logit) => logit / temperature);
-	const maxLogit = Math.max(...logits);
-	const weights = logits.map((logit) => Math.exp(logit - maxLogit));
-	const total = weights.reduce((sum, weight) => sum + weight, 0);
-	let roll = random() * total;
-	const frames: CarolArchetype[] = ["stormFrame", "cradleFrame", "danceFrame"];
-	for (let index = 0; index < frames.length; index += 1) {
-		roll -= weights[index] as number;
-		if (roll <= 0) {
-			return frames[index] as CarolArchetype;
-		}
-	}
-	return frames[frames.length - 1] as CarolArchetype;
+	return pickByWeights(
+		random,
+		["stormFrame", "cradleFrame", "danceFrame"] as const,
+		softmax(
+			[
+				1.2 * character.calm + character.grandeur,
+				1.5 * character.calm - 0.8 * character.drive + 0.3,
+				1.8 * character.drive,
+			],
+			SOFTMAX_TEMPERATURE,
+		),
+	);
 }
 
 function sampleABars(

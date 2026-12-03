@@ -17,6 +17,7 @@ import {
 	carolBeatsRange,
 	motifTail,
 	resolveMotif,
+	tailBeatsFor,
 	transpose,
 } from "./theory";
 
@@ -43,23 +44,22 @@ function leadMidisIn(
 		.map((event) => (event.kind === "tone" ? event.midi : 0));
 }
 
-function trioMotifMidis(result: CarolResult): number[] {
+function protagonistMotifMidis(result: CarolResult): number[] {
 	return transpose(
 		(CAROLS[result.selection.protagonist] as CarolMotif).offsets,
-		result.tonics.trioLead,
+		result.tonics.middleLead,
 	);
 }
 
 // Either Podhale dialect variant quotes the same carol tail, sized by aBars.
-function tailBeatsFor(result: CarolResult): number {
-	return 4 + Math.round(((result.sections.aBars - 6) * 4) / 6);
-}
-
 function tailQuoteCandidates(result: CarolResult): number[][] {
 	const base = CAROLS[result.selection.repriseTail] as CarolMotif;
 	return [false, true].map((sharp) => {
-		const tail = motifTail(resolveMotif(base.id, sharp), tailBeatsFor(result));
-		return transpose(tail.offsets, result.tonics.stormLead);
+		const tail = motifTail(
+			resolveMotif(base.id, sharp),
+			tailBeatsFor(result.sections.aBars),
+		);
+		return transpose(tail.offsets, result.tonics.outerLead);
 	});
 }
 
@@ -172,7 +172,7 @@ describe("carol composer", () => {
 		expect(tempos.size).toBeGreaterThan(1);
 	});
 
-	test("lays out storm, carol, varied reprise, and tag", () => {
+	test("lays out outer, middle, varied reprise, and tag", () => {
 		for (const seed of SEEDS.slice(0, 10)) {
 			const sections: CarolResult["sections"] = composeCarol(seed).sections;
 			expect(sections.bBars).toBeGreaterThanOrEqual(CAROL_B_BARS_MIN);
@@ -205,16 +205,18 @@ describe("carol composer", () => {
 		expect(mean(hejTempos)).toBeGreaterThan(mean(lulajzeTempos));
 	});
 
-	test("states the full Trio motif verbatim in order", () => {
+	test("states the full protagonist motif verbatim in order", () => {
 		for (const seed of SEEDS) {
 			const result = composeCarol(seed);
 			const { sections } = result;
-			const trioLeads = leadMidisIn(
+			const middleLeads = leadMidisIn(
 				result,
 				sections.aBars * 4,
 				(sections.aBars + sections.bBars) * 4,
 			);
-			expect(hasConsecutiveRun(trioLeads, trioMotifMidis(result))).toBe(true);
+			expect(
+				hasConsecutiveRun(middleLeads, protagonistMotifMidis(result)),
+			).toBe(true);
 		}
 	});
 
@@ -278,25 +280,25 @@ describe("carol composer", () => {
 		}
 	});
 
-	test("keeps the cantabile above the rocking bass in the Trio", () => {
+	test("keeps the middle lead above the middle bass", () => {
 		for (const seed of SEEDS.slice(0, 20)) {
 			const result = composeCarol(seed);
 			const { sections } = result;
-			const trioStart = sections.aBars * 4;
-			const trioEnd = trioStart + sections.bBars * 4;
+			const middleStart = sections.aBars * 4;
+			const middleEnd = middleStart + sections.bBars * 4;
 			const bass = result.events.flatMap((event) =>
 				event.kind === "tone" &&
 				event.voice === "bass" &&
-				event.time >= trioStart &&
-				event.time < trioEnd
+				event.time >= middleStart &&
+				event.time < middleEnd
 					? [event.velocity]
 					: [],
 			);
 			const lead = result.events.flatMap((event) =>
 				event.kind === "tone" &&
 				event.voice === "lead" &&
-				event.time >= trioStart &&
-				event.time < trioEnd
+				event.time >= middleStart &&
+				event.time < middleEnd
 					? [event.velocity]
 					: [],
 			);

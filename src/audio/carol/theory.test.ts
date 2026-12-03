@@ -11,9 +11,8 @@ import {
 	CAROL_TEMPO_MAX,
 	CAROL_TEMPO_MIN,
 	CAROLS,
-	type CarolId,
-	type CarolMotif,
 	carolBeatsRange,
+	characterDistance,
 	modeOf,
 	motifHead,
 	motifTail,
@@ -23,20 +22,6 @@ import {
 	sampleKeys,
 	transpose,
 } from "./theory";
-
-function characterDistance(aId: string, bId: string): number {
-	const a = carolCharacter(
-		(CAROLS as Record<string, CarolMotif>)[aId] as CarolMotif,
-	);
-	const b = carolCharacter(
-		(CAROLS as Record<string, CarolMotif>)[bId] as CarolMotif,
-	);
-	return (
-		Math.abs(a.density - b.density) +
-		Math.abs(a.stepwiseFraction - b.stepwiseFraction) +
-		Math.abs(a.grandeur - b.grandeur)
-	);
-}
 
 describe("carol theory", () => {
 	test("encodes the seven probed incipits verbatim", () => {
@@ -149,8 +134,8 @@ describe("carol theory", () => {
 		for (let seed = 0; seed < 300; seed += 1) {
 			const selection = pickCarols(createRandomSource(seed));
 			const distance = characterDistance(
-				selection.protagonist,
-				selection.contrast,
+				carolCharacter(CAROLS[selection.protagonist]),
+				carolCharacter(CAROLS[selection.contrast]),
 			);
 			distances.push(distance);
 			if (selection.protagonist === "lulajze") {
@@ -172,28 +157,25 @@ describe("carol theory", () => {
 	});
 
 	test("flows a synthetic eighth carol through selection with no table edit", () => {
-		const pool = CAROLS as unknown as Record<string, CarolMotif>;
-		const synthetic: CarolMotif = {
-			beatsPerNote: [2, 2, 2, 2],
-			id: "bogSieRodzi" as CarolId,
-			mode: "minor",
-			offsets: [-7, -5, -3, -7],
-			source: "synthetic long minor lullaby",
+		const catalog = {
+			...CAROLS,
+			syntheticTest: {
+				beatsPerNote: [2, 2, 2, 2],
+				id: "syntheticTest",
+				mode: "minor",
+				offsets: [-7, -5, -3, -7],
+				source: "synthetic long minor lullaby",
+			} as const,
 		};
-		pool.syntheticTest = synthetic;
-		try {
-			const seen = new Set<string>();
-			for (let seed = 0; seed < 300; seed += 1) {
-				const selection = pickCarols(createRandomSource(seed));
-				expect(selection.contrast).not.toBe(selection.protagonist);
-				seen.add(selection.protagonist);
-				seen.add(selection.contrast);
-				seen.add(selection.repriseTail);
-			}
-			expect(seen.has("syntheticTest")).toBe(true);
-		} finally {
-			delete pool.syntheticTest;
+		const seen = new Set<string>();
+		for (let seed = 0; seed < 300; seed += 1) {
+			const selection = pickCarols(createRandomSource(seed), catalog);
+			expect(selection.contrast).not.toBe(selection.protagonist);
+			seen.add(selection.protagonist);
+			seen.add(selection.contrast);
+			seen.add(selection.repriseTail);
 		}
+		expect(seen.has("syntheticTest")).toBe(true);
 	});
 
 	test("is deterministic for the same seed", () => {
