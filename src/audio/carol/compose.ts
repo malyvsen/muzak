@@ -11,13 +11,13 @@ import {
 	type CarolArchetype,
 	type CarolDesign,
 	type CarolKey,
+	type CarolMode,
 	type CarolMotif,
 	type CarolSelection,
 	headBeatsFor,
 	motifHead,
 	motifTail,
 	pickCarols,
-	resolveMotif,
 	sampleDesign,
 	sampleKeys,
 	tailBeatsFor,
@@ -46,6 +46,10 @@ export interface CarolResult extends Composition {
 
 const MAJOR_SCALE_PCS = [0, 2, 4, 5, 7, 9, 11];
 
+// Natural minor plus its leading tone, so stepwise passing tones and raised
+// sevenths both count as diatonic for minor carols.
+const MINOR_SCALE_PCS = [0, 2, 3, 5, 7, 8, 10, 11];
+
 // Notes per bar for the outer figuration: turbulent outer runs every
 // sixteenth, danced outer every eighth, sustained outer every quarter.
 const OUTER_STEPS: Record<CarolArchetype, number> = {
@@ -63,7 +67,6 @@ export function composeCarol(
 	const protagonistMotif = CAROLS[selection.protagonist] as CarolMotif;
 	const character = carolCharacter(protagonistMotif);
 	const key = sampleKeys(random, protagonistMotif.mode, character);
-	const sharpPodhale = random() < 0.5;
 	const design = sampleDesign(random, character);
 	const { aBars, bBars, tagBars, tempo, archetype } = design;
 	const bassLift = subtleLift(random);
@@ -85,10 +88,7 @@ export function composeCarol(
 	const tagStart = aPrimeStart + aBars;
 	const totalBars = tagStart + tagBars;
 	const events: MusicEvent[] = [];
-	const contrastMotif = CAROLS[selection.contrast] as CarolMotif;
-	const tailMotif = resolveMotif(selection.repriseTail, sharpPodhale);
 	const churnBase = deriveChurnBase(character);
-	const runs = deriveRuns(character);
 	const rootCycle = deriveRootCycle(character);
 	const outerVel = deriveOuterVelocities(character);
 	const middleVel = deriveMiddleVelocities(character);
@@ -101,14 +101,22 @@ export function composeCarol(
 		rootCycle,
 		velocity: outerVel.bass,
 	});
-	renderOuterLead(events, 0, aBars, tonics.outerLead, leadLift, contrastMotif, {
-		archetype,
-		headBeats,
-		leadVelocity: outerVel.lead,
-		quoteBar: Math.floor(aBars / 2),
-		quoteVelocity: outerVel.quote,
-		runs,
-	});
+	renderOuterLead(
+		events,
+		0,
+		aBars,
+		tonics.outerLead,
+		leadLift,
+		protagonistMotif,
+		{
+			archetype,
+			headBeats,
+			leadVelocity: outerVel.lead,
+			quoteBar: Math.floor(aBars / 2),
+			quoteVelocity: outerVel.quote,
+			rootCycle,
+		},
+	);
 	renderMiddle(
 		events,
 		bStart,
@@ -137,12 +145,12 @@ export function composeCarol(
 		aBars,
 		tonics.outerLead,
 		leadLift,
-		tailMotif,
+		protagonistMotif,
 		{
 			archetype,
 			leadVelocity: outerVel.lead,
 			quoteVelocity: outerVel.quote,
-			runs,
+			rootCycle,
 			tailBeats,
 		},
 	);
@@ -229,8 +237,8 @@ function renderOuterBass(
 	}
 }
 
-// The outer names the contrast tune without stating it: a short head quote
-// mid-section sized by aBars, scale runs everywhere else. Short motifs fit
+// The outer foreshadows the protagonist: a verbatim head quote mid-section
+// sized by aBars, diminuted head cells everywhere else. Short motifs fit
 // whole heads; long motifs fit only an incipit.
 function renderOuterLead(
 	events: MusicEvent[],
@@ -238,18 +246,19 @@ function renderOuterLead(
 	bars: number,
 	tonic: number,
 	lift: number,
-	quote: CarolMotif,
+	protagonist: CarolMotif,
 	opts: {
 		archetype: CarolArchetype;
 		headBeats: number;
 		leadVelocity: number;
 		quoteBar: number;
 		quoteVelocity: number;
-		runs: { descent: readonly number[]; rebound: readonly number[] };
+		rootCycle: readonly number[];
 	},
 ): void {
-	const head = motifHead(quote, opts.headBeats);
+	const head = motifHead(protagonist, opts.headBeats);
 	const headMidis = transpose(head.offsets, tonic);
+	const cell = protagonistHeadCell(protagonist);
 	for (let bar = 0; bar < bars; bar += 1) {
 		const time = (startBar + bar) * 4;
 		if (bar === opts.quoteBar) {
@@ -263,11 +272,14 @@ function renderOuterLead(
 			);
 			continue;
 		}
+		const line = outerLeadLineFor(opts.archetype, cell, protagonist.mode, {
+			invert: false,
+		});
 		layOuterRun(
 			events,
 			time,
-			tonic,
-			bar % 2 === 0 ? opts.runs.descent : opts.runs.rebound,
+			fitOuterLeadTonic(tonic, opts.rootCycle, bar, line),
+			line,
 			{
 				archetype: opts.archetype,
 				velocity: opts.leadVelocity * lift,
@@ -276,32 +288,36 @@ function renderOuterLead(
 	}
 }
 
-// Reprise keeps the outer figuration in opposite phase, then quotes the
-// tail across its final two bars so the close lands familiar. Short tails
-// fit whole; long 23-43-note tunes fit only their cadence.
+// Reprise answers with the cell inverted, then quotes the protagonist tail
+// across its final two bars so the da capo lands familiar. Short tails fit
+// whole; long 23-43-note tunes fit only their cadence.
 function renderReprise(
 	events: MusicEvent[],
 	startBar: number,
 	bars: number,
 	tonic: number,
 	lift: number,
-	quote: CarolMotif,
+	protagonist: CarolMotif,
 	opts: {
 		archetype: CarolArchetype;
 		leadVelocity: number;
 		quoteVelocity: number;
-		runs: { descent: readonly number[]; rebound: readonly number[] };
+		rootCycle: readonly number[];
 		tailBeats: number;
 	},
 ): void {
-	const tail = motifTail(quote, opts.tailBeats);
+	const tail = motifTail(protagonist, opts.tailBeats);
 	const tailMidis = transpose(tail.offsets, tonic);
+	const cell = protagonistHeadCell(protagonist);
 	for (let bar = 0; bar < bars - 2; bar += 1) {
+		const line = outerLeadLineFor(opts.archetype, cell, protagonist.mode, {
+			invert: true,
+		});
 		layOuterRun(
 			events,
 			(startBar + bar) * 4,
-			tonic,
-			bar % 2 === 0 ? opts.runs.rebound : opts.runs.descent,
+			fitOuterLeadTonic(tonic, opts.rootCycle, bar, line),
+			line,
 			{ archetype: opts.archetype, velocity: opts.leadVelocity * lift },
 		);
 	}
@@ -319,17 +335,21 @@ function layOuterRun(
 	events: MusicEvent[],
 	startTime: number,
 	tonic: number,
-	run: readonly number[],
+	line: readonly number[],
 	opts: { archetype: CarolArchetype; velocity: number },
 ): void {
 	const steps = OUTER_STEPS[opts.archetype];
+	if (line.length !== steps) {
+		throw new Error(
+			`Outer lead line has ${line.length} offsets for ${steps} steps`,
+		);
+	}
 	const duration = outerStepDurationFor(opts.archetype);
 	for (let step = 0; step < steps; step += 1) {
-		const offset = outerRunOffsetAt(opts.archetype, run, step);
 		events.push({
 			duration,
 			kind: "tone",
-			midi: tonic + offset,
+			midi: tonic + (line[step] as number),
 			time: startTime + step * (4 / steps),
 			velocity: clampVelocity(opts.velocity),
 			voice: "lead",
@@ -592,28 +612,6 @@ function deriveChurnBase(character: CarolCharacter): readonly number[] {
 	return [0, 4, 7, 4, 3, 4, 7, 4];
 }
 
-// Run contours sample their stride from meanStep so stepwise tunes run by
-// seconds and leapy tunes by thirds/fourths, staying inside the octave.
-function deriveRuns(character: CarolCharacter): {
-	descent: readonly number[];
-	rebound: readonly number[];
-} {
-	const stride = Math.min(4, Math.max(1, Math.round(character.meanStep)));
-	const descent: number[] = [];
-	for (let index = 0; index < 8; index += 1) {
-		descent.push(Math.max(0, 12 - index * stride));
-	}
-	const rebound: number[] = [];
-	for (let index = 0; index < 4; index += 1) {
-		rebound.push(Math.max(0, 12 - index * stride));
-	}
-	const pivot = rebound[3] as number;
-	for (let index = 1; index <= 4; index += 1) {
-		rebound.push(Math.min(12, pivot + index * stride));
-	}
-	return { descent, rebound };
-}
-
 // Root motion favors dominant drive when drive is high and the
 // i-VI-iv-v nostalgia when calm is high; the opening root stays on the
 // tonic so the loop still closes.
@@ -652,6 +650,126 @@ function deriveMiddleVelocities(character: CarolCharacter): {
 	};
 }
 
+// Head cell for fragmentation: the first notes fitting about one bar,
+// capped at four; long tunes fall back to their first three notes. Fails
+// fast when the motif is empty instead of padding silence into the form.
+function protagonistHeadCell(motif: CarolMotif): readonly number[] {
+	const head = motifHead(motif, 4);
+	if (head.offsets.length >= 2 && head.offsets.length <= 4) {
+		return head.offsets;
+	}
+	if (motif.offsets.length >= 3) {
+		return motif.offsets.slice(0, 3);
+	}
+	throw new Error(`Cannot fragment protagonist motif ${motif.id}`);
+}
+
+// Schumann-style answer: mirror the cell around its first note so the
+// downbeat stays while every interval negates; a unison cell retrogrades.
+function invertHeadCell(cell: readonly number[]): number[] {
+	if (cell.length === 0) {
+		throw new Error("Cannot invert an empty head cell");
+	}
+	const pivot = cell[0] as number;
+	const inverted = cell.map((offset) => 2 * pivot - offset);
+	if (inverted.every((offset, index) => offset === cell[index])) {
+		return [...cell].reverse();
+	}
+	return inverted;
+}
+
+function scalePcsForMode(mode: CarolMode): readonly number[] {
+	return mode === "minor" ? MINOR_SCALE_PCS : MAJOR_SCALE_PCS;
+}
+
+// Nearest scale step from an offset in one direction, for neighbor and
+// passing tones that stay diatonic to the carol's mode.
+function diatonicNeighborOffset(
+	offset: number,
+	direction: 1 | -1,
+	mode: CarolMode,
+): number {
+	const scale = scalePcsForMode(mode);
+	for (const step of [1, 2]) {
+		const candidate = offset + step * direction;
+		if (scale.includes(((candidate % 12) + 12) % 12)) {
+			return candidate;
+		}
+	}
+	return offset + direction;
+}
+
+function passingOffsetBetween(
+	from: number,
+	to: number,
+	mode: CarolMode,
+): number {
+	if (from === to) {
+		return diatonicNeighborOffset(from, 1, mode);
+	}
+	const direction: 1 | -1 = to > from ? 1 : -1;
+	return diatonicNeighborOffset(from, direction, mode);
+}
+
+// Diminution of one head cell to a full bar: quarters stay whole, eighths
+// split each quarter with a passing tone, sixteenths add a lower neighbor.
+function outerLeadLineFor(
+	archetype: CarolArchetype,
+	cell: readonly number[],
+	mode: CarolMode,
+	opts: { invert: boolean },
+): number[] {
+	if (cell.length === 0) {
+		throw new Error("Cannot diminute an empty head cell");
+	}
+	const source = opts.invert ? invertHeadCell(cell) : cell;
+	const structural = [0, 1, 2, 3].map(
+		(index) => source[index % source.length] as number,
+	);
+	if (archetype === "cradleFrame") {
+		return structural;
+	}
+	if (archetype === "danceFrame") {
+		const line: number[] = [];
+		for (let index = 0; index < 4; index += 1) {
+			const current = structural[index] as number;
+			const next = structural[(index + 1) % 4] as number;
+			line.push(current, passingOffsetBetween(current, next, mode));
+		}
+		return line;
+	}
+	const line: number[] = [];
+	for (let index = 0; index < 4; index += 1) {
+		const current = structural[index] as number;
+		const next = structural[(index + 1) % 4] as number;
+		line.push(
+			current,
+			diatonicNeighborOffset(current, -1, mode),
+			current,
+			passingOffsetBetween(current, next, mode),
+		);
+	}
+	return line;
+}
+
+// Bar transposition follows the bass root cycle so the figuration sings
+// over its own harmony, shifting one octave only to stay on the piano.
+function fitOuterLeadTonic(
+	tonic: number,
+	rootCycle: readonly number[],
+	bar: number,
+	line: readonly number[],
+): number {
+	const barTonic = tonic + (rootCycle[bar % rootCycle.length] as number);
+	if (barTonic + Math.max(...line) > 96) {
+		return barTonic - 12;
+	}
+	if (barTonic + Math.min(...line) < 48) {
+		return barTonic + 12;
+	}
+	return barTonic;
+}
+
 // Pitch builders for the outer rhythm scaffolding: pure offsets above the
 // bar root or section tonic so later commits swap sources without touching
 // loops, durations, or event shapes.
@@ -686,17 +804,6 @@ function outerBassOffsetAt(
 		return churnBase[step % churnBase.length] as number;
 	}
 	return churnBase[OUTER_BASS_CRADLE_INDICES[step] as number] as number;
-}
-
-function outerRunOffsetAt(
-	archetype: CarolArchetype,
-	run: readonly number[],
-	step: number,
-): number {
-	if (archetype === "cradleFrame") {
-		return run[(step * 2) % run.length] as number;
-	}
-	return run[step % run.length] as number;
 }
 
 function outerStepDurationFor(archetype: CarolArchetype): number {

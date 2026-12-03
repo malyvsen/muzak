@@ -15,8 +15,9 @@ import {
 	CAROLS,
 	type CarolMotif,
 	carolBeatsRange,
+	headBeatsFor,
+	motifHead,
 	motifTail,
-	resolveMotif,
 	tailBeatsFor,
 	transpose,
 } from "./theory";
@@ -51,16 +52,28 @@ function protagonistMotifMidis(result: CarolResult): number[] {
 	);
 }
 
-// Either Podhale dialect variant quotes the same carol tail, sized by aBars.
-function tailQuoteCandidates(result: CarolResult): number[][] {
-	const base = CAROLS[result.selection.repriseTail] as CarolMotif;
-	return [false, true].map((sharp) => {
-		const tail = motifTail(
-			resolveMotif(base.id, sharp),
-			tailBeatsFor(result.sections.aBars),
-		);
-		return transpose(tail.offsets, result.tonics.outerLead);
-	});
+// The reprise close restates the protagonist tail, sized by aBars.
+function protagonistTailMidis(result: CarolResult): number[] {
+	const motif = CAROLS[result.selection.protagonist] as CarolMotif;
+	const tail = motifTail(motif, tailBeatsFor(result.sections.aBars));
+	return transpose(tail.offsets, result.tonics.outerLead);
+}
+
+// Fragmentation source shared with the composer: first notes fitting one
+// bar, capped at four, falling back to the first three for long tunes.
+function protagonistCellOffsets(result: CarolResult): number[] {
+	const motif = CAROLS[result.selection.protagonist] as CarolMotif;
+	const head = motifHead(motif, 4);
+	if (head.offsets.length >= 2 && head.offsets.length <= 4) {
+		return [...head.offsets];
+	}
+	return [...motif.offsets.slice(0, 3)];
+}
+
+function consecutiveIntervals(offsets: number[]): number[] {
+	return offsets
+		.slice(1)
+		.map((offset, index) => offset - (offsets[index] as number));
 }
 
 function hasConsecutiveRun(haystack: number[], needle: number[]): boolean {
@@ -220,18 +233,69 @@ describe("carol composer", () => {
 		}
 	});
 
-	test("quotes a carol tail across the reprise close", () => {
+	test("quotes the protagonist tail across the reprise close", () => {
 		for (const seed of SEEDS) {
 			const result = composeCarol(seed);
 			const { sections } = result;
 			const tailStart = (sections.aBars * 2 + sections.bBars - 2) * 4;
 			const tailEnd = (sections.aBars * 2 + sections.bBars) * 4;
 			const tailLeads = leadMidisIn(result, tailStart, tailEnd);
-			expect(
-				tailQuoteCandidates(result).some((candidate) =>
-					hasConsecutiveRun(tailLeads, candidate),
-				),
-			).toBe(true);
+			expect(hasConsecutiveRun(tailLeads, protagonistTailMidis(result))).toBe(
+				true,
+			);
+		}
+	});
+
+	test("foreshadows the protagonist head mid-section", () => {
+		for (const seed of SEEDS) {
+			const result = composeCarol(seed);
+			const motif = CAROLS[result.selection.protagonist] as CarolMotif;
+			const head = motifHead(motif, headBeatsFor(result.sections.aBars));
+			const expected = transpose(head.offsets, result.tonics.outerLead);
+			const quoteBar = Math.floor(result.sections.aBars / 2);
+			const quoted = leadMidisIn(result, quoteBar * 4, quoteBar * 4 + 4);
+			expect(hasConsecutiveRun(quoted, expected)).toBe(true);
+		}
+	});
+
+	test("sings protagonist cells through every outer lead bar", () => {
+		for (const seed of SEEDS) {
+			const result = composeCarol(seed);
+			const { archetype, sections } = result;
+			const stepsPerBar =
+				archetype === "stormFrame" ? 16 : archetype === "danceFrame" ? 8 : 4;
+			const stride = stepsPerBar / 4;
+			const cell = protagonistCellOffsets(result);
+			const structural = [0, 1, 2, 3].map(
+				(index) => cell[index % cell.length] as number,
+			);
+			const exposition = consecutiveIntervals(structural);
+			const answer = exposition.map((interval) =>
+				interval === 0 ? 0 : -interval,
+			);
+			const quoteBar = Math.floor(sections.aBars / 2);
+			for (let bar = 0; bar < sections.aBars; bar += 1) {
+				if (bar === quoteBar) {
+					continue;
+				}
+				const midis = leadMidisIn(result, bar * 4, bar * 4 + 4);
+				expect(midis).toHaveLength(stepsPerBar);
+				expect(
+					consecutiveIntervals(
+						midis.filter((_, index) => index % stride === 0),
+					),
+				).toEqual(exposition);
+			}
+			for (let bar = 0; bar < sections.aBars - 2; bar += 1) {
+				const start = (sections.aBars + sections.bBars + bar) * 4;
+				const midis = leadMidisIn(result, start, start + 4);
+				expect(midis).toHaveLength(stepsPerBar);
+				expect(
+					consecutiveIntervals(
+						midis.filter((_, index) => index % stride === 0),
+					),
+				).toEqual(answer);
+			}
 		}
 	});
 
