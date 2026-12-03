@@ -17,9 +17,8 @@ import {
 	scheduledTimes,
 	toSampler,
 } from "./fakeTone";
-import { createSeededRandom } from "./random";
 import type { SampleInstrument } from "./samples";
-import { createRandomSource } from "./sonatina/rng";
+import { createRandomSource, createRng } from "./sonatina/rng";
 import { composeTechno } from "./techno/compose";
 import {
 	buildAmbient,
@@ -525,7 +524,7 @@ describe("voice builders", () => {
 				piano: toSampler(pianoSampler),
 				violin: toSampler(violinSampler),
 			});
-			const { events } = composeAmbientPiece(createSeededRandom(seed));
+			const { events } = composeAmbientPiece(createRng(seed));
 			expect(() => dispatchEvents(voices, events, 0, spb)).not.toThrow();
 			for (const event of events) {
 				if (event.kind !== "tone") {

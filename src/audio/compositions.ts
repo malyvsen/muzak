@@ -3,14 +3,14 @@ import type { GenreId } from "./genres";
 import { composeJazz } from "./jazz/compose";
 import { composeNocturne } from "./nocturne/compose";
 import { composePopPiece } from "./pop/compose";
-import { createSeededRandom, randomSeed } from "./random";
-import { composeSonatina, SONATINA_DEFAULT_SEED } from "./sonatina/compose";
+import { composeSonatina } from "./sonatina/compose";
+import { createRandomSource, createRng, randomSeed } from "./sonatina/rng";
 import { composeTechno } from "./techno/compose";
 
-// "lead" is the upper line (melody or chordal stabs) and "pad" the sustained
-// comp; "bass" is the low line; "trumpet" is the independent jazz lead.
-// Techno colours reuse "pad" for sampled bass and add piano/cello/violin
-// voices so the superset graph can route each sampler by voice.
+// Shared voice vocabulary: bass is the low line, trumpet the jazz lead.
+// Lead is melody in sonatina/nocturne/pop/ambient, comp in jazz, synth stab
+// in techno; pad is sustained comp in ambient/pop but sampled bass in techno.
+// Piano/cello/violin voices are techno sampled colours only.
 export type Voice =
 	| "bass"
 	| "lead"
@@ -46,12 +46,12 @@ export interface Composition {
 // compositionForGenre is the seam where long-form generative composers plug
 // in: every genre composes fresh pieces, never a frozen loop.
 const COMPOSITIONS: Record<GenreId, () => Composition> = {
-	ambient: () => composeAmbientPiece(createSeededRandom(randomSeed())),
-	jazz: () => composeJazz(),
-	nocturne: () => composeNocturne(),
-	pop: () => composePopPiece(Math.floor(Math.random() * 2 ** 31)),
-	sonatina: () => composeSonatina(SONATINA_DEFAULT_SEED),
-	techno: () => composeTechno(),
+	ambient: () => composeAmbientPiece(createRng(randomSeed())),
+	jazz: () => composeJazz(createRandomSource(randomSeed())),
+	nocturne: () => composeNocturne(createRandomSource(randomSeed())),
+	pop: () => composePopPiece(randomSeed()),
+	sonatina: () => composeSonatina(randomSeed()),
+	techno: () => composeTechno(createRandomSource(randomSeed())),
 };
 
 export function compositionForGenre(id: GenreId): Composition {

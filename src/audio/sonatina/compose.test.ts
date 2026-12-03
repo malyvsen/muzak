@@ -1,8 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { compositionForGenre } from "../compositions";
 import {
 	composeSonatina,
-	SONATINA_DEFAULT_SEED,
 	SONATINA_EXPOSITION_BARS,
 	sonatinaBeatsRange,
 } from "./compose";
@@ -16,12 +14,6 @@ describe("composeSonatina", () => {
 			),
 		);
 		expect(pieces.size).toBeGreaterThan(1);
-	});
-
-	test("backs the sonatina entry with the default seed", () => {
-		expect(compositionForGenre("sonatina")).toEqual(
-			composeSonatina(SONATINA_DEFAULT_SEED),
-		);
 	});
 
 	test("varies length within the form's bar math", () => {

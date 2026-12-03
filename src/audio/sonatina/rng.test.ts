@@ -3,10 +3,13 @@ import {
 	createRandomSource,
 	createRng,
 	intBetween,
+	nextChance,
 	nextFloat,
+	nextFloatBetween,
 	nextInt,
 	pick,
 	pickFrom,
+	randomSeed,
 } from "./rng";
 
 function sequence(seed: number, count: number): number[] {
@@ -103,5 +106,51 @@ describe("sonatina rng", () => {
 		}
 		expect(seen).toEqual(new Set([2, 3, 4]));
 		expect(() => intBetween(createRandomSource(1), 2, 1)).toThrow();
+	});
+
+	test("threaded draws stay in bounds", () => {
+		let rng = createRng(7);
+		for (let i = 0; i < 500; i += 1) {
+			const floatStep = nextFloat(rng);
+			rng = floatStep.rng;
+			expect(floatStep.value).toBeGreaterThanOrEqual(0);
+			expect(floatStep.value).toBeLessThan(1);
+			const intStep = nextInt(rng, 60, 91);
+			rng = intStep.rng;
+			expect(intStep.value).toBeGreaterThanOrEqual(60);
+			expect(intStep.value).toBeLessThan(91);
+			const betweenStep = nextFloatBetween(rng, 50, 70);
+			rng = betweenStep.rng;
+			expect(betweenStep.value).toBeGreaterThanOrEqual(50);
+			expect(betweenStep.value).toBeLessThan(70);
+			const pickStep = pick(rng, [10, 20, 30]);
+			rng = pickStep.rng;
+			expect([10, 20, 30]).toContain(pickStep.value);
+			const chanceStep = nextChance(rng, 0.5);
+			rng = chanceStep.rng;
+			expect(typeof chanceStep.value).toBe("boolean");
+		}
+		expect(nextChance(createRng(1), 0).value).toBe(false);
+		expect(nextChance(createRng(1), 1).value).toBe(true);
+	});
+
+	test("randomSeed yields a uint32", () => {
+		for (let i = 0; i < 50; i += 1) {
+			const seed = randomSeed();
+			expect(Number.isInteger(seed)).toBe(true);
+			expect(seed).toBeGreaterThanOrEqual(0);
+			expect(seed).toBeLessThan(4294967296);
+		}
+	});
+
+	test("invalid arguments fail fast", () => {
+		expect(() => nextInt(createRng(1), 5, 5)).toThrow();
+		expect(() => nextInt(createRng(1), 6, 5)).toThrow();
+		expect(() => nextInt(createRng(1), 0.5, 3)).toThrow();
+		expect(() => nextFloatBetween(createRng(1), 3, 3)).toThrow();
+		expect(() => pick(createRng(1), [])).toThrow();
+		expect(() => nextChance(createRng(1), -0.1)).toThrow();
+		expect(() => nextChance(createRng(1), 1.1)).toThrow();
+		expect(() => createRng(Number.NaN)).toThrow();
 	});
 });

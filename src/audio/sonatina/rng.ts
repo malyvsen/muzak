@@ -82,3 +82,32 @@ export function pick<T>(rng: Rng, items: readonly T[]): { rng: Rng; value: T } {
 	const value = items[step.value] as T;
 	return { rng: step.rng, value };
 }
+
+export function nextFloatBetween(
+	rng: Rng,
+	min: number,
+	max: number,
+): { rng: Rng; value: number } {
+	if (!(max > min)) {
+		throw new Error(`float needs max above min: ${min}–${max}`);
+	}
+	const step = nextFloat(rng);
+	return { rng: step.rng, value: min + step.value * (max - min) };
+}
+
+export function nextChance(
+	rng: Rng,
+	probability: number,
+): { rng: Rng; value: boolean } {
+	if (!(probability >= 0 && probability <= 1)) {
+		throw new Error(`chance needs probability in [0, 1]: ${probability}`);
+	}
+	const step = nextFloat(rng);
+	return { rng: step.rng, value: step.value < probability };
+}
+
+// Production entry point: the only Math.random in the audio path. Composer
+// logic takes an injected Rng/RandomSource/seed so tests replay exact sequences.
+export function randomSeed(): number {
+	return Math.floor(Math.random() * 4294967296);
+}

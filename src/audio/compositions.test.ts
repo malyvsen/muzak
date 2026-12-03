@@ -21,14 +21,13 @@ import {
 	nocturneBeatsRange,
 } from "./nocturne/theory";
 import { POP_TEMPO_MAX, POP_TEMPO_MIN, popBeatsRange } from "./pop/theory";
-import { createSeededRandom } from "./random";
 import { coverageGaps, SAMPLE_MAPS, SAMPLE_RANGES } from "./samples";
 import {
 	composeSonatina,
 	SONATINA_EXPOSITION_BARS,
 	sonatinaBeatsRange,
 } from "./sonatina/compose";
-import { createRandomSource } from "./sonatina/rng";
+import { createRandomSource, createRng } from "./sonatina/rng";
 import { diatonicTriadForTonic } from "./sonatina/theory";
 import {
 	TECHNO_TEMPO_MAX,
@@ -408,9 +407,7 @@ describe("generative sonatina", () => {
 const ambientSeeds = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 
 function ambientPieces(): Composition[] {
-	return ambientSeeds.map((seed) =>
-		composeAmbientPiece(createSeededRandom(seed)),
-	);
+	return ambientSeeds.map((seed) => composeAmbientPiece(createRng(seed)));
 }
 
 describe("generative ambient piece", () => {
@@ -426,8 +423,8 @@ describe("generative ambient piece", () => {
 	});
 
 	test("replays the same piece for the same seed", () => {
-		const first = composeAmbientPiece(createSeededRandom(42));
-		const second = composeAmbientPiece(createSeededRandom(42));
+		const first = composeAmbientPiece(createRng(42));
+		const second = composeAmbientPiece(createRng(42));
 		expect(second).toEqual(first);
 	});
 
