@@ -247,7 +247,7 @@ body {
 	color: #200a04;
 }
 
-.master-wrap {
+.volume {
 	width: 64px;
 	display: flex;
 	align-items: center;
@@ -256,7 +256,7 @@ body {
 	padding: 4px 0;
 }
 
-.matrix {
+.volume-matrix {
 	display: grid;
 	grid-template-columns: repeat(4, auto);
 	gap: 7px;
@@ -264,7 +264,7 @@ body {
 	cursor: pointer;
 }
 
-.matrix i {
+.volume-matrix i {
 	width: 6px;
 	height: 6px;
 	display: block;
@@ -276,18 +276,18 @@ body {
 		box-shadow 0.15s ease;
 }
 
-.matrix i.lit {
+.volume-matrix i.lit {
 	background: #2fffc4;
 	box-shadow:
 		0 0 10px #2fffc4,
 		0 0 3px #2fffc4;
 }
 
-.matrix:focus {
+.volume-matrix:focus {
 	outline: none;
 }
 
-.matrix:focus-visible {
+.volume-matrix:focus-visible {
 	outline: 2px solid #2fffc4;
 	outline-offset: 4px;
 }

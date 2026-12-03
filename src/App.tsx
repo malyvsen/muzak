@@ -3,6 +3,7 @@ import type {
 	CSSProperties,
 	KeyboardEvent as ReactKeyboardEvent,
 	MouseEvent as ReactMouseEvent,
+	ReactNode,
 	PointerEvent as ReactPointerEvent,
 } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -18,10 +19,9 @@ import {
 	clampVolume,
 	litDotCount,
 	VOLUME_COLS,
-	VOLUME_DOTS,
 	VOLUME_ROWS,
+	VOLUME_STEP,
 	volumeFromFractions,
-	volumeStep,
 } from "./volume";
 
 export function App() {
@@ -134,7 +134,7 @@ export function App() {
 	const dragWindow = (event: ReactMouseEvent<HTMLDivElement>) => {
 		if (
 			event.target instanceof HTMLElement &&
-			event.target.closest("button, input, [role='slider']") !== null
+			event.target.closest("button, [role='slider']") !== null
 		) {
 			return;
 		}
@@ -190,7 +190,7 @@ export function App() {
 							∨
 						</button>
 					</div>
-					<div className="master-wrap">
+					<div className="volume">
 						<VolumeMatrix onChange={changeVolume} volume={volume} />
 					</div>
 					<button
@@ -230,20 +230,6 @@ type VolumeMatrixProps = {
 function VolumeMatrix({ volume, onChange }: VolumeMatrixProps) {
 	const dragging = useRef(false);
 	const lit = litDotCount(volume);
-	const step = volumeStep();
-	const dots = Array.from({ length: VOLUME_DOTS }, (_, index) => {
-		const row = VOLUME_ROWS - 1 - Math.floor(index / VOLUME_COLS);
-		const col = index % VOLUME_COLS;
-		const pos = row * VOLUME_COLS + col;
-		return (
-			<i
-				aria-hidden="true"
-				className={pos < lit ? "lit" : undefined}
-				data-pos={pos}
-				key={pos}
-			/>
-		);
-	});
 
 	const setFromClient = (
 		element: HTMLDivElement,
@@ -265,10 +251,10 @@ function VolumeMatrix({ volume, onChange }: VolumeMatrixProps) {
 	const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
 		if (event.key === "ArrowUp" || event.key === "ArrowRight") {
 			event.preventDefault();
-			onChange(clampVolume(volume + step));
+			onChange(clampVolume(volume + VOLUME_STEP));
 		} else if (event.key === "ArrowDown" || event.key === "ArrowLeft") {
 			event.preventDefault();
-			onChange(clampVolume(volume - step));
+			onChange(clampVolume(volume - VOLUME_STEP));
 		} else if (event.key === "Home") {
 			event.preventDefault();
 			onChange(0);
@@ -278,6 +264,20 @@ function VolumeMatrix({ volume, onChange }: VolumeMatrixProps) {
 		}
 	};
 
+	const dots: ReactNode[] = [];
+	for (let row = VOLUME_ROWS - 1; row >= 0; row -= 1) {
+		for (let col = 0; col < VOLUME_COLS; col += 1) {
+			const pos = row * VOLUME_COLS + col;
+			dots.push(
+				<i
+					aria-hidden="true"
+					className={pos < lit ? "lit" : undefined}
+					key={pos}
+				/>,
+			);
+		}
+	}
+
 	return (
 		<div
 			aria-label="Master volume"
@@ -285,7 +285,7 @@ function VolumeMatrix({ volume, onChange }: VolumeMatrixProps) {
 			aria-valuemax={100}
 			aria-valuemin={0}
 			aria-valuenow={volume}
-			className="matrix"
+			className="volume-matrix"
 			onKeyDown={handleKeyDown}
 			onPointerCancel={() => {
 				dragging.current = false;
