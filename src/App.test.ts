@@ -92,14 +92,14 @@ describe("genre pixel", () => {
 
 	test("stays solid orange when paused", () => {
 		expect(cssRule(".pixels i")).toMatch(/#3a3a3a/);
-		const lit = cssRule(".pixels i.on");
-		expect(lit).toMatch(/background\s*:\s*var\(--accent\)/);
-		expect(lit).not.toMatch(/animation/);
-		expect(lit).not.toMatch(/blink/);
+		expect(cssRule(".pixels i.on")).toMatch(/background\s*:\s*var\(--accent\)/);
+		const paused = cssRule(".paused .pixels i.on");
+		expect(paused).toMatch(/animation\s*:\s*none/);
+		expect(paused).not.toMatch(/blink/);
 	});
 
 	test("blinks while playing", () => {
-		expect(cssRule(".stage:not(.paused) .pixels i.on")).toMatch(
+		expect(cssRule(".pixels i.on")).toMatch(
 			/animation\s*:\s*blink 1\.1s steps\(2\) infinite/,
 		);
 		const css = readFileSync(new URL("./App.css", import.meta.url), "utf8");
