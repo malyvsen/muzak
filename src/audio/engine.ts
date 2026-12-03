@@ -76,6 +76,7 @@ const GENRE_VOICES: Record<GenreId, GenreVoices> = {
 	},
 	nocturne: {
 		build: (ctx, samplers) => buildPiano(ctx, samplers.piano),
+		chain: {},
 		samplers: ["piano"],
 	},
 	pop: {

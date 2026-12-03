@@ -17,6 +17,7 @@ import {
 	scheduledTimes,
 	toSampler,
 } from "./fakeTone";
+import { composeNocturne } from "./nocturne/compose";
 import type { SampleInstrument } from "./samples";
 import { createRandomSource, createRng } from "./sonatina/rng";
 import { composeTechno } from "./techno/compose";
@@ -143,6 +144,25 @@ describe("voice builders", () => {
 			(node) => node.gain.value,
 		);
 		expect(trims).toContainEqual(expect.closeTo(1, 5));
+	});
+
+	test("consecutive nocturnes chain without mono violations", () => {
+		const first = composeNocturne(createRandomSource(1));
+		const second = composeNocturne(createRandomSource(2));
+		expect(second.events).not.toEqual(first.events);
+		const voices = buildPiano(ctx, toSampler(pianoSampler));
+		const spbA = 60 / first.tempo;
+		const spbB = 60 / second.tempo;
+		expect(() => {
+			dispatchEvents(voices, first.events, 0, spbA);
+			dispatchEvents(voices, second.events, first.beats * spbA, spbB);
+		}).not.toThrow();
+		for (const kind of MONO_KINDS) {
+			for (const times of scheduledTimes(toneFakes.nodes, kind)) {
+				expect(times).toEqual([...times].sort((a, b) => a - b));
+			}
+		}
+		voices.dispose();
 	});
 
 	test("sonatina bass and lead reach piano and violin", () => {
