@@ -261,7 +261,6 @@ function writeTrumpet(
 	for (let chorus = 0; chorus < chorusCount; chorus += 1) {
 		const chorusStartBar = introBars + chorus * formLength;
 		const isSolo = chorus > 0 && chorus < chorusCount - 1;
-		const isFinalSolo = isSolo && chorus === chorusCount - 2;
 		if (!isSolo) {
 			writeHeadChorus(
 				events,
@@ -279,8 +278,9 @@ function writeTrumpet(
 				allBars,
 				chorusStartBar,
 				formLength,
-				isFinalSolo,
+				soloRole(chorus, chorusCount),
 				balance,
+				motive,
 			);
 		}
 	}
@@ -425,23 +425,80 @@ function composeHeadMotive(rng: RandomSource): HeadMotive {
 	return { degrees, offsets };
 }
 
+// One story across the solo choruses: the first stays close to the head
+// motive (sparse, mid-register, mostly chord tones), later choruses develop
+// it (denser, higher, more chromatic), the final peaks, then leaves a
+// breath bar so the head-out return lands.
+type SoloRole = "first" | "middle" | "final";
+
+function soloRole(chorus: number, chorusCount: number): SoloRole {
+	if (chorus === 1 && chorus < chorusCount - 2) {
+		return "first";
+	}
+	if (chorus === chorusCount - 2 && chorus > 1) {
+		return "final";
+	}
+	return "middle";
+}
+
+interface SoloVoice {
+	center: number;
+	enclosureRate: number;
+	passingRate: number;
+	restRate: number;
+	velocity: number;
+}
+
+function soloVoice(role: SoloRole): SoloVoice {
+	if (role === "first") {
+		return {
+			center: HEAD_CENTER,
+			enclosureRate: 0.08,
+			passingRate: 0.03,
+			restRate: 0.3,
+			velocity: 0.6,
+		};
+	}
+	if (role === "final") {
+		return {
+			center: CLIMAX_CENTER,
+			enclosureRate: 0.3,
+			passingRate: 0.15,
+			restRate: 0.06,
+			velocity: 0.66,
+		};
+	}
+	return {
+		center: SOLO_CENTER,
+		enclosureRate: 0.2,
+		passingRate: 0.1,
+		restRate: 0.16,
+		velocity: 0.6,
+	};
+}
+
 function writeSoloChorus(
 	rng: RandomSource,
 	events: MusicEvent[],
 	allBars: ChordSymbol[],
 	chorusStartBar: number,
 	formLength: number,
-	climax: boolean,
+	role: SoloRole,
 	balance: JazzBalance,
+	motive: HeadMotive,
 ): void {
-	const center = climax ? CLIMAX_CENTER : SOLO_CENTER;
+	const voice = soloVoice(role);
+	// The final solo leaves its turnaround bar empty: a breath before the
+	// head-out, and room for the rhythm-section turnaround figure.
+	const soloBars = role === "final" ? formLength - 1 : formLength;
 	let bar = 0;
-	while (bar < formLength) {
-		const phraseLen = Math.min(formLength - bar, intBetween(rng, 2, 4));
+	let motiveIndex = 0;
+	while (bar < soloBars) {
+		const phraseLen = Math.min(soloBars - bar, intBetween(rng, 2, 4));
 		let beat = (chorusStartBar + bar) * 4;
 		const phraseEnd = beat + phraseLen * 4;
 		while (beat < phraseEnd - 0.25) {
-			if (rng() < (climax ? 0.08 : 0.16)) {
+			if (rng() < voice.restRate) {
 				beat += 0.5;
 				continue;
 			}
@@ -450,7 +507,17 @@ function writeSoloChorus(
 			if (chord === undefined) {
 				break;
 			}
-			const midi = pickSoloNote(rng, chord, center);
+			let midi: number;
+			if (role === "first" && rng() < 0.4) {
+				const degree = motive.degrees[motiveIndex % motive.degrees.length];
+				if (degree === undefined) {
+					throw new Error("Head motive has no degrees");
+				}
+				motiveIndex += 1;
+				midi = realizeMotiveNote(chord, degree, voice.center);
+			} else {
+				midi = pickSoloNote(rng, chord, voice.center, voice);
+			}
 			const held = rng() < 0.1;
 			const step = rng() < 0.7 ? 0.5 : 1;
 			events.push({
@@ -458,7 +525,7 @@ function writeSoloChorus(
 				kind: "tone",
 				midi,
 				time: swingTime(beat),
-				velocity: clampVelocity((climax ? 0.66 : 0.6) * balance.trumpet),
+				velocity: clampVelocity(voice.velocity * balance.trumpet),
 				voice: "trumpet",
 			});
 			beat += held ? 1 : step;
@@ -487,16 +554,17 @@ function pickSoloNote(
 	rng: RandomSource,
 	chord: ChordSymbol,
 	center: number,
+	color: { enclosureRate: number; passingRate: number },
 ): number {
 	const target = pickChordTone(rng, chord, center);
 	const roll = rng();
-	if (roll < 0.2) {
+	if (roll < color.enclosureRate) {
 		const enclosure = target + (rng() < 0.5 ? 1 : -1);
 		if (enclosure >= TRUMPET_LOW && enclosure <= TRUMPET_HIGH) {
 			return enclosure;
 		}
 	}
-	if (roll < 0.3) {
+	if (roll < color.enclosureRate + color.passingRate) {
 		const passing = target + pickFrom(rng, [2, -2]);
 		if (passing >= TRUMPET_LOW && passing <= TRUMPET_HIGH) {
 			return passing;

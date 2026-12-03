@@ -23,6 +23,12 @@ const SEEDS = [
 	1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
 ];
 
+const ARC_SEEDS = [
+	1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
+	23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41,
+	42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60,
+];
+
 describe("jazz head motive", () => {
 	test("is deterministic per seed and varies across seeds", () => {
 		expect(composeJazz(3)).toEqual(composeJazz(3));
@@ -109,5 +115,69 @@ describe("jazz head motive", () => {
 			// Reprise is varied, never note-identical.
 			expect(headOut).not.toEqual(headIn);
 		}
+	});
+});
+
+describe("jazz solo arc", () => {
+	test("rises from statement to peak across the solo choruses", () => {
+		const densities: { first: number; final: number }[] = [];
+		const registers: { first: number; final: number }[] = [];
+		for (const seed of ARC_SEEDS) {
+			const piece = composeJazz(seed);
+			const { events, sections } = piece;
+			if (sections.chorusCount !== 4) {
+				continue;
+			}
+			const firstStart = (sections.introBars + sections.formLength) * 4;
+			const finalStart = (sections.introBars + 2 * sections.formLength) * 4;
+			const chorusBeats = sections.formLength * 4;
+			const first = trumpetNotes(events, firstStart, firstStart + chorusBeats);
+			const final = trumpetNotes(events, finalStart, finalStart + chorusBeats);
+			expect(first.length).toBeGreaterThan(0);
+			expect(final.length).toBeGreaterThan(0);
+			densities.push({
+				final: final.length / sections.formLength,
+				first: first.length / sections.formLength,
+			});
+			const mean = (notes: { midi: number }[]): number =>
+				notes.reduce((sum, note) => sum + note.midi, 0) / notes.length;
+			registers.push({ final: mean(final), first: mean(first) });
+		}
+		expect(densities.length).toBeGreaterThanOrEqual(3);
+		const mean = (values: number[]): number =>
+			values.reduce((sum, value) => sum + value, 0) / values.length;
+		const firstDensity = mean(densities.map((entry) => entry.first));
+		const finalDensity = mean(densities.map((entry) => entry.final));
+		expect(finalDensity).toBeGreaterThan(firstDensity * 1.1);
+		const firstRegister = mean(registers.map((entry) => entry.first));
+		const finalRegister = mean(registers.map((entry) => entry.final));
+		expect(finalRegister - firstRegister).toBeGreaterThanOrEqual(2);
+	});
+
+	test("leaves a breath bar before the head-out return", () => {
+		let checked = 0;
+		for (const seed of ARC_SEEDS) {
+			const piece = composeJazz(seed);
+			const { events, sections } = piece;
+			if (sections.chorusCount !== 4) {
+				continue;
+			}
+			const finalStart = (sections.introBars + 2 * sections.formLength) * 4;
+			const chorusBeats = sections.formLength * 4;
+			const closing = trumpetNotes(
+				events,
+				finalStart + chorusBeats - 4,
+				finalStart + chorusBeats,
+			);
+			expect(closing).toHaveLength(0);
+			const peak = trumpetNotes(
+				events,
+				finalStart + chorusBeats / 2 - 8,
+				finalStart + chorusBeats / 2 + 8,
+			);
+			expect(peak.length).toBeGreaterThan(0);
+			checked += 1;
+		}
+		expect(checked).toBeGreaterThanOrEqual(3);
 	});
 });
