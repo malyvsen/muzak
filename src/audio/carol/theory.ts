@@ -2,8 +2,8 @@
 // is semitone offsets from its own local tonic so a piece can re-tonicize
 // per seed. Sources normalized from spiewnik prints and letter-string
 // transcriptions; transpose by adding a constant to every offset.
-import { pickFrom, type RandomSource } from "../rng";
-import { carolCharacter } from "./character";
+import { intBetween, pickFrom, type RandomSource } from "../rng";
+import { type CarolCharacter, carolCharacter } from "./character";
 
 export type CarolId =
 	| "bogSieRodzi"
@@ -257,17 +257,128 @@ export const CAROL_KEYS: readonly CarolKey[] = [
 
 // Single-tempo emulation of two tempi: storm figuration is 16th-note
 // churn at the same BPM where the Trio sings in half/whole notes.
-export const CAROL_TEMPO_MIN = 112;
-export const CAROL_TEMPO_MAX = 138;
+export const CAROL_TEMPO_MIN = 100;
+export const CAROL_TEMPO_MAX = 144;
 
-export const CAROL_A_BARS_MIN = 8;
+export const CAROL_A_BARS_MIN = 6;
 export const CAROL_A_BARS_MAX = 12;
-export const CAROL_B_BARS = 8;
+export const CAROL_B_BARS_MIN = 6;
+export const CAROL_B_BARS_MAX = 10;
 export const CAROL_TAG_BARS_MIN = 2;
 export const CAROL_TAG_BARS_MAX = 4;
 
 export function carolBeatsRange(): { max: number; min: number } {
-	const minBars = CAROL_A_BARS_MIN * 2 + CAROL_B_BARS + CAROL_TAG_BARS_MIN;
-	const maxBars = CAROL_A_BARS_MAX * 2 + CAROL_B_BARS + CAROL_TAG_BARS_MAX;
+	const minBars = CAROL_A_BARS_MIN * 2 + CAROL_B_BARS_MIN + CAROL_TAG_BARS_MIN;
+	const maxBars = CAROL_A_BARS_MAX * 2 + CAROL_B_BARS_MAX + CAROL_TAG_BARS_MAX;
 	return { max: maxBars * 4, min: minBars * 4 };
+}
+
+export type CarolArchetype = "stormFrame" | "cradleFrame" | "danceFrame";
+
+export interface CarolDesign {
+	aBars: number;
+	archetype: CarolArchetype;
+	bBars: number;
+	tagBars: number;
+	tempo: number;
+}
+
+// Chopin step 2 in code: imagine the opposite affect, choose the frame it
+// needs. Lullaby calm plus grandeur favors a turbulent stormFrame; high
+// drive favors a danceFrame; calm without grandeur favors a sustained
+// cradleFrame. Temperature keeps every frame reachable for every carol.
+export function sampleDesign(
+	random: RandomSource,
+	character: CarolCharacter,
+): CarolDesign {
+	const archetype = sampleArchetype(random, character);
+	const aBars = sampleABars(random, character.totalBeats, archetype);
+	const bBars = sampleBBars(random, character.totalBeats, archetype);
+	const tagBars = sampleTagBars(random, character.grandeur, archetype);
+	const tempo = sampleTempo(random, character.drive, archetype);
+	return { aBars, archetype, bBars, tagBars, tempo };
+}
+
+function sampleArchetype(
+	random: RandomSource,
+	character: CarolCharacter,
+): CarolArchetype {
+	const storm = 1.2 * character.calm + character.grandeur;
+	const cradle = 1.5 * character.calm - 0.8 * character.drive + 0.3;
+	const dance = 1.8 * character.drive;
+	const temperature = 0.8;
+	const logits = [storm, cradle, dance].map((logit) => logit / temperature);
+	const maxLogit = Math.max(...logits);
+	const weights = logits.map((logit) => Math.exp(logit - maxLogit));
+	const total = weights.reduce((sum, weight) => sum + weight, 0);
+	let roll = random() * total;
+	const frames: CarolArchetype[] = ["stormFrame", "cradleFrame", "danceFrame"];
+	for (let index = 0; index < frames.length; index += 1) {
+		roll -= weights[index] as number;
+		if (roll <= 0) {
+			return frames[index] as CarolArchetype;
+		}
+	}
+	return frames[frames.length - 1] as CarolArchetype;
+}
+
+function sampleABars(
+	random: RandomSource,
+	totalBeats: number,
+	archetype: CarolArchetype,
+): number {
+	let low = totalBeats <= 8 ? CAROL_A_BARS_MIN : totalBeats >= 20 ? 8 : 7;
+	let high = totalBeats <= 8 ? 8 : totalBeats >= 20 ? CAROL_A_BARS_MAX : 11;
+	if (archetype === "stormFrame") {
+		low = Math.min(high, low + 1);
+	}
+	if (archetype === "danceFrame") {
+		high = Math.max(low, high - 1);
+	}
+	return intBetween(random, low, high);
+}
+
+function sampleBBars(
+	random: RandomSource,
+	totalBeats: number,
+	archetype: CarolArchetype,
+): number {
+	const minFit = Math.ceil(totalBeats / 4);
+	const low = Math.max(minFit, CAROL_B_BARS_MIN);
+	let high = Math.min(CAROL_B_BARS_MAX, low + 2);
+	if (archetype === "cradleFrame") {
+		high = Math.max(low, high - 1);
+	}
+	return intBetween(random, low, high);
+}
+
+function sampleTagBars(
+	random: RandomSource,
+	grandeur: number,
+	archetype: CarolArchetype,
+): number {
+	const roll = random();
+	let base = roll < grandeur * 0.5 ? 4 : roll < grandeur ? 3 : 2;
+	if (archetype === "stormFrame" && base < 4 && random() < 0.3) {
+		base += 1;
+	}
+	if (archetype === "danceFrame" && base > 2 && random() < 0.3) {
+		base -= 1;
+	}
+	return Math.min(CAROL_TAG_BARS_MAX, Math.max(CAROL_TAG_BARS_MIN, base));
+}
+
+function sampleTempo(
+	random: RandomSource,
+	drive: number,
+	archetype: CarolArchetype,
+): number {
+	let base = Math.round(100 + 40 * drive + (random() * 8 - 4));
+	if (archetype === "danceFrame") {
+		base += 4;
+	}
+	if (archetype === "cradleFrame") {
+		base -= 4;
+	}
+	return Math.min(CAROL_TEMPO_MAX, Math.max(CAROL_TEMPO_MIN, base));
 }

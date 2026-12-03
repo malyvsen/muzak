@@ -6,7 +6,8 @@ import { type CarolResult, composeCarol } from "./compose";
 import {
 	CAROL_A_BARS_MAX,
 	CAROL_A_BARS_MIN,
-	CAROL_B_BARS,
+	CAROL_B_BARS_MAX,
+	CAROL_B_BARS_MIN,
 	CAROL_TAG_BARS_MAX,
 	CAROL_TAG_BARS_MIN,
 	CAROL_TEMPO_MAX,
@@ -90,7 +91,14 @@ function checkCarol(result: CarolResult): void {
 	expect(tempo).toBeLessThanOrEqual(CAROL_TEMPO_MAX);
 	expect(sections.aBars).toBeGreaterThanOrEqual(CAROL_A_BARS_MIN);
 	expect(sections.aBars).toBeLessThanOrEqual(CAROL_A_BARS_MAX);
-	expect(sections.bBars).toBe(CAROL_B_BARS);
+	expect(sections.bBars).toBeGreaterThanOrEqual(CAROL_B_BARS_MIN);
+	expect(sections.bBars).toBeLessThanOrEqual(CAROL_B_BARS_MAX);
+	const protagonistMotif = CAROLS[result.selection.protagonist] as CarolMotif;
+	const totalBeats = protagonistMotif.beatsPerNote.reduce(
+		(sum, beats) => sum + beats,
+		0,
+	);
+	expect(sections.bBars * 4).toBeGreaterThanOrEqual(totalBeats);
 	expect(sections.aPrimeBars).toBe(sections.aBars);
 	expect(sections.tagBars).toBeGreaterThanOrEqual(CAROL_TAG_BARS_MIN);
 	expect(sections.tagBars).toBeLessThanOrEqual(CAROL_TAG_BARS_MAX);
@@ -161,9 +169,34 @@ describe("carol composer", () => {
 	test("lays out storm, carol, varied reprise, and tag", () => {
 		for (const seed of SEEDS.slice(0, 10)) {
 			const sections: CarolResult["sections"] = composeCarol(seed).sections;
-			expect(sections.bBars).toBe(8);
+			expect(sections.bBars).toBeGreaterThanOrEqual(CAROL_B_BARS_MIN);
+			expect(sections.bBars).toBeLessThanOrEqual(CAROL_B_BARS_MAX);
 			expect(sections.aPrimeBars).toBe(sections.aBars);
 		}
+	});
+
+	test("derives faster tempo from a dance protagonist than a lullaby", () => {
+		const hejTempos: number[] = [];
+		const lulajzeTempos: number[] = [];
+		for (const seed of SEEDS) {
+			hejTempos.push(
+				composeCarol(seed, {
+					contrast: "przybiezeli",
+					protagonist: "hejWDzien",
+					repriseTail: "lulajze",
+				}).tempo,
+			);
+			lulajzeTempos.push(
+				composeCarol(seed, {
+					contrast: "hejWDzien",
+					protagonist: "lulajze",
+					repriseTail: "hejWDzien",
+				}).tempo,
+			);
+		}
+		const mean = (values: number[]) =>
+			values.reduce((sum, v) => sum + v, 0) / values.length;
+		expect(mean(hejTempos)).toBeGreaterThan(mean(lulajzeTempos));
 	});
 
 	test("states the full Trio motif verbatim in order", () => {

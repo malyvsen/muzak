@@ -6,21 +6,16 @@ import {
 } from "../compositions";
 import {
 	createRandomSource,
-	intBetween,
 	pickFrom,
 	type RandomSource,
 	randomSeed,
 } from "../rng";
+import { carolCharacter } from "./character";
 import {
-	CAROL_A_BARS_MAX,
-	CAROL_A_BARS_MIN,
-	CAROL_B_BARS,
 	CAROL_KEYS,
-	CAROL_TAG_BARS_MAX,
-	CAROL_TAG_BARS_MIN,
-	CAROL_TEMPO_MAX,
-	CAROL_TEMPO_MIN,
 	CAROLS,
+	type CarolArchetype,
+	type CarolDesign,
 	type CarolKey,
 	type CarolMotif,
 	type CarolSelection,
@@ -28,10 +23,13 @@ import {
 	motifTail,
 	pickCarols,
 	resolveMotif,
+	sampleDesign,
 	transpose,
 } from "./theory";
 
 export interface CarolResult extends Composition {
+	archetype: CarolArchetype;
+	design: CarolDesign;
 	key: CarolKey;
 	sections: {
 		aBars: number;
@@ -75,15 +73,17 @@ const STORM_REBOUND = [12, 10, 8, 7, 5, 7, 8, 10];
 
 const MAJOR_SCALE_PCS = [0, 2, 4, 5, 7, 9, 11];
 
-export function composeCarol(seed: number = randomSeed()): CarolResult {
+export function composeCarol(
+	seed: number = randomSeed(),
+	selectionOverride?: CarolSelection,
+): CarolResult {
 	const random = createRandomSource(seed);
 	const key = pickFrom(random, CAROL_KEYS);
-	const selection = pickCarols(random);
+	const selection = selectionOverride ?? pickCarols(random);
 	const sharpPodhale = random() < 0.5;
-	const tempo = intBetween(random, CAROL_TEMPO_MIN, CAROL_TEMPO_MAX);
-	const aBars = intBetween(random, CAROL_A_BARS_MIN, CAROL_A_BARS_MAX);
-	const bBars = CAROL_B_BARS;
-	const tagBars = intBetween(random, CAROL_TAG_BARS_MIN, CAROL_TAG_BARS_MAX);
+	const protagonistMotif = CAROLS[selection.protagonist] as CarolMotif;
+	const design = sampleDesign(random, carolCharacter(protagonistMotif));
+	const { aBars, bBars, tagBars, tempo } = design;
 	const bassLift = subtleLift(random);
 	const leadLift = subtleLift(random);
 	const tonics: CarolResult["tonics"] = {
@@ -118,6 +118,7 @@ export function composeCarol(seed: number = randomSeed()): CarolResult {
 	renderTrio(
 		events,
 		bStart,
+		bBars,
 		CAROLS[selection.protagonist] as CarolMotif,
 		tonics,
 		{ bassLift, leadLift },
@@ -134,7 +135,9 @@ export function composeCarol(seed: number = randomSeed()): CarolResult {
 	);
 	renderTag(events, tagStart, tagBars, tonics, { bassLift, leadLift });
 	return {
+		archetype: design.archetype,
 		beats: totalBars * 4,
+		design,
 		events: orderEventsByTime(events),
 		key,
 		sections,
@@ -287,15 +290,16 @@ function layMotif(
 function renderTrio(
 	events: MusicEvent[],
 	startBar: number,
+	bBars: number,
 	motif: CarolMotif,
 	tonics: CarolResult["tonics"],
 	lifts: { bassLift: number; leadLift: number },
 	random: RandomSource,
 ): void {
 	const start = startBar * 4;
-	const end = start + CAROL_B_BARS * 4;
+	const end = start + bBars * 4;
 	const breathStart = end - 4;
-	for (let bar = 0; bar < CAROL_B_BARS; bar += 1) {
+	for (let bar = 0; bar < bBars; bar += 1) {
 		for (let quarter = 0; quarter < 4; quarter += 1) {
 			events.push({
 				duration: 0.9,

@@ -4,7 +4,8 @@ import { carolCharacter } from "./character";
 import {
 	CAROL_A_BARS_MAX,
 	CAROL_A_BARS_MIN,
-	CAROL_B_BARS,
+	CAROL_B_BARS_MAX,
+	CAROL_B_BARS_MIN,
 	CAROL_KEYS,
 	CAROL_TAG_BARS_MAX,
 	CAROL_TAG_BARS_MIN,
@@ -19,6 +20,7 @@ import {
 	motifTail,
 	pickCarols,
 	resolveMotif,
+	sampleDesign,
 	transpose,
 } from "./theory";
 
@@ -211,12 +213,57 @@ describe("carol theory", () => {
 		}
 	});
 
-	test("bounds tempo and bar-aligned beats", () => {
-		expect(CAROL_TEMPO_MIN).toBe(112);
-		expect(CAROL_TEMPO_MAX).toBe(138);
+	test("derives bars and tempo from protagonist character", () => {
+		const hejTempos: number[] = [];
+		const lulajzeTempos: number[] = [];
+		const hejABars: number[] = [];
+		const cichaABars: number[] = [];
+		const archetypesByCarol = new Map<string, Set<string>>();
+		for (const [id, motif] of Object.entries(CAROLS)) {
+			archetypesByCarol.set(id, new Set());
+			for (let seed = 0; seed < 100; seed += 1) {
+				const design = sampleDesign(
+					createRandomSource(seed * 31 + id.length),
+					carolCharacter(motif),
+				);
+				expect(design.aBars).toBeGreaterThanOrEqual(CAROL_A_BARS_MIN);
+				expect(design.aBars).toBeLessThanOrEqual(CAROL_A_BARS_MAX);
+				expect(design.bBars).toBeGreaterThanOrEqual(CAROL_B_BARS_MIN);
+				expect(design.bBars).toBeLessThanOrEqual(CAROL_B_BARS_MAX);
+				expect(design.tagBars).toBeGreaterThanOrEqual(CAROL_TAG_BARS_MIN);
+				expect(design.tagBars).toBeLessThanOrEqual(CAROL_TAG_BARS_MAX);
+				expect(design.tempo).toBeGreaterThanOrEqual(CAROL_TEMPO_MIN);
+				expect(design.tempo).toBeLessThanOrEqual(CAROL_TEMPO_MAX);
+				expect(design.bBars * 4).toBeGreaterThanOrEqual(
+					motif.beatsPerNote.reduce((sum, beats) => sum + beats, 0),
+				);
+				archetypesByCarol.get(id)?.add(design.archetype);
+				if (id === "hejWDzien") {
+					hejTempos.push(design.tempo);
+					hejABars.push(design.aBars);
+				}
+				if (id === "lulajze") {
+					lulajzeTempos.push(design.tempo);
+				}
+				if (id === "cichaNoc") {
+					cichaABars.push(design.aBars);
+				}
+			}
+		}
+		const mean = (values: number[]) =>
+			values.reduce((sum, v) => sum + v, 0) / values.length;
+		expect(mean(hejTempos)).toBeGreaterThan(mean(lulajzeTempos));
+		expect(mean(hejABars)).toBeLessThan(mean(cichaABars));
+		for (const archetypes of archetypesByCarol.values()) {
+			expect(archetypes.has("stormFrame")).toBe(true);
+			expect(archetypes.has("cradleFrame")).toBe(true);
+			expect(archetypes.has("danceFrame")).toBe(true);
+		}
 		const range = carolBeatsRange();
-		const minBars = CAROL_A_BARS_MIN * 2 + CAROL_B_BARS + CAROL_TAG_BARS_MIN;
-		const maxBars = CAROL_A_BARS_MAX * 2 + CAROL_B_BARS + CAROL_TAG_BARS_MAX;
+		const minBars =
+			CAROL_A_BARS_MIN * 2 + CAROL_B_BARS_MIN + CAROL_TAG_BARS_MIN;
+		const maxBars =
+			CAROL_A_BARS_MAX * 2 + CAROL_B_BARS_MAX + CAROL_TAG_BARS_MAX;
 		expect(range).toEqual({ max: maxBars * 4, min: minBars * 4 });
 		expect(range.min % 4).toBe(0);
 		expect(range.max % 4).toBe(0);
