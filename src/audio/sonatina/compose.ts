@@ -1,6 +1,13 @@
 import type { Composition, MusicEvent } from "../compositions";
+import {
+	createRng,
+	nextFloat,
+	nextInt,
+	pick,
+	type Rng,
+	randomSeed,
+} from "../rng";
 import { SAMPLE_RANGES } from "../samples";
-import { createRng, nextFloat, nextInt, pick, type Rng } from "./rng";
 import {
 	clampViolin,
 	diatonicTriadForTonic,
@@ -11,10 +18,6 @@ import {
 	tonicPitchClass,
 	triadVoicing,
 } from "./theory";
-
-// Fixed default seed so the sonatina entry stays deterministic for
-// existing callers; the engine owns a counter for endless chaining.
-export const SONATINA_DEFAULT_SEED = 0;
 
 // Exposition is fixed: 8 primary + 4 transition + 8 secondary + 2 codetta.
 export const SONATINA_EXPOSITION_BARS = 22;
@@ -83,7 +86,7 @@ function pianoVelocity(swell: number, slot: number): number {
 	);
 }
 
-export function composeSonatina(seed: number): Composition {
+export function composeSonatina(seed: number = randomSeed()): Composition {
 	let rng = createRng(seed);
 	const tempoStep = pickTempo(rng);
 	rng = tempoStep.rng;

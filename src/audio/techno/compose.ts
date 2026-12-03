@@ -1,5 +1,5 @@
 import type { Composition, MusicEvent } from "../compositions";
-import type { RandomSource } from "../sonatina/rng";
+import { createRandomSource, type RandomSource, randomSeed } from "../rng";
 import {
 	buildSections,
 	pickPalette,
@@ -19,7 +19,8 @@ export interface TechnoPiece extends Composition {
 	root: number;
 }
 
-export function composeTechno(random: RandomSource = Math.random): TechnoPiece {
+export function composeTechno(seed: number = randomSeed()): TechnoPiece {
+	const random = createRandomSource(seed);
 	const tempo = pickTempo(random);
 	const root = pickRoot(random);
 	const palette = pickPalette(random);

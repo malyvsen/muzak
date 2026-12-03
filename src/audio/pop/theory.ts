@@ -1,4 +1,4 @@
-import { intBetween, pickFrom, type RandomSource } from "../sonatina/rng";
+import { intBetween, pickFrom, type RandomSource } from "../rng";
 
 // Soft verse into lifted chorus: pizz stays articulate, violin releases ring.
 export const POP_TEMPO_MIN = 88;

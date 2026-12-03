@@ -1,4 +1,4 @@
-import { pickFrom, type RandomSource } from "../sonatina/rng";
+import { pickFrom, type RandomSource } from "../rng";
 
 export type ChordQuality = "dom7" | "maj7" | "min7";
 

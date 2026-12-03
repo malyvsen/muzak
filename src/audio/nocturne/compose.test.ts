@@ -2,7 +2,6 @@ import { describe, expect, test } from "vitest";
 import { compositionForGenre } from "../compositions";
 import { expectDispatchedInOrder, recordDispatch } from "../fakeTone";
 import { nearestSampleMidi, SAMPLE_MAPS } from "../samples";
-import { createRandomSource } from "../sonatina/rng";
 import { composeNocturne, type NocturneResult, rubatoOffset } from "./compose";
 import {
 	NOCTURNE_A_BARS_MAX,
@@ -191,18 +190,18 @@ function checkNocturne(result: NocturneResult): void {
 describe("nocturne composer", () => {
 	test("generates a valid loop for many seeds", () => {
 		for (const seed of SEEDS) {
-			checkNocturne(composeNocturne(createRandomSource(seed)));
+			checkNocturne(composeNocturne(seed));
 		}
 	});
 
 	test("is deterministic for the same seed and varied across seeds", () => {
-		const first = composeNocturne(createRandomSource(12345));
-		const second = composeNocturne(createRandomSource(12345));
+		const first = composeNocturne(12345);
+		const second = composeNocturne(12345);
 		expect(second).toEqual(first);
 		const keys = new Set<string>();
 		const tempos = new Set<number>();
 		for (const seed of SEEDS.slice(0, 20)) {
-			const result = composeNocturne(createRandomSource(seed));
+			const result = composeNocturne(seed);
 			keys.add(result.key.name);
 			tempos.add(result.tempo);
 		}
@@ -212,9 +211,7 @@ describe("nocturne composer", () => {
 
 	test("lays out ABA' with half then authentic cadences", () => {
 		for (const seed of SEEDS.slice(0, 10)) {
-			const { key, progression, sections } = composeNocturne(
-				createRandomSource(seed),
-			);
+			const { key, progression, sections } = composeNocturne(seed);
 			const antecedentLength = Math.ceil(sections.aBars / 2);
 			const aAntecedentEnd = progression[antecedentLength - 1];
 			const aEnd = progression[sections.aBars - 1];
@@ -245,7 +242,7 @@ describe("nocturne composer", () => {
 
 	test("reprise keeps the tune and adds ornament density", () => {
 		for (const seed of SEEDS.slice(0, 20)) {
-			const result = composeNocturne(createRandomSource(seed));
+			const result = composeNocturne(seed);
 			const { events, sections } = result;
 			const structural = structuralLeads(result);
 			const aStructural = structural

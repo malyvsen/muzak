@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
+import { createRandomSource } from "../rng";
 import { coverageGaps, SAMPLE_MAPS, SAMPLE_RANGES } from "../samples";
-import { createRandomSource } from "../sonatina/rng";
 import {
 	chordIntervals,
 	composeProgression,

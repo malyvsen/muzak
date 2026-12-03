@@ -4,7 +4,8 @@ import {
 	intBetween,
 	pickFrom,
 	type RandomSource,
-} from "../sonatina/rng";
+	randomSeed,
+} from "../rng";
 import {
 	chordIntervals,
 	composeProgression,
@@ -39,7 +40,7 @@ interface ChordSlot {
 }
 
 // Songwriter order: key/tempo → form → harmony → bass → piano → melody → groove.
-export function composePopPiece(seed: number): PopPiece {
+export function composePopPiece(seed: number = randomSeed()): PopPiece {
 	const rng = createRandomSource(seed);
 	const key = pickKey(rng);
 	const tempo = pickTempo(rng);

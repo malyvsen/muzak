@@ -1,5 +1,5 @@
+import { nextInt, type Rng } from "../rng";
 import { SAMPLE_RANGES } from "../samples";
-import { nextInt, type Rng } from "./rng";
 
 // Theory building blocks for the sonatina composer: the allowed major
 // keys, scale degrees, diatonic triads with inversions, and octave-preserving

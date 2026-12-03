@@ -1,11 +1,13 @@
 import type { Composition, MusicEvent } from "../compositions";
 import {
+	createRng,
 	nextChance,
 	nextFloatBetween,
 	nextInt,
 	pick,
 	type Rng,
-} from "../sonatina/rng";
+	randomSeed,
+} from "../rng";
 import {
 	type AmbientMode,
 	CADENCE_CHANCE,
@@ -25,8 +27,8 @@ import {
 
 // Each call writes a fresh piece (key, palette, tempo, form); duration
 // emerges from the cadence decision plus a silent breath, never a preset.
-export function composeAmbientPiece(initial: Rng): Composition {
-	let rng = initial;
+export function composeAmbientPiece(seed: number = randomSeed()): Composition {
+	let rng = createRng(seed);
 	const tempoStep = nextFloatBetween(rng, TEMPO_MIN, TEMPO_MAX);
 	rng = tempoStep.rng;
 	const tempo = tempoStep.value;

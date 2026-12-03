@@ -27,7 +27,6 @@ import {
 	SONATINA_EXPOSITION_BARS,
 	sonatinaBeatsRange,
 } from "./sonatina/compose";
-import { createRandomSource, createRng } from "./sonatina/rng";
 import {
 	diatonicTriadForTonic,
 	SONATINA_TEMPO_MAX,
@@ -240,7 +239,7 @@ describe("compositions", () => {
 		const beatsSet = new Set<number>();
 		const range = jazzBeatsRange();
 		for (let seed = 1; seed <= 20; seed += 1) {
-			const piece = composeJazz(createRandomSource(seed));
+			const piece = composeJazz(seed);
 			expect(piece.events.length).toBeGreaterThan(0);
 			expect(piece.beats % 4).toBe(0);
 			expect(piece.beats).toBeGreaterThanOrEqual(range.min);
@@ -256,7 +255,7 @@ describe("compositions", () => {
 
 	test("jazz keeps tempo and registers in range", () => {
 		for (let seed = 1; seed <= 10; seed += 1) {
-			const piece = composeJazz(createRandomSource(seed));
+			const piece = composeJazz(seed);
 			expect(piece.tempo).toBeGreaterThanOrEqual(JAZZ_TEMPO_MIN);
 			expect(piece.tempo).toBeLessThanOrEqual(JAZZ_TEMPO_MAX);
 			for (const event of piece.events) {
@@ -284,7 +283,7 @@ describe("compositions", () => {
 
 	test("jazz ends with a sustained hit plus trailing silence", () => {
 		for (let seed = 1; seed <= 10; seed += 1) {
-			const piece = composeJazz(createRandomSource(seed));
+			const piece = composeJazz(seed);
 			const maxTime = Math.max(...piece.events.map((event) => event.time));
 			expect(maxTime).toBeLessThan(piece.beats);
 			expect(piece.beats - maxTime).toBeGreaterThanOrEqual(2);
@@ -419,7 +418,7 @@ describe("generative sonatina", () => {
 const ambientSeeds = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 
 function ambientPieces(): Composition[] {
-	return ambientSeeds.map((seed) => composeAmbientPiece(createRng(seed)));
+	return ambientSeeds.map((seed) => composeAmbientPiece(seed));
 }
 
 describe("generative ambient piece", () => {
@@ -435,8 +434,8 @@ describe("generative ambient piece", () => {
 	});
 
 	test("replays the same piece for the same seed", () => {
-		const first = composeAmbientPiece(createRng(42));
-		const second = composeAmbientPiece(createRng(42));
+		const first = composeAmbientPiece(42);
+		const second = composeAmbientPiece(42);
 		expect(second).toEqual(first);
 	});
 

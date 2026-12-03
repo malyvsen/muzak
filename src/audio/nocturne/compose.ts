@@ -1,5 +1,10 @@
 import type { Composition, MusicEvent } from "../compositions";
-import { pickFrom, type RandomSource } from "../sonatina/rng";
+import {
+	createRandomSource,
+	pickFrom,
+	type RandomSource,
+	randomSeed,
+} from "../rng";
 import {
 	buildAProgression,
 	buildBProgression,
@@ -38,9 +43,8 @@ export function rubatoOffset(bar: number, totalBars: number): number {
 	return 0.05 * Math.sin((2 * Math.PI * bar) / totalBars);
 }
 
-export function composeNocturne(
-	random: RandomSource = Math.random,
-): NocturneResult {
+export function composeNocturne(seed: number = randomSeed()): NocturneResult {
+	const random = createRandomSource(seed);
 	const key = pickFrom(random, KEYS);
 	const tempo =
 		NOCTURNE_TEMPO_MIN +

@@ -1,5 +1,11 @@
 import type { Composition, MusicEvent } from "../compositions";
-import { intBetween, pickFrom, type RandomSource } from "../sonatina/rng";
+import {
+	createRandomSource,
+	intBetween,
+	pickFrom,
+	type RandomSource,
+	randomSeed,
+} from "../rng";
 import {
 	buildArrangement,
 	type ChordSymbol,
@@ -24,8 +30,8 @@ const HEAD_CENTER = 72;
 const SOLO_CENTER = 74;
 const CLIMAX_CENTER = 79;
 
-export function composeJazz(random?: RandomSource): Composition {
-	const rng = random ?? Math.random;
+export function composeJazz(seed: number = randomSeed()): Composition {
+	const rng = createRandomSource(seed);
 	const tempo = pickTempo(rng);
 	const tonic = pickTonic(rng);
 	const arrangement = buildArrangement(rng, tonic);

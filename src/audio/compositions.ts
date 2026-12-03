@@ -3,8 +3,8 @@ import type { GenreId } from "./genres";
 import { composeJazz } from "./jazz/compose";
 import { composeNocturne } from "./nocturne/compose";
 import { composePopPiece } from "./pop/compose";
+import { randomSeed } from "./rng";
 import { composeSonatina } from "./sonatina/compose";
-import { createRandomSource, createRng, randomSeed } from "./sonatina/rng";
 import { composeTechno } from "./techno/compose";
 
 // Shared voice vocabulary: bass is the low line, trumpet the jazz lead.
@@ -44,16 +44,19 @@ export interface Composition {
 }
 
 // compositionForGenre is the seam where long-form generative composers plug
-// in: every genre composes fresh pieces, never a frozen loop.
-const COMPOSITIONS: Record<GenreId, () => Composition> = {
-	ambient: () => composeAmbientPiece(createRng(randomSeed())),
-	jazz: () => composeJazz(createRandomSource(randomSeed())),
-	nocturne: () => composeNocturne(createRandomSource(randomSeed())),
-	pop: () => composePopPiece(randomSeed()),
-	sonatina: () => composeSonatina(randomSeed()),
-	techno: () => composeTechno(createRandomSource(randomSeed())),
+// in: every genre takes a seed and composes fresh pieces, never a frozen loop.
+const COMPOSITIONS: Record<GenreId, (seed?: number) => Composition> = {
+	ambient: composeAmbientPiece,
+	jazz: composeJazz,
+	nocturne: composeNocturne,
+	pop: composePopPiece,
+	sonatina: composeSonatina,
+	techno: composeTechno,
 };
 
-export function compositionForGenre(id: GenreId): Composition {
-	return COMPOSITIONS[id]();
+export function compositionForGenre(
+	id: GenreId,
+	seed: number = randomSeed(),
+): Composition {
+	return COMPOSITIONS[id](seed);
 }

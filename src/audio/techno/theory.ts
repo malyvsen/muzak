@@ -1,5 +1,5 @@
+import { pickFrom, type RandomSource } from "../rng";
 import type { SampleInstrument } from "../samples";
-import { pickFrom, type RandomSource } from "../sonatina/rng";
 
 export interface TechnoPalette {
 	colour: SampleInstrument | null;

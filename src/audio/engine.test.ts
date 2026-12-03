@@ -27,8 +27,7 @@ import { type GenreId, genreById, genres } from "./genres";
 import { JAZZ_TEMPO_MAX, JAZZ_TEMPO_MIN } from "./jazz/theory";
 import { NOCTURNE_TEMPO_MAX, NOCTURNE_TEMPO_MIN } from "./nocturne/theory";
 import type { SampleInstrument } from "./samples";
-import { composeSonatina, SONATINA_DEFAULT_SEED } from "./sonatina/compose";
-import { createRng } from "./sonatina/rng";
+import { composeSonatina } from "./sonatina/compose";
 import { SONATINA_TEMPO_MAX, SONATINA_TEMPO_MIN } from "./sonatina/theory";
 
 const toneFakes = vi.hoisted(() => ({
@@ -85,10 +84,7 @@ vi.mock("./compositions", async (importOriginal) => {
 	return {
 		...actual,
 		compositionForGenre: (id: GenreId) => {
-			if (
-				(id === "jazz" || id === "pop" || id === "ambient") &&
-				compositionMocks.queue.length > 0
-			) {
+			if (compositionMocks.queue.length > 0) {
 				const next = compositionMocks.queue.shift();
 				if (next === undefined) {
 					throw new Error(`${id} queue empty`);
@@ -1031,9 +1027,9 @@ describe("ambient chaining", () => {
 	}
 
 	test("chains pieces with exact once-only coverage and silent breaths", async () => {
-		const first = composeAmbientPiece(createRng(123));
-		const second = composeAmbientPiece(createRng(456));
-		const third = composeAmbientPiece(createRng(789));
+		const first = composeAmbientPiece(123);
+		const second = composeAmbientPiece(456);
+		const third = composeAmbientPiece(789);
 		expect(second.events).not.toEqual(first.events);
 		compositionMocks.queue.push(first, second, third);
 		const engine = await startEngine("ambient");
@@ -1074,8 +1070,8 @@ describe("ambient chaining", () => {
 	});
 
 	test("keeps a single musical-time loop while pieces turn over", async () => {
-		const first = composeAmbientPiece(createRng(7));
-		const second = composeAmbientPiece(createRng(8));
+		const first = composeAmbientPiece(7);
+		const second = composeAmbientPiece(8);
 		compositionMocks.queue.push(first, second);
 		const engine = await startEngine("ambient");
 		const tick = loopCallback();
@@ -1219,8 +1215,8 @@ describe("endless sonatina", () => {
 	}
 
 	test("chains fresh pieces across boundaries without restarting", async () => {
-		const first = composeSonatina(SONATINA_DEFAULT_SEED);
-		const second = composeSonatina(SONATINA_DEFAULT_SEED + 1);
+		const first = composeSonatina(0);
+		const second = composeSonatina(1);
 		expect(second.events).not.toEqual(first.events);
 		const originalForGenre = compositionsModule.compositionForGenre;
 		let calls = 0;
@@ -1271,8 +1267,8 @@ describe("endless sonatina", () => {
 	});
 
 	test("keeps dispatch times non-decreasing across the seam", async () => {
-		const first = composeSonatina(SONATINA_DEFAULT_SEED);
-		const second = composeSonatina(SONATINA_DEFAULT_SEED + 1);
+		const first = composeSonatina(0);
+		const second = composeSonatina(1);
 		const originalForGenre = compositionsModule.compositionForGenre;
 		let calls = 0;
 		const spy = vi

@@ -30,9 +30,9 @@ export const RETIRED_TAIL_MS = 500;
 const SLICE_INTERVAL = "4n";
 
 // One entry per genre: the samplers it needs, the builder that wires them,
-// and (for endless streams) how the next freshly composed piece is timed.
-// Adding a GenreId fails compilation until this table grows.
-interface ChainedLoopOptions {
+// and how the next freshly composed piece is timed. Adding a GenreId fails
+// compilation until this table grows.
+interface LoopOptions {
 	lookaheadBeats?: number;
 }
 
@@ -41,7 +41,7 @@ interface GenreVoices {
 		ctx: VoiceContext,
 		samplers: Record<SampleInstrument, Tone.Sampler>,
 	) => VoiceSet;
-	chain?: ChainedLoopOptions;
+	chain: LoopOptions;
 	samplers: readonly SampleInstrument[];
 }
 
@@ -280,76 +280,39 @@ export class Engine {
 		verb.connect(reverb);
 		const ctx = { out, spb, verb };
 		const setup = GENRE_VOICES[genre.id];
-		let voices: VoiceSet;
-		if (setup.samplers.length === 0) {
-			// Sampler-less genres build synchronously: no async hop, so a
-			// racing start keeps its relative order.
-			voices = setup.build(ctx, {} as Record<SampleInstrument, Tone.Sampler>);
-		} else {
-			const loaded = await Promise.all(
-				setup.samplers.map((name) => ensureSampler(name)),
-			);
-			voices = setup.build(
-				ctx,
-				Object.fromEntries(
-					setup.samplers.map((name, index) => [name, loaded[index]]),
-				) as Record<SampleInstrument, Tone.Sampler>,
-			);
-		}
-		if (setup.chain !== undefined) {
-			const composeNext = () => compositionForGenre(genre.id);
-			return this.prepareChainedLoop(
-				ctx,
-				voices,
-				out,
-				verb,
-				first,
-				composeNext,
-				setup.chain,
-			);
-		}
-		let slice = 0;
-		let cycleStartTime = 0;
-		const loop = new Tone.Loop((time) => {
-			if (slice === 0) {
-				cycleStartTime = time;
-			}
-			const sliceEvents = first.events.filter(
-				(event) => event.time >= slice && event.time < slice + 1,
-			);
-			dispatchEvents(voices, sliceEvents, cycleStartTime, spb);
-			slice += 1;
-			if (slice >= first.beats) {
-				slice = 0;
-			}
-		}, SLICE_INTERVAL);
-		return {
-			tempo: first.tempo,
-			dispose: () => {
-				loop.dispose();
-				voices.dispose();
-				out.dispose();
-				verb.dispose();
-			},
-			loop,
+		const loaded = await Promise.all(
+			setup.samplers.map((name) => ensureSampler(name)),
+		);
+		const voices = setup.build(
+			ctx,
+			Object.fromEntries(
+				setup.samplers.map((name, index) => [name, loaded[index]]),
+			) as Record<SampleInstrument, Tone.Sampler>,
+		);
+		const composeNext = () => compositionForGenre(genre.id);
+		return this.prepareLoop(
+			ctx,
+			voices,
 			out,
 			verb,
-			voices,
-		};
+			first,
+			composeNext,
+			setup.chain,
+		);
 	}
 
-	// Endless streams chain freshly composed pieces: the next piece is
-	// composed once the current one is nearly out (a couple of beats early
-	// for jazz and pop, so the heavy compose stays off the barline tick; on
-	// the wrap otherwise) and the swap retunes to the new piece's tempo.
-	private prepareChainedLoop(
+	// Every genre is an endless stream of freshly composed pieces: the next
+	// piece is composed once the current one is nearly out (a couple of beats
+	// early for jazz and pop, so the heavy compose stays off the barline tick;
+	// on the wrap otherwise) and the swap retunes to the new piece's tempo.
+	private prepareLoop(
 		ctx: VoiceContext,
 		voices: VoiceSet,
 		out: Tone.Gain,
 		verb: Tone.Gain,
 		first: Composition,
 		composeNext: () => Composition,
-		{ lookaheadBeats = 0 }: ChainedLoopOptions = {},
+		{ lookaheadBeats = 0 }: LoopOptions = {},
 	): PreparedGenre {
 		let current = first;
 		let next: Composition | null = lookaheadBeats > 0 ? composeNext() : null;

@@ -19,7 +19,6 @@ import {
 } from "./fakeTone";
 import { composeNocturne } from "./nocturne/compose";
 import type { SampleInstrument } from "./samples";
-import { createRandomSource, createRng } from "./sonatina/rng";
 import { composeTechno } from "./techno/compose";
 import {
 	buildAmbient,
@@ -147,8 +146,8 @@ describe("voice builders", () => {
 	});
 
 	test("consecutive nocturnes chain without mono violations", () => {
-		const first = composeNocturne(createRandomSource(1));
-		const second = composeNocturne(createRandomSource(2));
+		const first = composeNocturne(1);
+		const second = composeNocturne(2);
 		expect(second.events).not.toEqual(first.events);
 		const voices = buildPiano(ctx, toSampler(pianoSampler));
 		const spbA = 60 / first.tempo;
@@ -544,7 +543,7 @@ describe("voice builders", () => {
 				piano: toSampler(pianoSampler),
 				violin: toSampler(violinSampler),
 			});
-			const { events } = composeAmbientPiece(createRng(seed));
+			const { events } = composeAmbientPiece(seed);
 			expect(() => dispatchEvents(voices, events, 0, spb)).not.toThrow();
 			for (const event of events) {
 				if (event.kind !== "tone") {
@@ -851,7 +850,7 @@ describe("voice builders", () => {
 				trumpet: toSampler(trumpetSampler),
 				violin: toSampler(violinSampler),
 			});
-			const piece = composeTechno(createRandomSource(seed));
+			const piece = composeTechno(seed);
 			expect(() =>
 				dispatchEvents(techno, piece.events, 100, 60 / piece.tempo),
 			).not.toThrow();

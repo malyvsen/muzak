@@ -23,7 +23,7 @@ function sequence(seed: number, count: number): number[] {
 	return out;
 }
 
-describe("sonatina rng", () => {
+describe("rng", () => {
 	test("same seed replays the same sequence", () => {
 		expect(sequence(7, 20)).toEqual(sequence(7, 20));
 		expect(sequence(0, 20)).toEqual(sequence(0, 20));

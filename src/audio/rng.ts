@@ -1,5 +1,6 @@
-// Seeded RNG over one mulberry32 core. Thread Rng through pure code;
-// use the RandomSource closure where draws happen ad-hoc (nocturne, jazz).
+// Seeded RNG over one mulberry32 core: the single source of randomness
+// for every genre. Thread Rng through pure code; use the RandomSource
+// closure where draws happen ad-hoc inside a composer.
 export interface Rng {
 	readonly state: number;
 }
@@ -106,8 +107,8 @@ export function nextChance(
 	return { rng: step.rng, value: step.value < probability };
 }
 
-// Production entry point: the only Math.random in the audio path. Composer
-// logic takes an injected Rng/RandomSource/seed so tests replay exact sequences.
+// Production entry point: the only Math.random in the audio path. Every
+// composer takes an injected seed so tests replay exact sequences.
 export function randomSeed(): number {
 	return Math.floor(Math.random() * 4294967296);
 }
