@@ -19,14 +19,80 @@ function trumpetNotes(
 		.sort((a, b) => a.time - b.time);
 }
 
+function compOnsets(
+	events: readonly MusicEvent[],
+	fromBeat: number,
+	toBeat: number,
+): number[] {
+	return [
+		...new Set(
+			events.flatMap((event) =>
+				event.kind === "tone" &&
+				event.voice === "lead" &&
+				event.time >= fromBeat &&
+				event.time < toBeat
+					? [event.time]
+					: [],
+			),
+		),
+	].sort((a, b) => a - b);
+}
+
+function mean(values: readonly number[]): number {
+	return values.reduce((sum, value) => sum + value, 0) / values.length;
+}
+
+function meanMidi(notes: readonly { midi: number }[]): number {
+	return mean(notes.map((note) => note.midi));
+}
+
 const SEEDS = [
 	1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
 ];
 
-const ARC_SEEDS = [
-	1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
-	23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41,
-	42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60,
+// Wider probe set for averaged arc assertions.
+const WIDE_SEEDS = [
+	...SEEDS,
+	21,
+	22,
+	23,
+	24,
+	25,
+	26,
+	27,
+	28,
+	29,
+	30,
+	31,
+	32,
+	33,
+	34,
+	35,
+	36,
+	37,
+	38,
+	39,
+	40,
+	41,
+	42,
+	43,
+	44,
+	45,
+	46,
+	47,
+	48,
+	49,
+	50,
+	51,
+	52,
+	53,
+	54,
+	55,
+	56,
+	57,
+	58,
+	59,
+	60,
 ];
 
 describe("jazz head motive", () => {
@@ -122,7 +188,7 @@ describe("jazz solo arc", () => {
 	test("rises from statement to peak across the solo choruses", () => {
 		const densities: { first: number; final: number }[] = [];
 		const registers: { first: number; final: number }[] = [];
-		for (const seed of ARC_SEEDS) {
+		for (const seed of WIDE_SEEDS) {
 			const piece = composeJazz(seed);
 			const { events, sections } = piece;
 			if (sections.chorusCount !== 4) {
@@ -139,13 +205,9 @@ describe("jazz solo arc", () => {
 				final: final.length / sections.formLength,
 				first: first.length / sections.formLength,
 			});
-			const mean = (notes: { midi: number }[]): number =>
-				notes.reduce((sum, note) => sum + note.midi, 0) / notes.length;
-			registers.push({ final: mean(final), first: mean(first) });
+			registers.push({ final: meanMidi(final), first: meanMidi(first) });
 		}
 		expect(densities.length).toBeGreaterThanOrEqual(3);
-		const mean = (values: number[]): number =>
-			values.reduce((sum, value) => sum + value, 0) / values.length;
 		const firstDensity = mean(densities.map((entry) => entry.first));
 		const finalDensity = mean(densities.map((entry) => entry.final));
 		expect(finalDensity).toBeGreaterThan(firstDensity * 1.1);
@@ -156,7 +218,7 @@ describe("jazz solo arc", () => {
 
 	test("leaves a breath bar before the head-out return", () => {
 		let checked = 0;
-		for (const seed of ARC_SEEDS) {
+		for (const seed of WIDE_SEEDS) {
 			const piece = composeJazz(seed);
 			const { events, sections } = piece;
 			if (sections.chorusCount !== 4) {
@@ -182,29 +244,10 @@ describe("jazz solo arc", () => {
 	});
 });
 
-function compOnsets(
-	events: readonly MusicEvent[],
-	fromBeat: number,
-	toBeat: number,
-): number[] {
-	return [
-		...new Set(
-			events.flatMap((event) =>
-				event.kind === "tone" &&
-				event.voice === "lead" &&
-				event.time >= fromBeat &&
-				event.time < toBeat
-					? [event.time]
-					: [],
-			),
-		),
-	].sort((a, b) => a - b);
-}
-
 describe("jazz rhythm section", () => {
 	test("comping thickens toward the final solo", () => {
 		const counts: { first: number; final: number }[] = [];
-		for (const seed of ARC_SEEDS) {
+		for (const seed of WIDE_SEEDS) {
 			const piece = composeJazz(seed);
 			const { events, sections } = piece;
 			if (sections.chorusCount !== 4) {
@@ -227,8 +270,6 @@ describe("jazz rhythm section", () => {
 			});
 		}
 		expect(counts.length).toBeGreaterThanOrEqual(3);
-		const mean = (values: number[]): number =>
-			values.reduce((sum, value) => sum + value, 0) / values.length;
 		expect(mean(counts.map((entry) => entry.final))).toBeGreaterThan(
 			mean(counts.map((entry) => entry.first)) * 1.3,
 		);
@@ -332,7 +373,7 @@ describe("jazz steady time", () => {
 			expect(hold).toBeLessThan(1);
 			expect(hold).toBeGreaterThanOrEqual(0.79);
 		}
-		const mean = pushes.reduce((sum, value) => sum + value, 0) / pushes.length;
-		expect(mean).toBeGreaterThan(1.005);
+		const meanPush = mean(pushes);
+		expect(meanPush).toBeGreaterThan(1.005);
 	});
 });
