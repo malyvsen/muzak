@@ -233,3 +233,54 @@ describe("sonatina dynamics arch", () => {
 		},
 	);
 });
+
+describe("sonatina articulation", () => {
+	function average(values: readonly number[]): number {
+		return values.reduce((sum, value) => sum + value, 0) / values.length;
+	}
+
+	test.each([0, 1, 2, 3, 4, 5, 6, 7])(
+		"seed %i detaches development below the broadened coda",
+		(seed) => {
+			const { events } = composeSonatina(seed);
+			const nonArrivalDurations = (from: number, to: number): number[] =>
+				events.flatMap((event) =>
+					event.kind === "tone" &&
+					event.voice === "lead" &&
+					event.time >= from &&
+					event.time < to &&
+					event.duration < 1.5
+						? [event.duration]
+						: [],
+				);
+			// First development fragment vs last coda-body bar (always in
+			// the body for every coda length).
+			const development = nonArrivalDurations(88, 96);
+			const { beats } = composeSonatina(seed);
+			const coda = nonArrivalDurations(beats - 12, beats - 8);
+			expect(development.length).toBeGreaterThan(0);
+			expect(coda.length).toBeGreaterThan(0);
+			expect(average(development)).toBeLessThan(average(coda));
+		},
+	);
+
+	test.each([0, 1, 2, 3, 4, 5, 6, 7])(
+		"seed %i thins coda bass below exposition density",
+		(seed) => {
+			const { beats, events } = composeSonatina(seed);
+			const bassIn = (from: number, to: number): number =>
+				events.filter(
+					(event) =>
+						event.kind === "tone" &&
+						event.voice === "bass" &&
+						event.time >= from &&
+						event.time < to,
+				).length;
+			const expositionPerBar = bassIn(0, 88) / 22;
+			// Last coda-body bar: one bar window always inside the body.
+			const codaPerBar = bassIn(beats - 12, beats - 8) / 1;
+			expect(expositionPerBar).toBe(8);
+			expect(codaPerBar).toBeLessThan(expositionPerBar);
+		},
+	);
+});

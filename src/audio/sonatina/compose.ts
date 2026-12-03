@@ -59,6 +59,13 @@ const CODA_START_GAIN = 0.99;
 const CODA_END_GAIN = 0.97;
 const HOLD_GAIN = 0.95;
 
+// Articulation by section: development detaches non-arrivals, coda body
+// broadens them; arrivals keep their rhetoric except for a slight coda
+// broadening capped to preserve the arrival ordering tests.
+const DEVELOPMENT_QUARTER_DURATION = 0.9;
+const CODA_QUARTER_DURATION = 1.08;
+const CODA_ARRIVAL_DURATION = 2;
+
 // Eighth-note Alberti patterns, alternating per bar for variety.
 const ALBERTI_A = [0, 2, 1, 2, 0, 2, 1, 2];
 const ALBERTI_B = [0, 1, 2, 1, 0, 1, 2, 1];
@@ -75,6 +82,7 @@ interface BarPlan {
 	kind: "cadence" | "hold" | "rest" | "walk";
 	motive: boolean;
 	scale: readonly number[];
+	section: "exposition" | "development" | "recap" | "coda" | "final";
 	// Phrase swell 0–1: 1 on cadence arrivals, 0 at phrase starts.
 	swell: number;
 	// Section gain over the phrase swell: exposition around 1, development
@@ -157,12 +165,20 @@ export function composeSonatina(seed: number = randomSeed()): Composition {
 		const chord = resolveChord(plan.chord, pianoLow);
 		pianoLow = chord.voicing[0] as number;
 		const toneSet = [...new Set([...plan.scale, ...chord.tones])];
+		const quarterDuration =
+			plan.section === "development"
+				? DEVELOPMENT_QUARTER_DURATION
+				: plan.section === "coda"
+					? CODA_QUARTER_DURATION
+					: VIOLIN_QUARTER_DURATION;
+		const arrivalDuration =
+			plan.section === "coda" ? CODA_ARRIVAL_DURATION : VIOLIN_ARRIVAL_DURATION;
 		if (plan.motive) {
 			const start = nearestChordTone(violinMidi, chord.tones);
 			const line = playMotive(start, motiveDeltas, toneSet);
 			for (const [slot, midi] of line.entries()) {
 				events.push({
-					duration: VIOLIN_QUARTER_DURATION,
+					duration: quarterDuration,
 					kind: "tone",
 					midi,
 					time: index * 4 + slot,
@@ -179,7 +195,7 @@ export function composeSonatina(seed: number = randomSeed()): Composition {
 				rng = step.rng;
 				violinMidi = step.midi;
 				events.push({
-					duration: VIOLIN_QUARTER_DURATION,
+					duration: quarterDuration,
 					kind: "tone",
 					midi: violinMidi,
 					time: index * 4 + slot,
@@ -195,7 +211,7 @@ export function composeSonatina(seed: number = randomSeed()): Composition {
 				rng = step.rng;
 				violinMidi = step.midi;
 				events.push({
-					duration: VIOLIN_QUARTER_DURATION,
+					duration: quarterDuration,
 					kind: "tone",
 					midi: violinMidi,
 					time: index * 4 + slot,
@@ -208,7 +224,7 @@ export function composeSonatina(seed: number = randomSeed()): Composition {
 			const arrival = nearestChordTone(violinMidi, chord.tones);
 			violinMidi = arrival;
 			events.push({
-				duration: VIOLIN_ARRIVAL_DURATION,
+				duration: arrivalDuration,
 				kind: "tone",
 				midi: arrival,
 				time: index * 4 + 2,
@@ -220,18 +236,37 @@ export function composeSonatina(seed: number = randomSeed()): Composition {
 		}
 		const patternPick = nextFloat(rng);
 		rng = patternPick.rng;
-		const pattern = patternPick.value < 0.5 ? ALBERTI_A : ALBERTI_B;
-		for (const [slot, voice] of pattern.entries()) {
-			events.push({
-				duration: PIANO_DURATION,
-				kind: "tone",
-				midi: chord.voicing[voice] as number,
-				time: index * 4 + slot * 0.5,
-				velocity: clampVelocity(
-					pianoVelocity(plan.swell, slot) * pianoLift * plan.sectionGain,
-				),
-				voice: "bass",
-			});
+		if (plan.section === "coda") {
+			// Thinned coda body: downbeat plus beat-3 root touches.
+			for (const [timeOffset, slot] of [
+				[0, 0],
+				[2, 4],
+			] as const) {
+				events.push({
+					duration: PIANO_DURATION,
+					kind: "tone",
+					midi: chord.voicing[0] as number,
+					time: index * 4 + timeOffset,
+					velocity: clampVelocity(
+						pianoVelocity(plan.swell, slot) * pianoLift * plan.sectionGain,
+					),
+					voice: "bass",
+				});
+			}
+		} else {
+			const pattern = patternPick.value < 0.5 ? ALBERTI_A : ALBERTI_B;
+			for (const [slot, voice] of pattern.entries()) {
+				events.push({
+					duration: PIANO_DURATION,
+					kind: "tone",
+					midi: chord.voicing[voice] as number,
+					time: index * 4 + slot * 0.5,
+					velocity: clampVelocity(
+						pianoVelocity(plan.swell, slot) * pianoLift * plan.sectionGain,
+					),
+					voice: "bass",
+				});
+			}
 		}
 	}
 	return { beats: plans.length * 4, events, tempo };
@@ -296,6 +331,7 @@ function buildForm(
 			motive: expoMotive.has(index),
 			scale:
 				index < PRIMARY_BARS + TRANSITION_BARS ? tonicScale : dominantScale,
+			section: "exposition",
 			sectionGain: EXPOSITION_GAIN,
 			swell:
 				index < SONATINA_EXPOSITION_BARS - 2 ? (index % 4) / 3 : index - 20,
@@ -323,6 +359,7 @@ function buildForm(
 			kind: "walk",
 			motive: true,
 			scale: areaScale,
+			section: "development",
 			sectionGain: developmentGain(developmentBar),
 			swell: 0,
 		});
@@ -337,6 +374,7 @@ function buildForm(
 			kind: "cadence",
 			motive: false,
 			scale: areaScale,
+			section: "development",
 			sectionGain: developmentGain(developmentBar),
 			swell: 1,
 		});
@@ -347,6 +385,7 @@ function buildForm(
 		kind: "walk",
 		motive: false,
 		scale: tonicScale,
+		section: "development",
 		sectionGain: developmentGain(developmentBar),
 		swell: 0,
 	});
@@ -356,6 +395,7 @@ function buildForm(
 		kind: "cadence",
 		motive: false,
 		scale: tonicScale,
+		section: "development",
 		sectionGain: developmentGain(developmentBar),
 		swell: 1,
 	});
@@ -381,6 +421,7 @@ function buildForm(
 			kind: inRecap || secondaryEnd || transitionEnd ? "cadence" : "walk",
 			motive: recapMotive.has(index),
 			scale: tonicScale,
+			section: "recap",
 			sectionGain: gain,
 			swell: (index % 4) / 3,
 		});
@@ -402,6 +443,7 @@ function buildForm(
 			kind: last ? "cadence" : "walk",
 			motive: index === 0,
 			scale: tonicScale,
+			section: "coda",
 			sectionGain: gain,
 			swell: bodyDegrees.length === 1 ? 1 : index / (bodyDegrees.length - 1),
 		});
@@ -411,6 +453,7 @@ function buildForm(
 		kind: "hold",
 		motive: false,
 		scale: tonicScale,
+		section: "final",
 		sectionGain: HOLD_GAIN,
 		swell: 0,
 	});
@@ -419,6 +462,7 @@ function buildForm(
 		kind: "rest",
 		motive: false,
 		scale: tonicScale,
+		section: "final",
 		sectionGain: HOLD_GAIN,
 		swell: 0,
 	});
