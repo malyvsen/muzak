@@ -41,7 +41,7 @@ const SPECS: GenreSpec[] = [
 	{
 		bpm: 126,
 		id: "carol",
-		name: "carol",
+		name: "キャロル",
 		palette: { orbA: "#1e3aff", orbB: "#ff4d4d", orbC: "#f5f0e6" },
 	},
 	{
