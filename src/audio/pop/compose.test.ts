@@ -160,6 +160,123 @@ describe("pop composer contract", () => {
 		);
 	});
 
+	test("sings a hook refrain twice with long holds at higher tessitura", () => {
+		for (let seed = 1; seed <= 10; seed += 1) {
+			const piece = composePopPiece(seed);
+			const chorus = piece.sections.find(
+				(section) => section.name === "chorus",
+			) as { startBeat: number; beats: number };
+			const verse = piece.sections.find(
+				(section) => section.name === "verse",
+			) as { startBeat: number; beats: number };
+			const leadIn = (start: number, end: number) =>
+				piece.events
+					.filter(
+						(event) =>
+							event.kind === "tone" &&
+							event.voice === "lead" &&
+							event.time >= start &&
+							event.time < end,
+					)
+					.sort((a, b) => a.time - b.time)
+					.map((event) => (event.kind === "tone" ? event : null))
+					.filter((event) => event !== null);
+			const chorusNotes = leadIn(
+				chorus.startBeat,
+				chorus.startBeat + chorus.beats,
+			);
+			expect(chorusNotes.length).toBeGreaterThan(4);
+			expect(chorusNotes.some((note) => note.duration >= 2)).toBe(true);
+			const half = 16;
+			const first = leadIn(chorus.startBeat, chorus.startBeat + half);
+			const second = leadIn(
+				chorus.startBeat + half,
+				chorus.startBeat + half * 2,
+			);
+			expect(first.length).toBe(second.length);
+			for (let index = 0; index < first.length; index += 1) {
+				expect(second[index]?.duration).toBeCloseTo(
+					first[index]?.duration ?? 0,
+					5,
+				);
+				if (index > 0) {
+					const firstGap =
+						(first[index]?.time ?? 0) - (first[index - 1]?.time ?? 0);
+					const secondGap =
+						(second[index]?.time ?? 0) - (second[index - 1]?.time ?? 0);
+					expect(secondGap).toBeCloseTo(firstGap, 5);
+				}
+			}
+			const avgPitch = (start: number, end: number): number => {
+				const notes = leadIn(start, end);
+				return (
+					notes.reduce((sum, note) => sum + note.midi, 0) /
+					Math.max(1, notes.length)
+				);
+			};
+			const avgVel = (start: number, end: number): number => {
+				const notes = piece.events.filter(
+					(event) =>
+						event.kind === "tone" &&
+						event.voice === "lead" &&
+						event.time >= start &&
+						event.time < end,
+				);
+				const vels = notes.map((event) =>
+					event.kind === "tone" ? event.velocity : 0,
+				);
+				return vels.reduce((sum, v) => sum + v, 0) / Math.max(1, vels.length);
+			};
+			expect(
+				avgPitch(chorus.startBeat, chorus.startBeat + chorus.beats),
+			).toBeGreaterThan(
+				avgPitch(verse.startBeat, verse.startBeat + verse.beats) + 1.0,
+			);
+			expect(
+				avgVel(chorus.startBeat, chorus.startBeat + chorus.beats),
+			).toBeGreaterThan(
+				avgVel(verse.startBeat, verse.startBeat + verse.beats) + 0.02,
+			);
+		}
+	});
+
+	test("leaves a one-bar violin gap in the bridge with lifted final tonic", () => {
+		for (let seed = 1; seed <= 10; seed += 1) {
+			const piece = composePopPiece(seed);
+			const bridge = piece.sections.find(
+				(section) => section.name === "bridge",
+			) as { startBeat: number; beats: number };
+			const gapNotes = piece.events.filter(
+				(event) =>
+					event.kind === "tone" &&
+					event.voice === "lead" &&
+					event.time >= bridge.startBeat &&
+					event.time < bridge.startBeat + 4,
+			);
+			expect(gapNotes).toHaveLength(0);
+			const afterGap = piece.events.filter(
+				(event) =>
+					event.kind === "tone" &&
+					event.voice === "lead" &&
+					event.time >= bridge.startBeat + 4 &&
+					event.time < bridge.startBeat + bridge.beats,
+			);
+			expect(afterGap.length).toBeGreaterThan(0);
+			const bass = piece.events.filter(
+				(event) => event.kind === "tone" && event.voice === "bass",
+			);
+			const lead = piece.events.filter(
+				(event) => event.kind === "tone" && event.voice === "lead",
+			);
+			const lastBass = bass[bass.length - 1];
+			const lastLead = lead[lead.length - 1];
+			if (lastBass?.kind !== "tone" || lastLead?.kind !== "tone") {
+				throw new Error("Missing final line");
+			}
+			expect(lastLead.midi % 12).toBe(lastBass.midi % 12);
+		}
+	});
+
 	test("contrasts sparse verse against full chorus", () => {
 		const piece = composePopPiece(7);
 		const verse = piece.sections.find((section) => section.name === "verse");

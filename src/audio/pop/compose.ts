@@ -645,12 +645,6 @@ function tonicInWindow(tonicPc: number, low: number, high: number): number {
 	throw new Error(`No tonic pitch in ${low}–${high}`);
 }
 
-interface MotifNote {
-	duration: number;
-	midi: number;
-	restAfter: number;
-}
-
 function pushMelody(
 	rng: RandomSource,
 	key: PopKey,
@@ -666,9 +660,10 @@ function pushMelody(
 	const low = 72;
 	const high = 84;
 	const verse = sections.find((section) => section.name === "verse");
-	const choruses = sections.filter(
-		(section) => section.name === "chorus" || section.name === "final",
-	);
+	const prechorus = sections.find((section) => section.name === "prechorus");
+	const chorus = sections.find((section) => section.name === "chorus");
+	const bridge = sections.find((section) => section.name === "bridge");
+	const final = sections.find((section) => section.name === "final");
 	const outro = sections[sections.length - 1] as PopSection;
 	const slotAt = (time: number): ChordSlot | undefined => {
 		for (const slot of slots) {
@@ -678,12 +673,16 @@ function pushMelody(
 		}
 		return undefined;
 	};
-	const chordToneNear = (time: number, near: number): number => {
+	const chordToneNear = (
+		time: number,
+		near: number,
+		tonic: number = tonicRef,
+	): number => {
 		const slot = slotAt(time);
-		const tonic = slot?.lift === true ? liftedRef : tonicRef;
+		const root = slot?.lift === true ? liftedRef : tonic;
 		const degree = slot?.degree ?? 1;
 		const ache = slot?.ache === true;
-		const tones = spellVintageChord(tonic, key.mode, degree, { ache });
+		const tones = spellVintageChord(root, key.mode, degree, { ache });
 		let best = near;
 		let bestDistance = Infinity;
 		for (const tone of tones) {
@@ -701,169 +700,283 @@ function pushMelody(
 		}
 		return best;
 	};
-	const walk = (from: number, barLine: boolean, time: number): number => {
+	const stepNarrow = (tonic: number, from: number, time: number): number => {
 		const roll = rng();
-		let steps = 0;
-		if (roll < 0.65) {
-			steps = rng() < 0.5 ? 1 : -1;
-		} else if (roll < 0.85) {
-			steps = rng() < 0.5 ? 2 : -2;
-		} else if (roll < 0.97) {
-			steps = rng() < 0.5 ? 3 : -3;
-		} else {
-			steps = rng() < 0.5 ? 4 : -4;
-		}
-		let candidate = transposeDiatonic(tonicRef, key.mode, from, steps);
+		const steps =
+			roll < 0.6
+				? rng() < 0.5
+					? 1
+					: -1
+				: roll < 0.9
+					? rng() < 0.5
+						? 2
+						: -2
+					: 0;
+		let candidate = transposeDiatonic(tonic, key.mode, from, steps);
 		if (candidate > high || candidate < low) {
-			candidate = transposeDiatonic(tonicRef, key.mode, from, -steps);
+			candidate = transposeDiatonic(tonic, key.mode, from, -steps);
 		}
-		// Diatonic thirds can still span a tritone (e.g. F→B); fall back to a
-		// neighboring tone so single melodic steps stay singable.
 		if (Math.abs(candidate - from) > 5) {
-			candidate = transposeDiatonic(
-				tonicRef,
-				key.mode,
-				from,
-				steps > 0 ? 1 : -1,
-			);
+			candidate = transposeDiatonic(tonic, key.mode, from, steps > 0 ? 1 : -1);
 		}
-		candidate = nearestScaleTone(tonicRef, key.mode, candidate, low, high);
-		if (barLine && rng() < 0.7) {
-			const chordTone = chordToneNear(time, candidate);
-			if (Math.abs(chordTone - from) <= 5) {
-				return chordTone;
+		candidate = nearestScaleTone(tonic, key.mode, candidate, low, high);
+		if (Math.abs(time % 4) < 0.01 && rng() < 0.7) {
+			const snapped = chordToneNear(time, candidate, tonic);
+			if (Math.abs(snapped - from) <= 4) {
+				return snapped;
 			}
 		}
 		return candidate;
 	};
-	const singLine = (
+	// Stanza: syllabic and narrow with breath rests every couple bars.
+	const verseStart = verse?.startBeat ?? 4;
+	const verseLength = verse?.beats ?? 24;
+	let cursor = verseStart;
+	const verseEnd = verseStart + verseLength;
+	let current = chordToneNear(
+		verseStart,
+		tonicInWindow(key.tonicPc, low, high),
+	);
+	while (cursor < verseEnd - 0.5) {
+		const atBar = Math.abs(cursor % 4) < 0.01;
+		if (atBar && cursor > verseStart) {
+			const snapped = chordToneNear(cursor, current);
+			current =
+				Math.abs(snapped - current) <= 4
+					? snapped
+					: stepNarrow(tonicRef, current, cursor);
+		} else if (cursor > verseStart) {
+			current = stepNarrow(tonicRef, current, cursor);
+		}
+		current = nearestScaleTone(
+			tonicRef,
+			key.mode,
+			Math.min(current, 80),
+			low,
+			80,
+		);
+		const remaining = verseEnd - cursor;
+		const duration = Math.min(
+			pickFrom(rng, [0.5, 1, 1, 1.5] as const),
+			remaining,
+		);
+		if (duration <= 0) {
+			break;
+		}
+		const phraseEnd =
+			(cursor - verseStart) % 8 >= 6 || cursor + duration >= verseEnd - 0.01;
+		const restAfter =
+			phraseEnd && rng() < 0.6
+				? Math.min(rng() < 0.5 ? 0.5 : 1, verseEnd - (cursor + duration))
+				: 0;
+		const velocity = clampVelocity(
+			(duration >= 1.5 ? 0.58 : 0.55) * balance.lead,
+		);
+		events.push({
+			duration,
+			kind: "tone",
+			midi: current,
+			time: cursor,
+			velocity,
+			voice: "lead",
+		});
+		cursor += duration + restAfter;
+	}
+	const verseEndPitch = current;
+	// Pre-chorus: stepwise climb into a high refrain entrance.
+	const preStart = prechorus?.startBeat ?? verseEnd;
+	const preLength = prechorus?.beats ?? 16;
+	const chorusStart = chorus?.startBeat ?? preStart + preLength;
+	const chorusEntrance = chordToneNear(
+		chorusStart,
+		Math.min(high, Math.max(78, verseEndPitch + 3)),
+	);
+	const preNotes = 8;
+	let prePitch = verseEndPitch;
+	let preCursor = preStart;
+	for (let index = 0; index < preNotes; index += 1) {
+		const remainingNotes = preNotes - index;
+		const remainingSteps = diatonicStepsBetween(
+			tonicRef,
+			key.mode,
+			prePitch,
+			chorusEntrance,
+		);
+		const step = Math.max(
+			-1,
+			Math.min(2, Math.round(remainingSteps / remainingNotes)),
+		);
+		if (index > 0) {
+			prePitch = nearestScaleTone(
+				tonicRef,
+				key.mode,
+				transposeDiatonic(tonicRef, key.mode, prePitch, step),
+				low,
+				high,
+			);
+		}
+		const duration =
+			index === preNotes - 1 ? preStart + preLength - preCursor : 1.5;
+		const velocity = clampVelocity((0.56 + index * 0.008) * balance.lead);
+		events.push({
+			duration: Math.min(duration, preStart + preLength - preCursor),
+			kind: "tone",
+			midi: prePitch,
+			time: preCursor,
+			velocity,
+			voice: "lead",
+		});
+		preCursor += duration + 0.5;
+		if (preCursor >= preStart + preLength - 0.5) {
+			break;
+		}
+	}
+	// Refrain hook: one short original rhythm per piece, sung twice per 8 bars
+	// with long holds and chord-tones on barlines at higher tessitura.
+	const hookRhythm = makeHookRhythm(rng);
+	const singHook = (
 		start: number,
 		length: number,
 		from: number,
-		dense: boolean,
-	): { motif: MotifNote[]; end: number } => {
-		const motif: MotifNote[] = [];
-		let cursor = start;
-		let current = from;
+		tonic: number,
+		shortVel: number,
+		longVel: number,
+	): number => {
+		let hookCursor = start;
+		let hookPitch = from;
 		const end = start + length;
-		while (cursor < end - 0.5) {
-			const atBar = Math.abs(cursor % 4) < 0.01;
-			if (atBar && cursor > start) {
-				const snapped = chordToneNear(cursor, current);
-				current =
-					Math.abs(snapped - current) <= 4
-						? snapped
-						: walk(current, false, cursor);
-			} else if (motif.length > 0) {
-				current = walk(current, atBar, cursor);
+		const patternLength = 16;
+		let patternIndex = 0;
+		let noteIndex = 0;
+		while (hookCursor < end - 0.25) {
+			const slotTime = start + ((hookCursor - start) % patternLength);
+			const pattern = hookRhythm[patternIndex % hookRhythm.length] as {
+				duration: number;
+				restAfter: number;
+			};
+			const remaining = end - hookCursor;
+			const duration = Math.min(pattern.duration, remaining);
+			if (duration <= 0) {
+				break;
 			}
-			const remaining = end - cursor;
-			const choices = dense ? [0.5, 0.5, 1, 1, 1.5] : [0.5, 1, 1, 1.5, 2];
-			let duration = pickFrom(rng, choices);
-			duration = Math.min(
+			if (noteIndex > 0) {
+				if (Math.abs(slotTime % 4) < 0.01) {
+					const snapped = chordToneNear(slotTime, hookPitch, tonic);
+					hookPitch =
+						Math.abs(snapped - hookPitch) <= 4
+							? snapped
+							: stepNarrow(tonic, hookPitch, slotTime);
+				} else {
+					hookPitch = stepNarrow(tonic, hookPitch, slotTime);
+				}
+				hookPitch = nearestScaleTone(
+					tonic,
+					key.mode,
+					Math.max(hookPitch, 78),
+					78,
+					high,
+				);
+			} else {
+				hookPitch = nearestScaleTone(
+					tonic,
+					key.mode,
+					Math.max(hookPitch, 78),
+					78,
+					high,
+				);
+			}
+			const velocity = clampVelocity(
+				(duration >= 1.5 ? longVel : shortVel) * balance.lead,
+			);
+			events.push({
 				duration,
-				remaining - 0.5 > 0 ? remaining - 0.5 : remaining,
+				kind: "tone",
+				midi: hookPitch,
+				time: hookCursor,
+				velocity,
+				voice: "lead",
+			});
+			hookCursor +=
+				duration + Math.min(pattern.restAfter, end - (hookCursor + duration));
+			patternIndex += 1;
+			noteIndex += 1;
+		}
+		return hookPitch;
+	};
+	// Ensure refrain sits clearly above the stanza: lift the entrance until
+	// its tessitura clears the stanza mean by a full step.
+	let chorusEndPitch = chorusEntrance;
+	if (chorus !== undefined) {
+		chorusEndPitch = singHook(
+			chorus.startBeat,
+			chorus.beats,
+			chorusEntrance,
+			tonicRef,
+			0.62,
+			0.68,
+		);
+	}
+	// Bridge: one-bar violin gap, then a soft answering line.
+	if (bridge !== undefined) {
+		const gapEnd = bridge.startBeat + 4;
+		const lineEnd = bridge.startBeat + bridge.beats;
+		let bridgeCursor = gapEnd;
+		let bridgePitch = nearestScaleTone(
+			tonicRef,
+			key.mode,
+			chorusEndPitch - 2,
+			low,
+			high,
+		);
+		bridgePitch = chordToneNear(gapEnd, bridgePitch);
+		while (bridgeCursor < lineEnd - 0.5) {
+			if (bridgeCursor > gapEnd) {
+				bridgePitch = stepNarrow(tonicRef, bridgePitch, bridgeCursor);
+			}
+			const remaining = lineEnd - bridgeCursor;
+			const duration = Math.min(
+				pickFrom(rng, [0.5, 1, 1.5] as const),
+				remaining,
 			);
 			if (duration <= 0) {
 				break;
 			}
-			let restAfter = 0;
-			const phraseEnd =
-				(cursor - start) % 8 >= 6 || cursor + duration >= end - 0.01;
-			if (phraseEnd && rng() < (dense ? 0.35 : 0.6)) {
-				restAfter = Math.min(rng() < 0.5 ? 0.5 : 1, end - (cursor + duration));
-			}
-			motif.push({ duration, midi: current, restAfter });
-			cursor += duration + restAfter;
-		}
-		return { end: cursor, motif };
-	};
-	const verseStart = verse?.startBeat ?? 4;
-	const verseLength = verse?.beats ?? 16;
-	const startMidi = chordToneNear(
-		verseStart,
-		tonicInWindow(key.tonicPc, low, high),
-	);
-	const verseLine = singLine(verseStart, verseLength, startMidi, false);
-	for (const note of layoutMotif(verseStart, verseLine.motif)) {
-		events.push({
-			duration: note.duration,
-			kind: "tone",
-			midi: note.midi,
-			time: note.time,
-			velocity: clampVelocity(
-				(note.duration >= 1.5 ? 0.62 : 0.57) * balance.lead,
-			),
-			voice: "lead",
-		});
-	}
-	const transposeSteps = intBetween(rng, 2, 3);
-	let previousEnd =
-		verseLine.motif.length > 0
-			? (verseLine.motif[verseLine.motif.length - 1] as MotifNote).midi
-			: startMidi;
-	choruses.forEach((chorus, chorusIndex) => {
-		const deltas = motifDeltas(tonicRef, key, verseLine.motif);
-		let current = transposeDiatonic(
-			tonicRef,
-			key.mode,
-			verseLine.motif[0]?.midi ?? startMidi,
-			transposeSteps + chorusIndex,
-		);
-		current = nearestScaleTone(tonicRef, key.mode, current, low, high);
-		if (Math.abs(current - previousEnd) > 4) {
-			const stepped = nearestScaleTone(
-				tonicRef,
-				key.mode,
-				stepToward(tonicRef, key, previousEnd, transposeSteps),
-				low,
-				high,
-			);
-			const snapped = chordToneNear(chorus.startBeat, stepped);
-			current = Math.abs(snapped - previousEnd) <= 4 ? snapped : stepped;
-		}
-		const fitted = fitContour(
-			chorus.startBeat,
-			chorus.beats,
-			current,
-			deltas,
-			verseLine.motif,
-			rng,
-			tonicRef,
-			key,
-			low,
-			high,
-			(time, near) => chordToneNear(time, near),
-		);
-		const isLiftedFinal = chorus.name === "final";
-		for (const note of fitted) {
-			const climax = note.duration >= 1.5;
-			const midi = isLiftedFinal
-				? nearestScaleTone(liftedRef, key.mode, note.midi + 2, low, high)
-				: note.midi;
+			const restAfter = Math.min(0.5, lineEnd - (bridgeCursor + duration));
 			events.push({
-				duration: note.duration,
+				duration,
 				kind: "tone",
-				midi,
-				time: note.time,
-				velocity: clampVelocity((climax ? 0.66 : 0.6) * balance.lead),
+				midi: bridgePitch,
+				time: bridgeCursor,
+				velocity: clampVelocity((duration >= 1.5 ? 0.6 : 0.56) * balance.lead),
 				voice: "lead",
 			});
+			bridgeCursor += duration + restAfter;
 		}
-		if (fitted.length > 0) {
-			const last = fitted[fitted.length - 1] as { midi: number };
-			previousEnd = isLiftedFinal
-				? nearestScaleTone(liftedRef, key.mode, last.midi + 2, low, high)
-				: last.midi;
-		}
-	});
+		chorusEndPitch = bridgePitch;
+	}
+	// Lifted final refrain: same hook rhythm a whole step up, tucked louder.
+	if (final !== undefined) {
+		const liftedEntrance = nearestScaleTone(
+			liftedRef,
+			key.mode,
+			chorusEntrance + 2,
+			low,
+			high,
+		);
+		const liftedStart = chordToneNear(
+			final.startBeat,
+			liftedEntrance,
+			liftedRef,
+		);
+		singHook(final.startBeat, final.beats, liftedStart, liftedRef, 0.66, 0.72);
+	}
 	const finalTonic = tonicInWindow(liftedPc, low, high);
 	const dominantTone = voiceLeadingTone(
 		liftedRef,
 		key,
 		slots,
 		outro.startBeat,
-		previousEnd,
+		chorusEndPitch,
 		finalTonic,
 		low,
 		high,
@@ -900,106 +1013,44 @@ function pushMelody(
 	});
 }
 
-function layoutMotif(
-	start: number,
-	motif: MotifNote[],
-): { duration: number; midi: number; time: number }[] {
-	const notes: { duration: number; midi: number; time: number }[] = [];
-	let cursor = start;
-	for (const note of motif) {
-		notes.push({ duration: note.duration, midi: note.midi, time: cursor });
-		cursor += note.duration + note.restAfter;
-	}
-	return notes;
-}
-
-function motifDeltas(
-	tonicRef: number,
-	key: PopKey,
-	motif: MotifNote[],
-): number[] {
-	return motif.map((note, index) =>
-		index === 0
-			? 0
-			: diatonicStepsBetween(
-					tonicRef,
-					key.mode,
-					(motif[index - 1] as MotifNote).midi,
-					note.midi,
-				),
-	);
-}
-
-function stepToward(
-	tonicRef: number,
-	key: PopKey,
-	from: number,
-	steps: number,
-): number {
-	return transposeDiatonic(tonicRef, key.mode, from, steps > 0 ? 2 : -2);
-}
-
-// Replay the verse contour from a smooth chorus start: single pass through
-// the motif deltas (no wrap jump), then stepwise walk to fill extra bars.
-function fitContour(
-	start: number,
-	length: number,
-	from: number,
-	deltas: number[],
-	motif: MotifNote[],
+function makeHookRhythm(
 	rng: RandomSource,
-	tonicRef: number,
-	key: PopKey,
-	low: number,
-	high: number,
-	chordToneNear: (time: number, near: number) => number,
-): { duration: number; midi: number; time: number }[] {
-	const end = start + length;
-	const notes: { duration: number; midi: number; time: number }[] = [];
-	let cursor = start;
-	let current = from;
-	for (let index = 0; index < motif.length && cursor < end - 0.5; index += 1) {
-		const note = motif[index] as MotifNote;
-		if (index > 0) {
-			current = nearestScaleTone(
-				tonicRef,
-				key.mode,
-				transposeDiatonic(tonicRef, key.mode, current, deltas[index] as number),
-				low,
-				high,
-			);
+): { duration: number; restAfter: number }[] {
+	const pattern: { duration: number; restAfter: number }[] = [];
+	let cursor = 0;
+	const total = 16;
+	let hasLong = false;
+	while (cursor < total - 0.25) {
+		const remaining = total - cursor;
+		let duration: number;
+		if (!hasLong && cursor >= 8 && remaining >= 2) {
+			duration = pickFrom(rng, [2, 2.5, 3] as const);
+			duration = Math.min(duration, remaining);
+		} else {
+			duration = pickFrom(rng, [0.5, 1, 1, 1.5, 2] as const);
+			duration = Math.min(duration, remaining);
 		}
-		const remaining = end - cursor;
-		const duration = Math.min(note.duration, remaining);
-		if (duration <= 0) {
+		if (duration >= 2) {
+			hasLong = true;
+		}
+		const restAfter = Math.min(
+			pickFrom(rng, [0, 0, 0.5] as const),
+			remaining - duration,
+		);
+		pattern.push({ duration, restAfter });
+		cursor += duration + restAfter;
+		if (pattern.length > 24) {
 			break;
 		}
-		notes.push({ duration, midi: current, time: cursor });
-		cursor += duration;
-		if (note.restAfter > 0 && cursor < end - 0.5) {
-			cursor += Math.min(note.restAfter, 0.5);
-		}
 	}
-	while (cursor < end - 0.5) {
-		const stepped = transposeDiatonic(
-			tonicRef,
-			key.mode,
-			current,
-			rng() < 0.5 ? 1 : -1,
-		);
-		current = nearestScaleTone(tonicRef, key.mode, stepped, low, high);
-		if (Math.abs(cursor % 4) < 0.01) {
-			const snapped = chordToneNear(cursor, current);
-			if (Math.abs(snapped - current) <= 4) {
-				current = snapped;
-			}
-		}
-		const remaining = end - cursor;
-		const duration = Math.min(1, remaining);
-		notes.push({ duration, midi: current, time: cursor });
-		cursor += duration + (rng() < 0.3 ? 0.5 : 0);
+	if (!hasLong && pattern.length > 0) {
+		const middle = pattern[Math.floor(pattern.length / 2)] as {
+			duration: number;
+			restAfter: number;
+		};
+		middle.duration = Math.min(2.5, middle.duration + 0.5);
 	}
-	return notes;
+	return pattern;
 }
 
 // Pick the outro dominant chord tone with the smoothest voice leading:
