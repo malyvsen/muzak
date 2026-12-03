@@ -465,21 +465,7 @@ function renderMiddle(
 	}
 	const fiorituraChance = 0.3 + 0.5 * opts.character.calm;
 	if (breathStart - time >= 1 && random() < fiorituraChance) {
-		layFioritura(
-			events,
-			time,
-			tonics.middleLead,
-			random() < 0.5 ? 1 : -1,
-			lifts.leadLift,
-		);
-		events.push({
-			duration: 0.15,
-			kind: "tone",
-			midi: diatonicUpperNeighbor(tonics.middleLead),
-			time: breathStart - 0.25,
-			velocity: clampVelocity(0.56 * lifts.leadLift),
-			voice: "lead",
-		});
+		layFioritura(events, time, tonics.middleLead, motif.mode, lifts.leadLift);
 	}
 	if (!hasLeadAt(events, breathStart)) {
 		events.push({
@@ -493,36 +479,31 @@ function renderMiddle(
 	}
 }
 
-// Fioritura pass into the breath bar: five stepwise notes across 0.75 of a
-// beat, ending on the tonic without crossing the next integer boundary.
+// Fioritura pass into the breath bar: a three-note diatonic turn ending on
+// the tonic inside three quarters of a beat.
 function layFioritura(
 	events: MusicEvent[],
 	startTime: number,
 	tonic: number,
-	direction: 1 | -1,
+	mode: CarolMode,
 	lift: number,
 ): void {
-	for (let index = 0; index < 5; index += 1) {
+	for (const [index, midi] of fiorituraTurnFor(tonic, mode).entries()) {
 		events.push({
-			duration: 0.12,
+			duration: 0.2,
 			kind: "tone",
-			midi: tonic + (index - 5) * direction,
-			time: startTime + index * 0.15,
+			midi,
+			time: startTime + index * 0.25,
 			velocity: clampVelocity(0.54 * lift),
 			voice: "lead",
 		});
 	}
 }
 
-function diatonicUpperNeighbor(tonic: number): number {
-	const tonicPc = ((tonic % 12) + 12) % 12;
-	for (const step of [1, 2]) {
-		const pc = (((tonic + step) % 12) + 12) % 12;
-		if (MAJOR_SCALE_PCS.includes((pc - tonicPc + 12) % 12)) {
-			return tonic + step;
-		}
-	}
-	return tonic + 2;
+// Upper third through the second down to the tonic, diatonic in the carol's
+// mode.
+function fiorituraTurnFor(tonic: number, mode: CarolMode): number[] {
+	return [tonic + (mode === "minor" ? 3 : 4), tonic + 2, tonic];
 }
 
 function hasLeadAt(events: MusicEvent[], time: number): boolean {
@@ -559,7 +540,7 @@ function renderTag(
 				voice: "bass",
 			});
 		}
-		const lead = leadForTagBar(bar, roots.length, tonics.outerLead);
+		const lead = leadForTagBar(bar, roots.length, tonics.outerLead, character);
 		events.push({
 			duration: last ? 3.8 : 3.5,
 			kind: "tone",
@@ -590,12 +571,19 @@ function tagRoots(tagBars: number, character: CarolCharacter): number[] {
 	return [0, 3, 5, 0];
 }
 
-function leadForTagBar(bar: number, bars: number, outerLead: number): number {
+// Tag close stepped from below: dominant lift for driving tunes, sixth for
+// calm ones, always landing the tonic octave.
+function leadForTagBar(
+	bar: number,
+	bars: number,
+	outerLead: number,
+	character: CarolCharacter,
+): number {
 	if (bar === bars - 1) {
 		return outerLead + 12;
 	}
 	if (bar === bars - 2) {
-		return outerLead + 11;
+		return outerLead + (character.calm > 0.6 ? 9 : 7);
 	}
 	return outerLead;
 }

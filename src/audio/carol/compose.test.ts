@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import { compositionForGenre, orderEventsByTime } from "../compositions";
 import { expectDispatchedInOrder, recordDispatch } from "../fakeTone";
 import { nearestSampleMidi, SAMPLE_MAPS } from "../samples";
+import { carolCharacter } from "./character";
 import { type CarolResult, composeCarol } from "./compose";
 import {
 	CAROL_A_BARS_MAX,
@@ -377,6 +378,40 @@ describe("carol composer", () => {
 		}
 	});
 
+	test("turns the fioritura diatonic into the breath bar", () => {
+		const major = new Set([0, 2, 4, 5, 7, 9, 11]);
+		const minor = new Set([0, 2, 3, 5, 7, 8, 10, 11]);
+		for (const seed of SEEDS) {
+			const result = composeCarol(seed);
+			const motif = CAROLS[result.selection.protagonist] as CarolMotif;
+			const { sections, tonics } = result;
+			const gapStart = sections.aBars * 4;
+			const breathStart = gapStart + sections.bBars * 4 - 4;
+			// Only the turn uses 0.2-beat lead notes before the breath bar;
+			// motif notes are longer and outer runs live outside the gap.
+			const turnMidis = result.events
+				.flatMap((event) =>
+					event.kind === "tone" &&
+					event.voice === "lead" &&
+					event.time >= gapStart &&
+					event.time < breathStart &&
+					event.duration === 0.2
+						? [{ midi: event.midi, time: event.time }]
+						: [],
+				)
+				.sort((a, b) => a.time - b.time)
+				.map((entry) => entry.midi);
+			expect([0, 3].includes(turnMidis.length)).toBe(true);
+			const scale = motif.mode === "minor" ? minor : major;
+			for (const midi of turnMidis) {
+				expect(scale.has(pc(midi - tonics.middleLead))).toBe(true);
+			}
+			if (turnMidis.length === 3) {
+				expect(turnMidis[2]).toBe(tonics.middleLead);
+			}
+		}
+	});
+
 	test("outer density follows the sampled archetype", () => {
 		const ratiosByArchetype = new Map<string, number[]>();
 		for (const seed of SEEDS) {
@@ -418,6 +453,27 @@ describe("carol composer", () => {
 				.at(-1);
 			expect(firstBass?.kind === "tone" ? pc(firstBass.midi) : null).toBe(
 				lastLead?.kind === "tone" ? pc(lastLead.midi) : -1,
+			);
+		}
+	});
+
+	test("steps the tag close onto the tonic octave", () => {
+		for (const seed of SEEDS) {
+			const result = composeCarol(seed);
+			const { sections, tonics } = result;
+			const tagStart = (sections.aBars * 2 + sections.bBars) * 4;
+			const leads = leadMidisIn(
+				result,
+				tagStart,
+				tagStart + sections.tagBars * 4,
+			);
+			expect(leads).toHaveLength(sections.tagBars);
+			expect(leads.at(-1)).toBe(tonics.outerLead + 12);
+			const character = carolCharacter(
+				CAROLS[result.selection.protagonist] as CarolMotif,
+			);
+			expect(leads.at(-2)).toBe(
+				tonics.outerLead + (character.calm > 0.6 ? 9 : 7),
 			);
 		}
 	});
