@@ -1,7 +1,7 @@
 import { type GenreId, genreById } from "./genres";
 import { composeJazz } from "./jazz/compose";
 import { composeNocturne } from "./nocturne/compose";
-import { composePopPiece } from "./popComposer";
+import { composePopPiece } from "./pop/compose";
 import { composeSonatina, SONATINA_DEFAULT_SEED } from "./sonatina/compose";
 import { composeTechno } from "./techno/compose";
 
@@ -121,10 +121,6 @@ function ambientComposition(): Composition {
 
 // Each call writes a fresh whole song (key, tempo, form, harmony); the
 // engine chains them so pop plays as audible back-to-back songs.
-let popSeed = Math.floor(Math.random() * 2 ** 31);
-
 function popComposition(): Composition {
-	const piece = composePopPiece(popSeed);
-	popSeed = (popSeed + 1) >>> 0;
-	return piece;
+	return composePopPiece(Math.floor(Math.random() * 2 ** 31));
 }

@@ -1,35 +1,14 @@
-export type Rng = () => number;
+import { intBetween, pickFrom, type RandomSource } from "../sonatina/rng";
 
-export function createRng(seed: number): Rng {
-	let state = seed >>> 0;
-	return () => {
-		state = (state + 0x6d2b79f5) >>> 0;
-		let mixed = state;
-		mixed = Math.imul(mixed ^ (mixed >>> 15), mixed | 1);
-		mixed ^= mixed + Math.imul(mixed ^ (mixed >>> 7), mixed | 61);
-		return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
-	};
-}
+// Soft verse into lifted chorus: pizz stays articulate, violin releases ring.
+export const POP_TEMPO_MIN = 88;
+export const POP_TEMPO_MAX = 112;
 
-export function randomInt(
-	rng: Rng,
-	minInclusive: number,
-	maxExclusive: number,
-): number {
-	if (!Number.isInteger(minInclusive) || !Number.isInteger(maxExclusive)) {
-		throw new Error(`Bounds must be integers: ${minInclusive}–${maxExclusive}`);
-	}
-	if (maxExclusive <= minInclusive) {
-		throw new Error(`Empty range: ${minInclusive}–${maxExclusive}`);
-	}
-	return minInclusive + Math.floor(rng() * (maxExclusive - minInclusive));
-}
+const POP_BEATS_MIN = 64;
+const POP_BEATS_MAX = 128;
 
-export function pickOne<T>(rng: Rng, options: readonly T[]): T {
-	if (options.length === 0) {
-		throw new Error("Cannot pick from an empty list");
-	}
-	return options[Math.floor(rng() * options.length)] as T;
+export function popBeatsRange(): { max: number; min: number } {
+	return { max: POP_BEATS_MAX, min: POP_BEATS_MIN };
 }
 
 export type PopMode = "major" | "minor";
@@ -54,12 +33,12 @@ export const POP_KEYS: readonly PopKey[] = [
 	{ mode: "minor", name: "Gm", tonicPc: 7 },
 ];
 
-export function pickKey(rng: Rng): PopKey {
-	return pickOne(rng, POP_KEYS);
+export function pickKey(rng: RandomSource): PopKey {
+	return pickFrom(rng, POP_KEYS);
 }
 
-export function pickTempo(rng: Rng): number {
-	return randomInt(rng, 88, 113);
+export function pickTempo(rng: RandomSource): number {
+	return intBetween(rng, POP_TEMPO_MIN, POP_TEMPO_MAX);
 }
 
 const MAJOR_STEPS = [0, 2, 4, 5, 7, 9, 11] as const;
@@ -158,7 +137,7 @@ export interface ProgressionOptions {
 // tonic, wander tonic <-> subdominant, visit dominant, resolve. The final two
 // slots form an authentic cadence (V–I or VII–i) when endWithCadence is set.
 export function composeProgression(
-	rng: Rng,
+	rng: RandomSource,
 	mode: PopMode,
 	length: number,
 	options: ProgressionOptions = {},
@@ -174,7 +153,7 @@ export function composeProgression(
 	while (degrees.length < length) {
 		const remaining = length - degrees.length;
 		if (endWithCadence && remaining === 2) {
-			degrees.push(pickOne(rng, DOMINANT_DEGREES[mode]));
+			degrees.push(pickFrom(rng, DOMINANT_DEGREES[mode]));
 			continue;
 		}
 		if (endWithCadence && remaining === 1) {
@@ -187,34 +166,38 @@ export function composeProgression(
 	return degrees;
 }
 
-function pickNextDegree(rng: Rng, mode: PopMode, previous: number): number {
+function pickNextDegree(
+	rng: RandomSource,
+	mode: PopMode,
+	previous: number,
+): number {
 	const roll = rng();
 	const fn = degreeFunction(mode, previous);
 	if (fn === "tonic") {
 		if (roll < 0.4) {
-			return pickOne(rng, SUBDOMINANT_DEGREES[mode]);
+			return pickFrom(rng, SUBDOMINANT_DEGREES[mode]);
 		}
 		if (roll < 0.6) {
-			return pickOne(rng, DOMINANT_DEGREES[mode]);
+			return pickFrom(rng, DOMINANT_DEGREES[mode]);
 		}
-		return pickOne(rng, TONIC_DEGREES[mode]);
+		return pickFrom(rng, TONIC_DEGREES[mode]);
 	}
 	if (fn === "subdominant") {
 		if (roll < 0.5) {
-			return pickOne(rng, DOMINANT_DEGREES[mode]);
+			return pickFrom(rng, DOMINANT_DEGREES[mode]);
 		}
 		if (roll < 0.8) {
-			return pickOne(rng, TONIC_DEGREES[mode]);
+			return pickFrom(rng, TONIC_DEGREES[mode]);
 		}
-		return pickOne(rng, SUBDOMINANT_DEGREES[mode]);
+		return pickFrom(rng, SUBDOMINANT_DEGREES[mode]);
 	}
 	if (roll < 0.65) {
 		return 1;
 	}
 	if (roll < 0.85) {
-		return pickOne(rng, TONIC_DEGREES[mode]);
+		return pickFrom(rng, TONIC_DEGREES[mode]);
 	}
-	return pickOne(rng, SUBDOMINANT_DEGREES[mode]);
+	return pickFrom(rng, SUBDOMINANT_DEGREES[mode]);
 }
 
 // Absolute MIDI of a scale degree above a tonic MIDI (degree may exceed the

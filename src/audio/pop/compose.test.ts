@@ -1,8 +1,9 @@
 import { describe, expect, test } from "vitest";
-import { orderEventsByTime } from "./compositions";
-import { expectDispatchedInOrder, recordDispatch } from "./fakeTone";
-import { composePopPiece } from "./popComposer";
-import { coverageGaps, SAMPLE_MAPS } from "./samples";
+import { orderEventsByTime } from "../compositions";
+import { expectDispatchedInOrder, recordDispatch } from "../fakeTone";
+import { coverageGaps, SAMPLE_MAPS } from "../samples";
+import { composePopPiece } from "./compose";
+import { POP_TEMPO_MAX, POP_TEMPO_MIN, popBeatsRange } from "./theory";
 
 function toneMidis(
 	events: ReturnType<typeof composePopPiece>["events"],
@@ -19,12 +20,13 @@ describe("pop composer form", () => {
 			composePopPiece(index + 1),
 		);
 		const beats = pieces.map((piece) => piece.beats);
+		const range = popBeatsRange();
 		for (const piece of pieces) {
 			expect(piece.beats % 4).toBe(0);
-			expect(piece.beats).toBeGreaterThanOrEqual(64);
-			expect(piece.beats).toBeLessThanOrEqual(128);
-			expect(piece.tempo).toBeGreaterThanOrEqual(88);
-			expect(piece.tempo).toBeLessThanOrEqual(112);
+			expect(piece.beats).toBeGreaterThanOrEqual(range.min);
+			expect(piece.beats).toBeLessThanOrEqual(range.max);
+			expect(piece.tempo).toBeGreaterThanOrEqual(POP_TEMPO_MIN);
+			expect(piece.tempo).toBeLessThanOrEqual(POP_TEMPO_MAX);
 		}
 		expect(new Set(beats).size).toBeGreaterThan(1);
 	});

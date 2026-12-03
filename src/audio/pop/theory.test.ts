@@ -1,8 +1,9 @@
 import { describe, expect, test } from "vitest";
+import { coverageGaps, SAMPLE_MAPS, SAMPLE_RANGES } from "../samples";
+import { createSeededRandom } from "../sonatina/rng";
 import {
 	chordIntervals,
 	composeProgression,
-	createRng,
 	degreeFunction,
 	degreeMidi,
 	degreeOffset,
@@ -10,51 +11,16 @@ import {
 	fitVoicingInRange,
 	nearestScaleTone,
 	POP_KEYS,
+	POP_TEMPO_MAX,
+	POP_TEMPO_MIN,
 	pickKey,
-	pickOne,
 	pickTempo,
-	randomInt,
+	popBeatsRange,
 	scaleSteps,
 	spellChord,
 	transposeDiatonic,
 	voicePianoChord,
-} from "./popTheory";
-import { coverageGaps, SAMPLE_MAPS, SAMPLE_RANGES } from "./samples";
-
-describe("seeded rng", () => {
-	test("reproduces the same sequence for the same seed", () => {
-		const first = createRng(1234);
-		const second = createRng(1234);
-		const values = Array.from({ length: 8 }, () => first());
-		const repeat = Array.from({ length: 8 }, () => second());
-		expect(repeat).toEqual(values);
-		for (const value of values) {
-			expect(value).toBeGreaterThanOrEqual(0);
-			expect(value).toBeLessThan(1);
-		}
-	});
-
-	test("varies across seeds", () => {
-		const first = Array.from({ length: 4 }, () => createRng(1)());
-		const second = Array.from({ length: 4 }, () => createRng(2)());
-		expect(first).not.toEqual(second);
-	});
-
-	test("randomInt stays in bounds and rejects empty ranges", () => {
-		const rng = createRng(7);
-		for (let index = 0; index < 50; index += 1) {
-			const value = randomInt(rng, 88, 113);
-			expect(Number.isInteger(value)).toBe(true);
-			expect(value).toBeGreaterThanOrEqual(88);
-			expect(value).toBeLessThan(113);
-		}
-		expect(() => randomInt(rng, 5, 5)).toThrow();
-	});
-
-	test("pickOne rejects empty lists", () => {
-		expect(() => pickOne(createRng(1), [] as const)).toThrow();
-	});
-});
+} from "./theory";
 
 describe("keys and scales", () => {
 	test("covers the friendly centers plus relative minors", () => {
@@ -77,19 +43,20 @@ describe("keys and scales", () => {
 	});
 
 	test("pickKey stays inside the table", () => {
-		const rng = createRng(42);
+		const rng = createSeededRandom(42);
 		for (let index = 0; index < 20; index += 1) {
 			expect(POP_KEYS).toContain(pickKey(rng));
 		}
 	});
 
 	test("pickTempo stays in the classical-pop pocket", () => {
-		const rng = createRng(9);
+		const rng = createSeededRandom(9);
 		for (let index = 0; index < 20; index += 1) {
 			const tempo = pickTempo(rng);
-			expect(tempo).toBeGreaterThanOrEqual(88);
-			expect(tempo).toBeLessThanOrEqual(112);
+			expect(tempo).toBeGreaterThanOrEqual(POP_TEMPO_MIN);
+			expect(tempo).toBeLessThanOrEqual(POP_TEMPO_MAX);
 		}
+		expect(popBeatsRange()).toEqual({ max: 128, min: 64 });
 	});
 
 	test("degrees follow the diatonic scales", () => {
@@ -121,7 +88,11 @@ describe("functional harmony", () => {
 	test("builds original progressions starting on tonic", () => {
 		const seen = new Set<string>();
 		for (let seed = 1; seed <= 20; seed += 1) {
-			const progression = composeProgression(createRng(seed), "major", 4);
+			const progression = composeProgression(
+				createSeededRandom(seed),
+				"major",
+				4,
+			);
 			expect(progression).toHaveLength(4);
 			expect(progression[0]).toBe(1);
 			for (const degree of progression) {
@@ -135,21 +106,28 @@ describe("functional harmony", () => {
 
 	test("ends sections with an authentic cadence when asked", () => {
 		for (let seed = 1; seed <= 30; seed += 1) {
-			const major = composeProgression(createRng(seed), "major", 4, {
+			const major = composeProgression(createSeededRandom(seed), "major", 4, {
 				endWithCadence: true,
 			});
 			expect([5, 7]).toContain(major[major.length - 2]);
 			expect(major[major.length - 1]).toBe(1);
-			const minor = composeProgression(createRng(seed + 1000), "minor", 5, {
-				endWithCadence: true,
-			});
+			const minor = composeProgression(
+				createSeededRandom(seed + 1000),
+				"minor",
+				5,
+				{
+					endWithCadence: true,
+				},
+			);
 			expect([5, 7]).toContain(minor[minor.length - 2]);
 			expect(minor[minor.length - 1]).toBe(1);
 		}
 	});
 
 	test("rejects non-positive lengths", () => {
-		expect(() => composeProgression(createRng(1), "major", 0)).toThrow();
+		expect(() =>
+			composeProgression(createSeededRandom(1), "major", 0),
+		).toThrow();
 	});
 });
 
@@ -191,7 +169,7 @@ describe("chords and voicings", () => {
 	});
 
 	test("keeps piano voicings inside 60–91 near vendored samples", () => {
-		const rng = createRng(11);
+		const rng = createSeededRandom(11);
 		for (let index = 0; index < 30; index += 1) {
 			const key = pickKey(rng);
 			const tonic = 60 + ((key.tonicPc - 0 + 12) % 12);

@@ -34,13 +34,20 @@ const SLICE_INTERVAL = "4n";
 // tail plus a short breath before the next freshly composed piece starts.
 export const TECHNO_GAP_BEATS = 4;
 
-// One entry per genre: the samplers it needs plus the builder that wires
-// them. Adding a GenreId fails compilation until this table grows.
+// One entry per genre: the samplers it needs, the builder that wires them,
+// and (for endless streams) how the next freshly composed piece is timed.
+// Adding a GenreId fails compilation until this table grows.
+interface ChainedLoopOptions {
+	gapBeats?: number;
+	lookaheadBeats?: number;
+}
+
 interface GenreVoices {
 	build: (
 		ctx: VoiceContext,
 		samplers: Record<SampleInstrument, Tone.Sampler>,
 	) => VoiceSet;
+	chain?: ChainedLoopOptions;
 	samplers: readonly SampleInstrument[];
 }
 
@@ -53,6 +60,7 @@ const GENRE_VOICES: Record<GenreId, GenreVoices> = {
 				piano: samplers.piano,
 				trumpet: samplers.trumpet,
 			}),
+		chain: { lookaheadBeats: 2 },
 		samplers: ["bass", "piano", "trumpet"],
 	},
 	nocturne: {
@@ -66,6 +74,7 @@ const GENRE_VOICES: Record<GenreId, GenreVoices> = {
 				piano: samplers.piano,
 				violin: samplers.violin,
 			}),
+		chain: { lookaheadBeats: 2 },
 		samplers: ["cello", "piano", "violin"],
 	},
 	sonatina: {
@@ -74,6 +83,7 @@ const GENRE_VOICES: Record<GenreId, GenreVoices> = {
 				piano: samplers.piano,
 				violin: samplers.violin,
 			}),
+		chain: {},
 		samplers: ["piano", "violin"],
 	},
 	techno: {
@@ -85,6 +95,7 @@ const GENRE_VOICES: Record<GenreId, GenreVoices> = {
 				trumpet: samplers.trumpet,
 				violin: samplers.violin,
 			}),
+		chain: { gapBeats: TECHNO_GAP_BEATS },
 		samplers: ["bass", "cello", "piano", "trumpet", "violin"],
 	},
 };
@@ -283,42 +294,21 @@ export class Engine {
 				) as Record<SampleInstrument, Tone.Sampler>,
 			);
 		}
-		if (genre.id === "sonatina") {
-			return this.prepareChainedLoop(ctx, voices, out, verb, first, () =>
-				this.nextSonatina(),
-			);
-		}
-		if (genre.id === "jazz") {
+		if (setup.chain !== undefined) {
+			// Sonatina owns its seed counter so consecutive pieces differ;
+			// the rest compose fresh on demand.
+			const composeNext =
+				genre.id === "sonatina"
+					? () => this.nextSonatina()
+					: () => compositionForGenre(genre.id);
 			return this.prepareChainedLoop(
 				ctx,
 				voices,
 				out,
 				verb,
 				first,
-				() => compositionForGenre("jazz"),
-				{ lookaheadBeats: 2 },
-			);
-		}
-		if (genre.id === "pop") {
-			return this.prepareChainedLoop(
-				ctx,
-				voices,
-				out,
-				verb,
-				first,
-				() => compositionForGenre("pop"),
-				{ lookaheadBeats: 2 },
-			);
-		}
-		if (genre.id === "techno") {
-			return this.prepareChainedLoop(
-				ctx,
-				voices,
-				out,
-				verb,
-				first,
-				() => compositionForGenre("techno"),
-				{ gapBeats: TECHNO_GAP_BEATS },
+				composeNext,
+				setup.chain,
 			);
 		}
 		let slice = 0;
@@ -365,10 +355,7 @@ export class Engine {
 		verb: Tone.Gain,
 		first: Composition,
 		composeNext: () => Composition,
-		{
-			gapBeats = 0,
-			lookaheadBeats = 0,
-		}: { gapBeats?: number; lookaheadBeats?: number } = {},
+		{ gapBeats = 0, lookaheadBeats = 0 }: ChainedLoopOptions = {},
 	): PreparedGenre {
 		let current = first;
 		let next: Composition | null = lookaheadBeats > 0 ? composeNext() : null;

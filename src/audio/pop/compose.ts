@@ -1,8 +1,13 @@
-import type { MusicEvent } from "./compositions";
+import type { Composition, MusicEvent } from "../compositions";
+import {
+	createSeededRandom,
+	intBetween,
+	pickFrom,
+	type RandomSource,
+} from "../sonatina/rng";
 import {
 	chordIntervals,
 	composeProgression,
-	createRng,
 	degreeFunction,
 	degreeRootOffset,
 	diatonicStepsBetween,
@@ -10,11 +15,10 @@ import {
 	type PopKey,
 	pickKey,
 	pickTempo,
-	randomInt,
 	spellChord,
 	transposeDiatonic,
 	voicePianoChord,
-} from "./popTheory";
+} from "./theory";
 
 interface PopSection {
 	bars: number;
@@ -23,12 +27,9 @@ interface PopSection {
 	startBeat: number;
 }
 
-export interface PopPiece {
-	beats: number;
-	events: MusicEvent[];
+export interface PopPiece extends Composition {
 	key: PopKey;
 	sections: PopSection[];
-	tempo: number;
 }
 
 interface ChordSlot {
@@ -39,7 +40,7 @@ interface ChordSlot {
 
 // Songwriter order: key/tempo → form → harmony → bass → piano → melody → groove.
 export function composePopPiece(seed: number): PopPiece {
-	const rng = createRng(seed);
+	const rng = createSeededRandom(seed);
 	const key = pickKey(rng);
 	const tempo = pickTempo(rng);
 	const sections = composeForm(rng);
@@ -54,12 +55,12 @@ export function composePopPiece(seed: number): PopPiece {
 	return { beats, events, key, sections, tempo };
 }
 
-function composeForm(rng: () => number): PopSection[] {
-	const introBars = randomInt(rng, 2, 5);
-	let verseBars = randomInt(rng, 4, 9);
-	const chorusBars = randomInt(rng, 4, 9);
+function composeForm(rng: RandomSource): PopSection[] {
+	const introBars = intBetween(rng, 2, 4);
+	let verseBars = intBetween(rng, 4, 8);
+	const chorusBars = intBetween(rng, 4, 8);
 	const chorusRepeat = rng() < 0.5;
-	const outroBars = randomInt(rng, 1, 3);
+	const outroBars = intBetween(rng, 1, 2);
 	const initialTotal =
 		introBars + verseBars + chorusBars * (chorusRepeat ? 2 : 1) + outroBars;
 	if (initialTotal < 16) {
@@ -88,7 +89,7 @@ function composeForm(rng: () => number): PopSection[] {
 }
 
 function composeHarmony(
-	rng: () => number,
+	rng: RandomSource,
 	key: PopKey,
 	sections: PopSection[],
 ): ChordSlot[] {
@@ -129,7 +130,7 @@ function composeHarmony(
 }
 
 function varyProgression(
-	rng: () => number,
+	rng: RandomSource,
 	key: PopKey,
 	base: number[],
 ): number[] {
@@ -145,7 +146,7 @@ function varyProgression(
 		if (alternatives.length === 0) {
 			return degree;
 		}
-		return alternatives[Math.floor(rng() * alternatives.length)] as number;
+		return pickFrom(rng, alternatives);
 	});
 }
 
@@ -372,7 +373,7 @@ interface MotifNote {
 }
 
 function pushMelody(
-	rng: () => number,
+	rng: RandomSource,
 	key: PopKey,
 	slots: ChordSlot[],
 	sections: PopSection[],
@@ -470,7 +471,7 @@ function pushMelody(
 			}
 			const remaining = end - cursor;
 			const choices = dense ? [0.5, 0.5, 1, 1, 1.5] : [0.5, 1, 1, 1.5, 2];
-			let duration = choices[Math.floor(rng() * choices.length)] as number;
+			let duration = pickFrom(rng, choices);
 			duration = Math.min(
 				duration,
 				remaining - 0.5 > 0 ? remaining - 0.5 : remaining,
@@ -506,7 +507,7 @@ function pushMelody(
 			voice: "lead",
 		});
 	}
-	const lift = 2 + Math.floor(rng() * 2);
+	const lift = intBetween(rng, 2, 3);
 	let previousEnd =
 		verseLine.motif.length > 0
 			? (verseLine.motif[verseLine.motif.length - 1] as MotifNote).midi
@@ -649,7 +650,7 @@ function fitContour(
 	from: number,
 	deltas: number[],
 	motif: MotifNote[],
-	rng: () => number,
+	rng: RandomSource,
 	tonicRef: number,
 	key: PopKey,
 	low: number,

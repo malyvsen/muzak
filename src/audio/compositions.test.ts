@@ -13,6 +13,7 @@ import {
 	NOCTURNE_TEMPO_MIN,
 	nocturneBeatsRange,
 } from "./nocturne/theory";
+import { POP_TEMPO_MAX, POP_TEMPO_MIN, popBeatsRange } from "./pop/theory";
 import { coverageGaps, SAMPLE_MAPS, SAMPLE_RANGES } from "./samples";
 import {
 	composeSonatina,
@@ -111,9 +112,10 @@ describe("compositions", () => {
 			expect(beats).toBeGreaterThanOrEqual(range.min);
 			expect(beats).toBeLessThanOrEqual(range.max);
 		} else if (id === "pop") {
+			const range = popBeatsRange();
 			expect(beats % 4).toBe(0);
-			expect(beats).toBeGreaterThanOrEqual(64);
-			expect(beats).toBeLessThanOrEqual(128);
+			expect(beats).toBeGreaterThanOrEqual(range.min);
+			expect(beats).toBeLessThanOrEqual(range.max);
 		} else {
 			expect(beats).toBe(16);
 		}
@@ -140,8 +142,8 @@ describe("compositions", () => {
 			expect(tempo).toBeGreaterThanOrEqual(TECHNO_TEMPO_MIN);
 			expect(tempo).toBeLessThanOrEqual(TECHNO_TEMPO_MAX);
 		} else if (id === "pop") {
-			expect(tempo).toBeGreaterThanOrEqual(88);
-			expect(tempo).toBeLessThanOrEqual(112);
+			expect(tempo).toBeGreaterThanOrEqual(POP_TEMPO_MIN);
+			expect(tempo).toBeLessThanOrEqual(POP_TEMPO_MAX);
 		} else {
 			expect(tempo).toBe(genreById(id).bpm);
 		}
@@ -264,14 +266,15 @@ describe("compositions", () => {
 	});
 
 	test("pop writes a fresh variable-length song per call", () => {
+		const range = popBeatsRange();
 		const beats = Array.from(
 			{ length: 8 },
 			() => compositionForGenre("pop").beats,
 		);
 		for (const value of beats) {
 			expect(value % 4).toBe(0);
-			expect(value).toBeGreaterThanOrEqual(64);
-			expect(value).toBeLessThanOrEqual(128);
+			expect(value).toBeGreaterThanOrEqual(range.min);
+			expect(value).toBeLessThanOrEqual(range.max);
 		}
 		expect(new Set(beats).size).toBeGreaterThan(1);
 	});
