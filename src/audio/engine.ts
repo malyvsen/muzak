@@ -4,6 +4,7 @@ import {
 	compositionForGenre,
 	type MusicEvent,
 	orderEventsByTime,
+	tempoAtBeat,
 } from "./compositions";
 import { type Genre, type GenreId, genreById } from "./genres";
 import { ensureAllSamplers, ensureSampler } from "./samplerCache";
@@ -280,7 +281,7 @@ export class Engine {
 			throw new Error("Audio graph not ready");
 		}
 		const first: Composition = compositionForGenre(genre.id);
-		const spb = 60 / first.tempo;
+		const spb = 60 / tempoAtBeat(first, 0);
 		const out = new Tone.Gain(1);
 		const verb = new Tone.Gain(1);
 		out.connect(master);
@@ -324,18 +325,19 @@ export class Engine {
 		let current = first;
 		let next: Composition | null = lookaheadBeats > 0 ? composeNext() : null;
 		let slice = 0;
-		let cycleStartTime = 0;
-		let currentSpb = 60 / current.tempo;
-		ctx.spb = currentSpb;
+		ctx.spb = 60 / tempoAtBeat(current, 0);
 		const loop = new Tone.Loop((time) => {
-			if (slice === 0) {
-				cycleStartTime = time;
-			}
 			if (slice < current.beats) {
+				const tempo = tempoAtBeat(current, slice);
+				const spbSlice = 60 / tempo;
+				ctx.spb = spbSlice;
+				Tone.getTransport().bpm.value = tempo;
 				const sliceEvents = current.events.filter(
 					(event) => event.time >= slice && event.time < slice + 1,
 				);
-				dispatchEvents(voices, sliceEvents, cycleStartTime, currentSpb);
+				for (const event of orderEventsByTime(sliceEvents)) {
+					voices.trigger(event, time + (event.time - slice) * spbSlice);
+				}
 			}
 			const remaining = current.beats - (slice + 1);
 			if (remaining <= lookaheadBeats && next === null) {
@@ -349,9 +351,9 @@ export class Engine {
 				current = next;
 				next = null;
 				slice = 0;
-				currentSpb = 60 / current.tempo;
-				ctx.spb = currentSpb;
-				Tone.getTransport().bpm.value = current.tempo;
+				const tempo = tempoAtBeat(current, 0);
+				ctx.spb = 60 / tempo;
+				Tone.getTransport().bpm.value = tempo;
 			}
 		}, SLICE_INTERVAL);
 		return {

@@ -1303,3 +1303,107 @@ describe("endless sonatina", () => {
 		}
 	});
 });
+
+describe("tempo map playback", () => {
+	function leadAt(time: number): MusicEvent {
+		return {
+			duration: 0.9,
+			kind: "tone",
+			midi: 76,
+			time,
+			velocity: 0.6,
+			voice: "lead",
+		};
+	}
+
+	function violinTimes(): number[] {
+		return violinSampler.triggerAttackRelease.mock.calls.map(
+			(call) => call[2] as number,
+		);
+	}
+
+	test("constant-tempo piece keeps one BPM and slice-aligned timings", async () => {
+		const first: Composition = {
+			beats: 4,
+			events: [leadAt(0.5), leadAt(1.5), leadAt(2.5), leadAt(3.5)],
+			tempo: 100,
+		};
+		const second: Composition = {
+			beats: 4,
+			events: [leadAt(0.5)],
+			tempo: 110,
+		};
+		compositionMocks.queue.push(first, second);
+		const engine = await startEngine("sonatina");
+		expect(transportTempo()).toBe(100);
+		expect(engine.getTempo()).toBe(100);
+		const tick = loopCallback();
+		const spb = 60 / 100;
+		const start = 1000;
+		tick(start);
+		expect(transportTempo()).toBe(100);
+		tick(start + spb);
+		expect(transportTempo()).toBe(100);
+		tick(start + 2 * spb);
+		expect(transportTempo()).toBe(100);
+		expect(engine.getTempo()).toBe(100);
+		tick(start + 3 * spb);
+		expect(transportTempo()).toBe(110);
+		expect(engine.getTempo()).toBe(100);
+		const constantTimes = violinTimes();
+		expect(constantTimes).toHaveLength(4);
+		for (const [index, expected] of [
+			start + 0.5 * spb,
+			start + 1.5 * spb,
+			start + 2.5 * spb,
+			start + 3.5 * spb,
+		].entries()) {
+			expect(constantTimes[index]).toBeCloseTo(expected, 10);
+		}
+		engine.stop();
+	});
+
+	test("mapped piece retunes per slice and spaces offsets by slice spb", async () => {
+		const first: Composition = {
+			beats: 4,
+			events: [leadAt(0.5), leadAt(1.5), leadAt(2.5), leadAt(3.5)],
+			tempo: 120,
+			tempoMap: [
+				{ beat: 0, tempo: 120 },
+				{ beat: 2, tempo: 60 },
+			],
+		};
+		const second: Composition = {
+			beats: 4,
+			events: [leadAt(0.5)],
+			tempo: 100,
+		};
+		compositionMocks.queue.push(first, second);
+		const engine = await startEngine("sonatina");
+		expect(engine.getTempo()).toBe(120);
+		const tick = loopCallback();
+		const spb0 = 60 / 120;
+		const spb1 = 60 / 90;
+		const spb2 = 60 / 60;
+		const t0 = 2000;
+		const t1 = t0 + spb0;
+		const t2 = t1 + spb1;
+		const t3 = t2 + spb2;
+		tick(t0);
+		expect(transportTempo()).toBe(120);
+		tick(t1);
+		expect(transportTempo()).toBe(90);
+		tick(t2);
+		expect(transportTempo()).toBe(60);
+		expect(engine.getTempo()).toBe(120);
+		tick(t3);
+		expect(transportTempo()).toBe(100);
+		const times = violinTimes();
+		expect(times).toHaveLength(4);
+		expect(times[0]).toBeCloseTo(t0 + 0.5 * spb0, 10);
+		expect(times[1]).toBeCloseTo(t1 + 0.5 * spb1, 10);
+		expect(times[2]).toBeCloseTo(t2 + 0.5 * spb2, 10);
+		expect(times[3]).toBeCloseTo(t3 + 0.5 * spb2, 10);
+		engine.stop();
+	});
+});
