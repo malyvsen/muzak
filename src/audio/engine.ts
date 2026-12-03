@@ -128,6 +128,7 @@ export class Engine {
 		waveform: Tone.Analyser;
 	} | null = null;
 	private generation = 0;
+	// Startup selection stays on nocturne while the catalog opens on sonatina.
 	private genreId: GenreId = "nocturne";
 	private installedTempo: number | null = null;
 	private live: Generation | null = null;

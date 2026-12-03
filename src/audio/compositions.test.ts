@@ -41,8 +41,8 @@ import {
 const allIds: GenreId[] = [
 	"sonatina",
 	"nocturne",
-	"jazz",
 	"ambient",
+	"jazz",
 	"pop",
 	"techno",
 ];
@@ -50,8 +50,8 @@ const allIds: GenreId[] = [
 const expectedVoices: Record<GenreId, readonly string[] | null> = {
 	sonatina: ["bass", "lead"],
 	nocturne: ["bass", "lead"],
-	jazz: ["bass", "lead", "trumpet"],
 	ambient: ["lead", "pad"],
+	jazz: ["bass", "lead", "trumpet"],
 	pop: ["bass", "lead", "pad"],
 	// Techno voices vary per piece: always synth bass, usually synth stabs,
 	// occasionally one sampled colour. Covered by the techno test below.
