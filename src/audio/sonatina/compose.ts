@@ -1,3 +1,4 @@
+import { clampVelocity, nextSubtleLift } from "../balance";
 import type { Composition, MusicEvent } from "../compositions";
 import {
 	createRng,
@@ -86,10 +87,6 @@ function pianoVelocity(swell: number, slot: number): number {
 	);
 }
 
-function clampVelocity(velocity: number): number {
-	return Math.min(1, Math.max(0.01, velocity));
-}
-
 export function composeSonatina(seed: number = randomSeed()): Composition {
 	let rng = createRng(seed);
 	const tempoStep = pickTempo(rng);
@@ -114,11 +111,10 @@ export function composeSonatina(seed: number = randomSeed()): Composition {
 	const developmentBars = developmentStep.value;
 	const codaBars = codaStep.value;
 
-	// Per-piece balance: consecutive pieces differ slightly but stay idiomatic.
-	const violinLiftStep = nextFloat(rng);
-	const violinLift = 0.95 + violinLiftStep.value * 0.1;
-	const pianoLiftStep = nextFloat(violinLiftStep.rng);
-	const pianoLift = 0.95 + pianoLiftStep.value * 0.1;
+	const violinLiftStep = nextSubtleLift(rng);
+	const violinLift = violinLiftStep.value;
+	const pianoLiftStep = nextSubtleLift(violinLiftStep.rng);
+	const pianoLift = pianoLiftStep.value;
 	rng = pianoLiftStep.rng;
 
 	const plans = buildForm(tonicPc, dominantPc, developmentBars, codaBars);

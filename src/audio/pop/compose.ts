@@ -1,3 +1,4 @@
+import { clampVelocity, wideLift } from "../balance";
 import type { Composition, MusicEvent } from "../compositions";
 import {
 	createRandomSource,
@@ -39,6 +40,15 @@ interface ChordSlot {
 	start: number;
 }
 
+interface PopBalance {
+	bass: number;
+	clap: number;
+	hat: number;
+	kick: number;
+	lead: number;
+	pad: number;
+}
+
 // Songwriter order: key/tempo → form → harmony → bass → piano → melody → groove.
 export function composePopPiece(seed: number = randomSeed()): PopPiece {
 	const rng = createRandomSource(seed);
@@ -47,22 +57,19 @@ export function composePopPiece(seed: number = randomSeed()): PopPiece {
 	const sections = composeForm(rng);
 	const beats = sections.reduce((sum, section) => sum + section.beats, 0);
 	const slots = composeHarmony(rng, key, sections);
-	// Per-piece balance: lead forward, cello tucked, pad further back.
-	const bassLift = 0.9 + rng() * 0.2;
-	const padLift = 0.9 + rng() * 0.2;
-	const leadLift = 0.9 + rng() * 0.2;
-	const kickLift = 0.9 + rng() * 0.2;
-	const clapLift = 0.9 + rng() * 0.2;
-	const hatLift = 0.9 + rng() * 0.2;
+	const balance: PopBalance = {
+		bass: wideLift(rng),
+		pad: wideLift(rng),
+		lead: wideLift(rng),
+		kick: wideLift(rng),
+		clap: wideLift(rng),
+		hat: wideLift(rng),
+	};
 	const events: MusicEvent[] = [];
-	pushBass(key, slots, sections, events, bassLift);
-	pushPad(key, slots, sections, events, padLift);
-	pushMelody(rng, key, slots, sections, beats, events, leadLift);
-	pushGroove(sections, events, {
-		clap: clapLift,
-		hat: hatLift,
-		kick: kickLift,
-	});
+	pushBass(key, slots, sections, events, balance);
+	pushPad(key, slots, sections, events, balance);
+	pushMelody(rng, key, slots, sections, beats, events, balance);
+	pushGroove(sections, events, balance);
 	events.sort((a, b) => a.time - b.time);
 	return { beats, events, key, sections, tempo };
 }
@@ -171,7 +178,7 @@ function pushBass(
 	slots: ChordSlot[],
 	sections: PopSection[],
 	events: MusicEvent[],
-	lift: number,
+	balance: PopBalance,
 ): void {
 	const sectionOf = (start: number): PopSection["name"] => {
 		for (const section of sections) {
@@ -197,7 +204,7 @@ function pushBass(
 				kind: "tone",
 				midi: tonicBass(key),
 				time: slot.start,
-				velocity: clampVelocity(0.58 * lift),
+				velocity: clampVelocity(0.58 * balance.bass),
 				voice: "bass",
 			});
 			return;
@@ -218,7 +225,7 @@ function pushBass(
 					kind: "tone",
 					midi: Math.min(midi, 60),
 					time: slot.start + offset,
-					velocity: clampVelocity((step === 0 ? 0.55 : 0.42) * lift),
+					velocity: clampVelocity((step === 0 ? 0.55 : 0.42) * balance.bass),
 					voice: "bass",
 				});
 			}
@@ -229,7 +236,7 @@ function pushBass(
 			kind: "tone",
 			midi: root,
 			time: slot.start,
-			velocity: clampVelocity((kind === "intro" ? 0.48 : 0.52) * lift),
+			velocity: clampVelocity((kind === "intro" ? 0.48 : 0.52) * balance.bass),
 			voice: "bass",
 		});
 		if (slot.length >= 4) {
@@ -238,7 +245,7 @@ function pushBass(
 				kind: "tone",
 				midi: Math.min(fifth, 60),
 				time: slot.start + 2,
-				velocity: clampVelocity(0.4 * lift),
+				velocity: clampVelocity(0.4 * balance.bass),
 				voice: "bass",
 			});
 		}
@@ -254,7 +261,7 @@ function pushPad(
 	slots: ChordSlot[],
 	sections: PopSection[],
 	events: MusicEvent[],
-	lift: number,
+	balance: PopBalance,
 ): void {
 	const tonicMid = 60 + (key.tonicPc % 12);
 	const sectionOf = (start: number): PopSection => {
@@ -281,7 +288,7 @@ function pushPad(
 				kind: "tone",
 				midi: voiced[0] as number,
 				time: slot.start,
-				velocity: clampVelocity(0.4 * lift),
+				velocity: clampVelocity(0.4 * balance.pad),
 				voice: "pad",
 			});
 			for (const midi of voiced.slice(1)) {
@@ -290,7 +297,7 @@ function pushPad(
 					kind: "tone",
 					midi,
 					time: slot.start,
-					velocity: clampVelocity(0.38 * lift),
+					velocity: clampVelocity(0.38 * balance.pad),
 					voice: "pad",
 				});
 			}
@@ -301,7 +308,7 @@ function pushPad(
 			kind: "tone",
 			midi: voiced[0] as number,
 			time: slot.start,
-			velocity: clampVelocity(0.45 * lift),
+			velocity: clampVelocity(0.45 * balance.pad),
 			voice: "pad",
 		});
 		for (const midi of voiced.slice(1)) {
@@ -310,7 +317,7 @@ function pushPad(
 				kind: "tone",
 				midi,
 				time: slot.start,
-				velocity: clampVelocity(0.43 * lift),
+				velocity: clampVelocity(0.43 * balance.pad),
 				voice: "pad",
 			});
 		}
@@ -322,7 +329,7 @@ function pushPad(
 				kind: "tone",
 				midi,
 				time: slot.start + offset,
-				velocity: clampVelocity(0.34 * lift),
+				velocity: clampVelocity(0.34 * balance.pad),
 				voice: "pad",
 			});
 		}
@@ -351,7 +358,7 @@ function pushPad(
 				91,
 			),
 			time: end - 1,
-			velocity: clampVelocity(0.36 * lift),
+			velocity: clampVelocity(0.36 * balance.pad),
 			voice: "pad",
 		});
 		events.push({
@@ -365,7 +372,7 @@ function pushPad(
 				91,
 			),
 			time: end - 0.5,
-			velocity: clampVelocity(0.38 * lift),
+			velocity: clampVelocity(0.38 * balance.pad),
 			voice: "pad",
 		});
 	}
@@ -393,7 +400,7 @@ function pushMelody(
 	sections: PopSection[],
 	beats: number,
 	events: MusicEvent[],
-	leadLift: number,
+	balance: PopBalance,
 ): void {
 	const tonicRef = 60 + (key.tonicPc % 12);
 	const low = 72;
@@ -518,11 +525,13 @@ function pushMelody(
 			kind: "tone",
 			midi: note.midi,
 			time: note.time,
-			velocity: clampVelocity((note.duration >= 1.5 ? 0.62 : 0.57) * leadLift),
+			velocity: clampVelocity(
+				(note.duration >= 1.5 ? 0.62 : 0.57) * balance.lead,
+			),
 			voice: "lead",
 		});
 	}
-	const pitchLift = intBetween(rng, 2, 3);
+	const transposeSteps = intBetween(rng, 2, 3);
 	let previousEnd =
 		verseLine.motif.length > 0
 			? (verseLine.motif[verseLine.motif.length - 1] as MotifNote).midi
@@ -533,14 +542,14 @@ function pushMelody(
 			tonicRef,
 			key.mode,
 			verseLine.motif[0]?.midi ?? startMidi,
-			pitchLift + chorusIndex,
+			transposeSteps + chorusIndex,
 		);
 		current = nearestScaleTone(tonicRef, key.mode, current, low, high);
 		if (Math.abs(current - previousEnd) > 4) {
 			const stepped = nearestScaleTone(
 				tonicRef,
 				key.mode,
-				stepToward(tonicRef, key, previousEnd, pitchLift),
+				stepToward(tonicRef, key, previousEnd, transposeSteps),
 				low,
 				high,
 			);
@@ -567,7 +576,7 @@ function pushMelody(
 				kind: "tone",
 				midi: note.midi,
 				time: note.time,
-				velocity: clampVelocity((climax ? 0.66 : 0.6) * leadLift),
+				velocity: clampVelocity((climax ? 0.66 : 0.6) * balance.lead),
 				voice: "lead",
 			});
 		}
@@ -592,7 +601,7 @@ function pushMelody(
 			kind: "tone",
 			midi: dominantTone,
 			time: outro.startBeat,
-			velocity: clampVelocity(0.6 * leadLift),
+			velocity: clampVelocity(0.6 * balance.lead),
 			voice: "lead",
 		});
 	} else if (outro.beats >= 4) {
@@ -601,7 +610,7 @@ function pushMelody(
 			kind: "tone",
 			midi: dominantTone,
 			time: outro.startBeat,
-			velocity: clampVelocity(0.6 * leadLift),
+			velocity: clampVelocity(0.6 * balance.lead),
 			voice: "lead",
 		});
 	}
@@ -613,7 +622,7 @@ function pushMelody(
 		kind: "tone",
 		midi: finalTonic,
 		time: outro.startBeat + outro.beats - 2,
-		velocity: clampVelocity(0.64 * leadLift),
+		velocity: clampVelocity(0.64 * balance.lead),
 		voice: "lead",
 	});
 }
@@ -765,7 +774,7 @@ function voiceLeadingTone(
 function pushGroove(
 	sections: PopSection[],
 	events: MusicEvent[],
-	lifts: { clap: number; hat: number; kick: number },
+	balance: PopBalance,
 ): void {
 	for (const section of sections) {
 		for (let bar = 0; bar < section.bars; bar += 1) {
@@ -775,7 +784,7 @@ function pushGroove(
 					events.push({
 						kind: "hat",
 						time: barStart + offset,
-						velocity: clampVelocity(0.36 * lifts.hat),
+						velocity: clampVelocity(0.36 * balance.hat),
 					});
 				}
 				continue;
@@ -785,21 +794,21 @@ function pushGroove(
 					events.push({
 						kind: "kick",
 						time: barStart + offset,
-						velocity: clampVelocity(0.6 * lifts.kick),
+						velocity: clampVelocity(0.6 * balance.kick),
 					});
 				}
 				for (const offset of [1, 3]) {
 					events.push({
 						kind: "clap",
 						time: barStart + offset,
-						velocity: clampVelocity(0.42 * lifts.clap),
+						velocity: clampVelocity(0.42 * balance.clap),
 					});
 				}
 				for (const offset of [0.5, 1.5, 2.5, 3.5]) {
 					events.push({
 						kind: "hat",
 						time: barStart + offset,
-						velocity: clampVelocity(0.4 * lifts.hat),
+						velocity: clampVelocity(0.4 * balance.hat),
 					});
 				}
 				continue;
@@ -809,21 +818,21 @@ function pushGroove(
 					events.push({
 						kind: "kick",
 						time: barStart + offset,
-						velocity: clampVelocity(0.7 * lifts.kick),
+						velocity: clampVelocity(0.7 * balance.kick),
 					});
 				}
 				for (const offset of [1, 3]) {
 					events.push({
 						kind: "clap",
 						time: barStart + offset,
-						velocity: clampVelocity(0.5 * lifts.clap),
+						velocity: clampVelocity(0.5 * balance.clap),
 					});
 				}
 				for (const offset of [0.5, 1.5, 2.5, 3.5]) {
 					events.push({
 						kind: "hat",
 						time: barStart + offset,
-						velocity: clampVelocity(0.48 * lifts.hat),
+						velocity: clampVelocity(0.48 * balance.hat),
 					});
 				}
 				continue;
@@ -831,12 +840,8 @@ function pushGroove(
 			events.push({
 				kind: "kick",
 				time: barStart,
-				velocity: clampVelocity(0.62 * lifts.kick),
+				velocity: clampVelocity(0.62 * balance.kick),
 			});
 		}
 	}
-}
-
-function clampVelocity(velocity: number): number {
-	return Math.min(1, Math.max(0.01, velocity));
 }

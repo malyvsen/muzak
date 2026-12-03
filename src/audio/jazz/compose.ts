@@ -1,3 +1,4 @@
+import { clampVelocity, wideLift } from "../balance";
 import type { Composition, MusicEvent } from "../compositions";
 import {
 	createRandomSource,
@@ -30,6 +31,15 @@ const HEAD_CENTER = 72;
 const SOLO_CENTER = 74;
 const CLIMAX_CENTER = 79;
 
+interface JazzBalance {
+	bass: number;
+	clap: number;
+	comp: number;
+	hat: number;
+	kick: number;
+	trumpet: number;
+}
+
 export function composeJazz(seed: number = randomSeed()): Composition {
 	const rng = createRandomSource(seed);
 	const tempo = pickTempo(rng);
@@ -37,18 +47,18 @@ export function composeJazz(seed: number = randomSeed()): Composition {
 	const arrangement = buildArrangement(rng, tonic);
 	const { bars } = arrangement;
 	const beats = bars.length * 4;
-	// Per-piece balance: bass tucked under trumpet, comp further back,
-	// drums as timekeeper with feathered kick.
-	const bassLift = 0.9 + rng() * 0.2;
-	const compLift = 0.9 + rng() * 0.2;
-	const trumpetLift = 0.9 + rng() * 0.2;
-	const kickLift = 0.9 + rng() * 0.2;
-	const hatLift = 0.9 + rng() * 0.2;
-	const clapLift = 0.9 + rng() * 0.2;
+	const balance: JazzBalance = {
+		bass: wideLift(rng),
+		comp: wideLift(rng),
+		trumpet: wideLift(rng),
+		kick: wideLift(rng),
+		hat: wideLift(rng),
+		clap: wideLift(rng),
+	};
 	const bassRoots = planBassRoots(rng, bars);
 	const events: MusicEvent[] = [];
-	writeBass(rng, events, bars, bassRoots, bassLift);
-	writeComp(rng, events, bars, compLift);
+	writeBass(rng, events, bars, bassRoots, balance);
+	writeComp(rng, events, bars, balance);
 	writeTrumpet(
 		rng,
 		events,
@@ -56,14 +66,10 @@ export function composeJazz(seed: number = randomSeed()): Composition {
 		arrangement.introBars,
 		arrangement.formLength,
 		arrangement.chorusCount,
-		trumpetLift,
+		balance,
 	);
-	writeDrums(rng, events, bars, arrangement.formLength, {
-		clap: clapLift,
-		hat: hatLift,
-		kick: kickLift,
-	});
-	writeFinalHit(events, bars, tonic, bassLift, compLift, trumpetLift);
+	writeDrums(rng, events, bars, arrangement.formLength, balance);
+	writeFinalHit(events, bars, tonic, balance);
 	return { beats, events, tempo };
 }
 
@@ -83,7 +89,7 @@ function writeBass(
 	events: MusicEvent[],
 	bars: ChordSymbol[],
 	roots: number[],
-	lift: number,
+	balance: JazzBalance,
 ): void {
 	const lastBar = bars.length - 1;
 	for (let bar = 0; bar < bars.length; bar += 1) {
@@ -117,7 +123,7 @@ function writeBass(
 				kind: "tone",
 				midi: midis[q] as number,
 				time: times[q] as number,
-				velocity: clampVelocity((q === 0 ? 0.42 : 0.38) * lift),
+				velocity: clampVelocity((q === 0 ? 0.42 : 0.38) * balance.bass),
 				voice: "bass",
 			});
 		}
@@ -128,7 +134,7 @@ function writeComp(
 	rng: RandomSource,
 	events: MusicEvent[],
 	bars: ChordSymbol[],
-	lift: number,
+	balance: JazzBalance,
 ): void {
 	const lastBar = bars.length - 1;
 	let center = COMP_ANCHOR;
@@ -164,7 +170,7 @@ function writeComp(
 					kind: "tone",
 					midi,
 					time,
-					velocity: clampVelocity(0.5 * lift),
+					velocity: clampVelocity(0.5 * balance.comp),
 					voice: "lead",
 				});
 			}
@@ -218,14 +224,21 @@ function writeTrumpet(
 	introBars: number,
 	formLength: number,
 	chorusCount: number,
-	lift: number,
+	balance: JazzBalance,
 ): void {
 	for (let chorus = 0; chorus < chorusCount; chorus += 1) {
 		const chorusStartBar = introBars + chorus * formLength;
 		const isSolo = chorus > 0 && chorus < chorusCount - 1;
 		const isFinalSolo = isSolo && chorus === chorusCount - 2;
 		if (!isSolo) {
-			writeHeadChorus(rng, events, allBars, chorusStartBar, formLength, lift);
+			writeHeadChorus(
+				rng,
+				events,
+				allBars,
+				chorusStartBar,
+				formLength,
+				balance,
+			);
 		} else {
 			writeSoloChorus(
 				rng,
@@ -234,7 +247,7 @@ function writeTrumpet(
 				chorusStartBar,
 				formLength,
 				isFinalSolo,
-				lift,
+				balance,
 			);
 		}
 	}
@@ -246,7 +259,7 @@ function writeHeadChorus(
 	allBars: ChordSymbol[],
 	chorusStartBar: number,
 	formLength: number,
-	lift: number,
+	balance: JazzBalance,
 ): void {
 	const rhythmShapes: number[][] = [
 		[0, 0.5, 1, 2, 3],
@@ -271,7 +284,7 @@ function writeHeadChorus(
 				kind: "tone",
 				midi,
 				time: swingTime(beat),
-				velocity: clampVelocity(0.62 * lift),
+				velocity: clampVelocity(0.62 * balance.trumpet),
 				voice: "trumpet",
 			});
 		}
@@ -285,7 +298,7 @@ function writeSoloChorus(
 	chorusStartBar: number,
 	formLength: number,
 	climax: boolean,
-	lift: number,
+	balance: JazzBalance,
 ): void {
 	const center = climax ? CLIMAX_CENTER : SOLO_CENTER;
 	let bar = 0;
@@ -311,7 +324,7 @@ function writeSoloChorus(
 				kind: "tone",
 				midi,
 				time: swingTime(beat),
-				velocity: clampVelocity((climax ? 0.66 : 0.6) * lift),
+				velocity: clampVelocity((climax ? 0.66 : 0.6) * balance.trumpet),
 				voice: "trumpet",
 			});
 			beat += held ? 1 : step;
@@ -363,7 +376,7 @@ function writeDrums(
 	events: MusicEvent[],
 	allBars: ChordSymbol[],
 	formLength: number,
-	lifts: { clap: number; hat: number; kick: number },
+	balance: JazzBalance,
 ): void {
 	const lastBar = allBars.length - 1;
 	for (let bar = 0; bar < allBars.length; bar += 1) {
@@ -375,7 +388,7 @@ function writeDrums(
 			events.push({
 				kind: "kick",
 				time: barStart + q,
-				velocity: clampVelocity((q === 0 ? 0.3 : 0.24) * lifts.kick),
+				velocity: clampVelocity((q === 0 ? 0.3 : 0.24) * balance.kick),
 			});
 		}
 		const rideOffsets = [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5];
@@ -387,7 +400,7 @@ function writeDrums(
 				kind: "hat",
 				time: swingTime(barStart + offset),
 				velocity: clampVelocity(
-					(onBeat ? (backbeat ? 0.5 : 0.44) : 0.38) * lifts.hat,
+					(onBeat ? (backbeat ? 0.5 : 0.44) : 0.38) * balance.hat,
 				),
 			});
 		}
@@ -396,7 +409,7 @@ function writeDrums(
 				events.push({
 					kind: "clap",
 					time: swingTime(barStart + offset),
-					velocity: clampVelocity(0.44 * lifts.clap),
+					velocity: clampVelocity(0.44 * balance.clap),
 				});
 			}
 			continue;
@@ -409,19 +422,19 @@ function writeDrums(
 			events.push({
 				kind: "clap",
 				time: swingTime(barStart + pickFrom(rng, [0.5, 1.5, 2.5, 3.5])),
-				velocity: clampVelocity(0.42 * lifts.clap),
+				velocity: clampVelocity(0.42 * balance.clap),
 			});
 		} else {
 			const first = pickFrom(rng, [0.5, 1.5, 2.5]);
 			events.push({
 				kind: "clap",
 				time: swingTime(barStart + first),
-				velocity: clampVelocity(0.42 * lifts.clap),
+				velocity: clampVelocity(0.42 * balance.clap),
 			});
 			events.push({
 				kind: "clap",
 				time: swingTime(barStart + 3.5),
-				velocity: clampVelocity(0.4 * lifts.clap),
+				velocity: clampVelocity(0.4 * balance.clap),
 			});
 		}
 	}
@@ -431,9 +444,7 @@ function writeFinalHit(
 	events: MusicEvent[],
 	allBars: ChordSymbol[],
 	tonic: number,
-	bassLift: number,
-	compLift: number,
-	trumpetLift: number,
+	balance: JazzBalance,
 ): void {
 	const finalBar = allBars.length - 1;
 	const start = finalBar * 4;
@@ -444,7 +455,7 @@ function writeFinalHit(
 		kind: "tone",
 		midi: bassMidi,
 		time: start,
-		velocity: clampVelocity(0.45 * bassLift),
+		velocity: clampVelocity(0.45 * balance.bass),
 		voice: "bass",
 	});
 	// The tag's closing tonic: the arrangement ends on V–I.
@@ -470,7 +481,7 @@ function writeFinalHit(
 			kind: "tone",
 			midi,
 			time: start,
-			velocity: clampVelocity(0.55 * compLift),
+			velocity: clampVelocity(0.55 * balance.comp),
 			voice: "lead",
 		});
 	}
@@ -479,13 +490,9 @@ function writeFinalHit(
 		kind: "tone",
 		midi: trumpetMidi,
 		time: start,
-		velocity: clampVelocity(0.64 * trumpetLift),
+		velocity: clampVelocity(0.64 * balance.trumpet),
 		voice: "trumpet",
 	});
-}
-
-function clampVelocity(velocity: number): number {
-	return Math.min(1, Math.max(0.01, velocity));
 }
 
 function clampMidi(midi: number): number {

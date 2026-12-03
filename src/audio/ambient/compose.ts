@@ -1,3 +1,4 @@
+import { clampVelocity, nextSubtleLift } from "../balance";
 import type { Composition, MusicEvent } from "../compositions";
 import {
 	createRng,
@@ -41,11 +42,10 @@ export function composeAmbientPiece(seed: number = randomSeed()): Composition {
 	const paletteStep = pick(rng, PALETTES);
 	rng = paletteStep.rng;
 	const palette = paletteStep.value;
-	// Per-piece balance: droplets sing over pads, consecutive pieces differ.
-	const padLiftStep = nextFloatBetween(rng, 0.95, 1.05);
+	const padLiftStep = nextSubtleLift(rng);
 	rng = padLiftStep.rng;
 	const padLift = padLiftStep.value;
-	const leadLiftStep = nextFloatBetween(rng, 0.95, 1.05);
+	const leadLiftStep = nextSubtleLift(rng);
 	rng = leadLiftStep.rng;
 	const leadLift = leadLiftStep.value;
 	const breathStep = nextFloatBetween(rng, 2, 8);
@@ -368,8 +368,4 @@ function resolveLead(events: MusicEvent[], tonicPc: number, initial: Rng): Rng {
 	last.midi = resolved.value;
 	last.velocity = Math.max(0.05, last.velocity * 0.8);
 	return resolved.rng;
-}
-
-function clampVelocity(velocity: number): number {
-	return Math.min(1, Math.max(0.01, velocity));
 }

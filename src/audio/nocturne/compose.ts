@@ -1,3 +1,4 @@
+import { clampVelocity, subtleLift } from "../balance";
 import type { Composition, MusicEvent } from "../compositions";
 import {
 	createRandomSource,
@@ -46,9 +47,8 @@ export function rubatoOffset(bar: number, totalBars: number): number {
 export function composeNocturne(seed: number = randomSeed()): NocturneResult {
 	const random = createRandomSource(seed);
 	const key = pickFrom(random, KEYS);
-	// Per-piece balance: hands separate by velocity on one piano sampler.
-	const bassLift = 0.95 + random() * 0.1;
-	const leadLift = 0.95 + random() * 0.1;
+	const bassLift = subtleLift(random);
+	const leadLift = subtleLift(random);
 	const tempo =
 		NOCTURNE_TEMPO_MIN +
 		Math.floor(random() * (NOCTURNE_TEMPO_MAX - NOCTURNE_TEMPO_MIN + 1));
@@ -379,8 +379,4 @@ function ornamentAppoggiatura(
 		velocity: clampVelocity(0.56 * leadLift),
 		voice: "lead",
 	});
-}
-
-function clampVelocity(velocity: number): number {
-	return Math.min(1, Math.max(0.01, velocity));
 }

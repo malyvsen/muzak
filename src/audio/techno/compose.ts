@@ -1,3 +1,4 @@
+import { clampVelocity, wideLift } from "../balance";
 import type { Composition, MusicEvent } from "../compositions";
 import { createRandomSource, type RandomSource, randomSeed } from "../rng";
 import {
@@ -25,29 +26,22 @@ export function composeTechno(seed: number = randomSeed()): TechnoPiece {
 	const root = pickRoot(random);
 	const palette = pickPalette(random);
 	const sections = buildSections(random);
-	// Per-piece balance: kick ref, bass tucked, stab further back, colours
-	// normalized so palette no longer jumps the mix.
-	const bassLift = 0.9 + random() * 0.2;
-	const stabLift = 0.9 + random() * 0.2;
-	const colourLift = 0.9 + random() * 0.2;
-	const kickLift = 0.9 + random() * 0.2;
-	const hatLift = 0.9 + random() * 0.2;
-	const clapLift = 0.9 + random() * 0.2;
-	const events = arrangeSections(sections, root, palette, random, {
-		bass: bassLift,
-		clap: clapLift,
-		colour: colourLift,
-		hat: hatLift,
-		kick: kickLift,
-		stab: stabLift,
-	});
+	const balance: TechnoBalance = {
+		bass: wideLift(random),
+		stab: wideLift(random),
+		colour: wideLift(random),
+		kick: wideLift(random),
+		hat: wideLift(random),
+		clap: wideLift(random),
+	};
+	const events = arrangeSections(sections, root, palette, random, balance);
 	const beats =
 		sections.reduce((sum, section) => sum + section.bars * 4, 0) +
 		TECHNO_TAIL_BEATS;
 	return { beats, events: humanize(events, random), palette, root, tempo };
 }
 
-interface TechnoLifts {
+interface TechnoBalance {
 	bass: number;
 	clap: number;
 	colour: number;
@@ -61,7 +55,7 @@ function arrangeSections(
 	root: number,
 	palette: TechnoPalette,
 	random: RandomSource,
-	lifts: TechnoLifts,
+	balance: TechnoBalance,
 ): MusicEvent[] {
 	const events: MusicEvent[] = [];
 	let barCursor = 0;
@@ -77,7 +71,7 @@ function arrangeSections(
 				palette,
 				events,
 				random,
-				lifts,
+				balance,
 			);
 		}
 		barCursor += section.bars;
@@ -94,26 +88,42 @@ function writeBar(
 	palette: TechnoPalette,
 	events: MusicEvent[],
 	random: RandomSource,
-	lifts: TechnoLifts,
+	balance: TechnoBalance,
 ): void {
 	switch (section) {
 		case "intro":
-			writeIntroBar(barInSection, barTime, events, lifts);
+			writeIntroBar(barInSection, barTime, events, balance);
 			break;
 		case "grooveA":
-			writeGrooveBar(barTime, barInSection, root, palette, "A", events, lifts);
+			writeGrooveBar(
+				barTime,
+				barInSection,
+				root,
+				palette,
+				"A",
+				events,
+				balance,
+			);
 			if (isLastBar && random() < 0.5) {
-				writeHatFill(barTime, events, lifts);
+				writeHatFill(barTime, events, balance);
 			}
 			break;
 		case "grooveB":
-			writeGrooveBar(barTime, barInSection, root, palette, "B", events, lifts);
+			writeGrooveBar(
+				barTime,
+				barInSection,
+				root,
+				palette,
+				"B",
+				events,
+				balance,
+			);
 			if (isLastBar && random() < 0.5) {
-				writeHatFill(barTime, events, lifts);
+				writeHatFill(barTime, events, balance);
 			}
 			break;
 		case "breakdown":
-			writeBreakdownBar(barTime, root, palette, events, lifts);
+			writeBreakdownBar(barTime, root, palette, events, balance);
 			break;
 		case "peak":
 			writeGrooveBar(
@@ -123,15 +133,15 @@ function writeBar(
 				palette,
 				"A",
 				events,
-				lifts,
+				balance,
 				true,
 			);
 			if (isLastBar) {
-				writeHatFill(barTime, events, lifts);
+				writeHatFill(barTime, events, balance);
 			}
 			break;
 		case "outro":
-			writeOutroBar(barTime, root, events, lifts);
+			writeOutroBar(barTime, root, events, balance);
 			break;
 	}
 }
@@ -141,15 +151,15 @@ function writeIntroBar(
 	barInSection: number,
 	barTime: number,
 	events: MusicEvent[],
-	lifts: TechnoLifts,
+	balance: TechnoBalance,
 ): void {
-	writeKicks(barTime, events, lifts);
+	writeKicks(barTime, events, balance);
 	if (barInSection >= 2) {
 		for (let beat = 0; beat < 4; beat += 1) {
 			events.push({
 				kind: "hat",
 				time: barTime + beat + 0.5,
-				velocity: clampVelocity((beat % 2 === 1 ? 0.75 : 0.6) * lifts.hat),
+				velocity: clampVelocity((beat % 2 === 1 ? 0.75 : 0.6) * balance.hat),
 			});
 		}
 	}
@@ -158,7 +168,7 @@ function writeIntroBar(
 			events.push({
 				kind: "clap",
 				time: barTime + offset,
-				velocity: clampVelocity(0.8 * lifts.clap),
+				velocity: clampVelocity(0.8 * balance.clap),
 			});
 		}
 	}
@@ -171,30 +181,30 @@ function writeGrooveBar(
 	palette: TechnoPalette,
 	variant: "A" | "B",
 	events: MusicEvent[],
-	lifts: TechnoLifts,
+	balance: TechnoBalance,
 	denseStab = false,
 ): void {
-	writeKicks(barTime, events, lifts);
+	writeKicks(barTime, events, balance);
 	for (let beat = 0; beat < 4; beat += 1) {
 		events.push({
 			kind: "hat",
 			time: barTime + beat + 0.5,
-			velocity: clampVelocity((beat % 2 === 1 ? 0.75 : 0.6) * lifts.hat),
+			velocity: clampVelocity((beat % 2 === 1 ? 0.75 : 0.6) * balance.hat),
 		});
 	}
 	for (const offset of [1, 3]) {
 		events.push({
 			kind: "clap",
 			time: barTime + offset,
-			velocity: clampVelocity(0.8 * lifts.clap),
+			velocity: clampVelocity(0.8 * balance.clap),
 		});
 	}
-	writeBassBar(barTime, root, variant, events, lifts);
+	writeBassBar(barTime, root, variant, events, balance);
 	if (palette.stab && (denseStab || barInSection % 2 === 0)) {
-		writeStab(barTime + 1.5, root, events, lifts);
+		writeStab(barTime + 1.5, root, events, balance);
 	}
 	if (palette.colour !== null && barInSection % 2 === 1) {
-		writeColour(barTime + 3.5, root, palette.colour, events, lifts);
+		writeColour(barTime + 3.5, root, palette.colour, events, balance);
 	}
 }
 
@@ -204,14 +214,14 @@ function writeBreakdownBar(
 	root: number,
 	palette: TechnoPalette,
 	events: MusicEvent[],
-	lifts: TechnoLifts,
+	balance: TechnoBalance,
 ): void {
-	writeBassBar(barTime, root, "A", events, lifts);
+	writeBassBar(barTime, root, "A", events, balance);
 	if (palette.stab) {
-		writeStab(barTime + 1.5, root, events, lifts);
+		writeStab(barTime + 1.5, root, events, balance);
 	}
 	if (palette.colour !== null) {
-		writeColour(barTime + 3.5, root, palette.colour, events, lifts);
+		writeColour(barTime + 3.5, root, palette.colour, events, balance);
 	}
 }
 
@@ -220,22 +230,22 @@ function writeOutroBar(
 	barTime: number,
 	root: number,
 	events: MusicEvent[],
-	lifts: TechnoLifts,
+	balance: TechnoBalance,
 ): void {
-	writeKicks(barTime, events, lifts);
-	writeBassBar(barTime, root, "A", events, lifts);
+	writeKicks(barTime, events, balance);
+	writeBassBar(barTime, root, "A", events, balance);
 }
 
 function writeKicks(
 	barTime: number,
 	events: MusicEvent[],
-	lifts: TechnoLifts,
+	balance: TechnoBalance,
 ): void {
 	for (let beat = 0; beat < 4; beat += 1) {
 		events.push({
 			kind: "kick",
 			time: barTime + beat,
-			velocity: clampVelocity((beat === 0 ? 1 : 0.9) * lifts.kick),
+			velocity: clampVelocity((beat === 0 ? 1 : 0.9) * balance.kick),
 		});
 	}
 }
@@ -245,7 +255,7 @@ function writeBassBar(
 	root: number,
 	variant: "A" | "B",
 	events: MusicEvent[],
-	lifts: TechnoLifts,
+	balance: TechnoBalance,
 ): void {
 	for (let step = 0; step < 16; step += 1) {
 		let offset = 0;
@@ -259,7 +269,7 @@ function writeBassBar(
 			kind: "tone",
 			midi: root + offset,
 			time: barTime + step * 0.25,
-			velocity: clampVelocity((step % 4 === 0 ? 0.9 : 0.8) * lifts.bass),
+			velocity: clampVelocity((step % 4 === 0 ? 0.9 : 0.8) * balance.bass),
 			voice: "bass",
 		});
 	}
@@ -270,7 +280,7 @@ function writeStab(
 	at: number,
 	root: number,
 	events: MusicEvent[],
-	lifts: TechnoLifts,
+	balance: TechnoBalance,
 ): void {
 	const chord = [root + 24, root + 27, root + 31];
 	for (const midi of chord) {
@@ -279,7 +289,7 @@ function writeStab(
 			kind: "tone",
 			midi,
 			time: at,
-			velocity: clampVelocity(0.65 * lifts.stab),
+			velocity: clampVelocity(0.65 * balance.stab),
 			voice: "lead",
 		});
 	}
@@ -294,7 +304,7 @@ function writeColour(
 	root: number,
 	colour: NonNullable<TechnoPalette["colour"]>,
 	events: MusicEvent[],
-	lifts: TechnoLifts,
+	balance: TechnoBalance,
 ): void {
 	switch (colour) {
 		case "piano": {
@@ -305,7 +315,7 @@ function writeColour(
 					kind: "tone",
 					midi,
 					time: at,
-					velocity: clampVelocity(0.82 * lifts.colour),
+					velocity: clampVelocity(0.82 * balance.colour),
 					voice: "piano",
 				});
 			}
@@ -317,7 +327,7 @@ function writeColour(
 				kind: "tone",
 				midi: root + 12,
 				time: at - 1.5,
-				velocity: clampVelocity(0.37 * lifts.colour),
+				velocity: clampVelocity(0.37 * balance.colour),
 				voice: "cello",
 			});
 			break;
@@ -327,7 +337,7 @@ function writeColour(
 				kind: "tone",
 				midi: root + 36,
 				time: at - 1.5,
-				velocity: clampVelocity(0.29 * lifts.colour),
+				velocity: clampVelocity(0.29 * balance.colour),
 				voice: "violin",
 			});
 			break;
@@ -337,7 +347,7 @@ function writeColour(
 				kind: "tone",
 				midi: root + 36,
 				time: at,
-				velocity: clampVelocity(0.26 * lifts.colour),
+				velocity: clampVelocity(0.26 * balance.colour),
 				voice: "trumpet",
 			});
 			break;
@@ -347,7 +357,7 @@ function writeColour(
 				kind: "tone",
 				midi: root,
 				time: at - 1.5,
-				velocity: clampVelocity(0.29 * lifts.colour),
+				velocity: clampVelocity(0.29 * balance.colour),
 				voice: "pad",
 			});
 			break;
@@ -359,19 +369,15 @@ function writeColour(
 function writeHatFill(
 	barTime: number,
 	events: MusicEvent[],
-	lifts: TechnoLifts,
+	balance: TechnoBalance,
 ): void {
 	for (const offset of [0.25, 0.75, 1.25, 1.75, 2.25, 2.75, 3.25, 3.75]) {
 		events.push({
 			kind: "hat",
 			time: barTime + offset,
-			velocity: clampVelocity(0.65 * lifts.hat),
+			velocity: clampVelocity(0.65 * balance.hat),
 		});
 	}
-}
-
-function clampVelocity(velocity: number): number {
-	return Math.min(1, Math.max(0.01, velocity));
 }
 
 function humanize(
@@ -380,7 +386,7 @@ function humanize(
 ): MusicEvent[] {
 	return events.map((event) => {
 		const jitter = 0.9 + random() * 0.2;
-		const velocity = Math.min(1, Math.max(0.01, event.velocity * jitter));
+		const velocity = clampVelocity(event.velocity * jitter);
 		return { ...event, velocity };
 	});
 }

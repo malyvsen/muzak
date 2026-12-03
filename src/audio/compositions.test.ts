@@ -145,6 +145,10 @@ function lastLeadBefore(events: readonly MusicEvent[], before: number): number {
 	return last.midi;
 }
 
+function averageVelocity(values: readonly number[]): number {
+	return values.reduce((sum, value) => sum + value, 0) / values.length;
+}
+
 describe("compositions", () => {
 	test.each(allIds)("%s is a non-empty loop with bounded events", (id) => {
 		const { beats, events } = compositionForGenre(id);
@@ -294,12 +298,12 @@ describe("compositions", () => {
 		const gaps: number[] = [];
 		for (let seed = 1; seed <= 20; seed += 1) {
 			const piece = composeJazz(seed);
-			const avg = (filter: (event: MusicEvent) => boolean): number => {
-				const values = piece.events.flatMap((event) =>
-					filter(event) && "velocity" in event ? [event.velocity] : [],
+			const avg = (filter: (event: MusicEvent) => boolean): number =>
+				averageVelocity(
+					piece.events.flatMap((event) =>
+						filter(event) && "velocity" in event ? [event.velocity] : [],
+					),
 				);
-				return values.reduce((sum, value) => sum + value, 0) / values.length;
-			};
 			const bass = avg(
 				(event) => event.kind === "tone" && event.voice === "bass",
 			);
@@ -550,12 +554,10 @@ describe("generative ambient piece", () => {
 				const base = event.midi <= 60 ? -8 : event.midi >= 72 ? -6 : -9;
 				return [{ gap: false, level: base + 20 * Math.log10(event.velocity) }];
 			});
-			const avg = (values: number[]): number =>
-				values.reduce((sum, value) => sum + value, 0) / values.length;
-			const lead = avg(
+			const lead = averageVelocity(
 				effective.filter((entry) => entry.gap).map((entry) => entry.level),
 			);
-			const pad = avg(
+			const pad = averageVelocity(
 				effective.filter((entry) => !entry.gap).map((entry) => entry.level),
 			);
 			const gap = lead - pad;
