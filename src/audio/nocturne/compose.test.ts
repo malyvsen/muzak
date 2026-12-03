@@ -298,6 +298,59 @@ describe("nocturne composer", () => {
 		expect(aPrimeShort).toBeGreaterThan(bShort);
 	});
 
+	test("reprise varies ornament shapes with capped density", () => {
+		const signatures = new Set<string>();
+		let longRunSeeds = 0;
+		for (const seed of SEEDS) {
+			const result = composeNocturne(seed);
+			const { events, sections } = result;
+			const aPrimeStart = sections.aBars + sections.bBars;
+			const shorts = events.filter(
+				(event) =>
+					event.kind === "tone" &&
+					event.voice === "lead" &&
+					event.duration < 0.3,
+			);
+			const inBar = (bar: number, from: number, to: number): number =>
+				shorts.filter(
+					(event) =>
+						event.kind === "tone" &&
+						event.time >= bar * 4 + from &&
+						event.time < bar * 4 + to,
+				).length;
+			let seedHasLongRun = false;
+			for (
+				let bar = aPrimeStart;
+				bar < aPrimeStart + sections.aBars;
+				bar += 1
+			) {
+				const opening = inBar(bar, -0.2, 1);
+				const beatThree = inBar(bar, 1.8, 3);
+				const preDownbeat = inBar(bar, 3.5, 4);
+				if (opening + beatThree + preDownbeat > 0) {
+					signatures.add(`${opening}/${beatThree}/${preDownbeat}`);
+				}
+				if (beatThree >= 6) {
+					seedHasLongRun = true;
+				}
+			}
+			if (seedHasLongRun) {
+				longRunSeeds += 1;
+			}
+			for (let beat = 0; beat < result.beats; beat += 1) {
+				const count = shorts.filter(
+					(event) =>
+						event.kind === "tone" &&
+						event.time >= beat &&
+						event.time < beat + 1,
+				).length;
+				expect(count).toBeLessThanOrEqual(12);
+			}
+		}
+		expect(signatures.size).toBeGreaterThanOrEqual(4);
+		expect(longRunSeeds / SEEDS.length).toBeGreaterThanOrEqual(0.3);
+	});
+
 	test("compositionForGenre returns a fresh nocturne each call", () => {
 		const first = compositionForGenre("nocturne");
 		const second = compositionForGenre("nocturne");

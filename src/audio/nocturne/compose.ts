@@ -7,6 +7,13 @@ import {
 	randomSeed,
 } from "../rng";
 import {
+	buildChromaticApproach,
+	buildChromaticTurn,
+	buildDoubleThird,
+	buildFiorituraRun,
+	buildTrill,
+} from "./ornaments";
+import {
 	buildAProgression,
 	buildBProgression,
 	buildTagProgression,
@@ -278,11 +285,11 @@ function renderCantabile(
 		const next = structural.get(bar + 1) as number;
 		const offset = rubatoOffset(bar, sections.totalBars);
 		const choice = random();
-		if (choice < 0.3) {
+		if (choice < 0.2) {
 			ornamentTurn(events, key, bar, offset, midi, sections.leadLift);
-		} else if (choice < 0.6) {
+		} else if (choice < 0.4) {
 			ornamentMordent(events, key, bar, offset, midi, sections.leadLift);
-		} else if (choice < 0.8) {
+		} else if (choice < 0.55) {
 			ornamentFioritura(
 				events,
 				key,
@@ -292,8 +299,46 @@ function renderCantabile(
 				next,
 				sections.leadLift,
 			);
-		} else {
+		} else if (choice < 0.67) {
 			ornamentAppoggiatura(events, key, bar, next, sections.leadLift);
+		} else if (choice < 0.77) {
+			ornamentTrill(events, key, bar, offset, midi, sections.leadLift);
+		} else if (choice < 0.85) {
+			if (random() < 0.5) {
+				ornamentChromaticTurn(
+					events,
+					key,
+					bar,
+					offset,
+					midi,
+					sections.leadLift,
+				);
+			} else {
+				ornamentChromaticApproach(
+					events,
+					key,
+					bar,
+					offset,
+					midi,
+					next,
+					random() < 0.5 ? 1 : 2,
+					sections.leadLift,
+				);
+			}
+		} else if (choice < 0.9) {
+			ornamentDoubleThird(events, key, bar, next, sections.leadLift);
+		} else {
+			const noteCount = 5 + Math.floor(random() * 7);
+			ornamentLongFioritura(
+				events,
+				key,
+				bar,
+				offset,
+				midi,
+				next,
+				noteCount,
+				sections.leadLift,
+			);
 		}
 	}
 }
@@ -386,6 +431,138 @@ function ornamentFioritura(
 			midi,
 			time: base + 0.15 * (index + 1),
 			velocity: clampVelocity(0.54 * leadLift),
+			voice: "lead",
+		});
+	}
+}
+
+function ornamentLongFioritura(
+	events: MusicEvent[],
+	key: NocturneKey,
+	bar: number,
+	offset: number,
+	from: number,
+	toward: number,
+	noteCount: number,
+	leadLift: number,
+): void {
+	emitBeatThreeRun(
+		events,
+		buildFiorituraRun(key, from, toward, noteCount),
+		bar,
+		offset,
+		leadLift,
+	);
+}
+
+function ornamentChromaticApproach(
+	events: MusicEvent[],
+	key: NocturneKey,
+	bar: number,
+	offset: number,
+	from: number,
+	toward: number,
+	chromaticNotes: 1 | 2,
+	leadLift: number,
+): void {
+	emitBeatThreeRun(
+		events,
+		buildChromaticApproach(key, from, toward, chromaticNotes),
+		bar,
+		offset,
+		leadLift,
+	);
+}
+
+// Long beat-3 runs share one subdivision: the whole run spans 0.75 of a
+// beat, so even 11 notes stay clear of the next integer boundary whatever
+// the rubato offset (±0.05) is.
+function emitBeatThreeRun(
+	events: MusicEvent[],
+	notes: number[],
+	bar: number,
+	offset: number,
+	leadLift: number,
+): void {
+	const base = bar * 4 + 2 + offset;
+	const spacing = 0.75 / notes.length;
+	const duration = Math.min(0.09, spacing * 0.75);
+	for (const [index, midi] of notes.entries()) {
+		events.push({
+			duration,
+			kind: "tone",
+			midi,
+			time: base + spacing * (index + 1),
+			velocity: clampVelocity(0.54 * leadLift),
+			voice: "lead",
+		});
+	}
+}
+
+function ornamentTrill(
+	events: MusicEvent[],
+	key: NocturneKey,
+	bar: number,
+	offset: number,
+	main: number,
+	leadLift: number,
+): void {
+	const base = bar * 4 + offset;
+	const notes = buildTrill(key, main);
+	const times = [0.1, 0.2, 0.3, 0.4, 0.5];
+	for (const [index, midi] of notes.entries()) {
+		events.push({
+			duration: 0.09,
+			kind: "tone",
+			midi,
+			time: base + (times[index] as number),
+			velocity: clampVelocity(0.54 * leadLift),
+			voice: "lead",
+		});
+	}
+}
+
+function ornamentChromaticTurn(
+	events: MusicEvent[],
+	key: NocturneKey,
+	bar: number,
+	offset: number,
+	main: number,
+	leadLift: number,
+): void {
+	const base = bar * 4 + offset;
+	const notes = buildChromaticTurn(key, main);
+	const times = [0.1, 0.2, 0.3, 0.4];
+	for (const [index, midi] of notes.entries()) {
+		events.push({
+			duration: 0.1,
+			kind: "tone",
+			midi,
+			time: base + (times[index] as number),
+			velocity: clampVelocity(0.54 * leadLift),
+			voice: "lead",
+		});
+	}
+}
+
+function ornamentDoubleThird(
+	events: MusicEvent[],
+	key: NocturneKey,
+	bar: number,
+	next: number,
+	leadLift: number,
+): void {
+	const [upper, lower] = buildDoubleThird(key, next);
+	// Anchor to the integer downbeat like the single appoggiatura; the lead
+	// is polyphonic, so both third tones sound together.
+	const time = (bar + 1) * 4 - 0.25;
+	for (const midi of [upper, lower]) {
+		events.push({
+			duration: 0.2,
+			kind: "tone",
+			midi,
+			time,
+			velocity: clampVelocity(0.56 * leadLift),
 			voice: "lead",
 		});
 	}
