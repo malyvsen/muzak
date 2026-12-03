@@ -59,6 +59,53 @@ const expectedVoices: Record<GenreId, readonly string[] | null> = {
 	techno: null,
 };
 
+const CONTRACT: Record<
+	GenreId,
+	{
+		barAligned: boolean;
+		beatsRange: () => { max: number; min: number };
+		tempoMax: number;
+		tempoMin: number;
+	}
+> = {
+	ambient: {
+		barAligned: false,
+		beatsRange: ambientBeatsRange,
+		tempoMax: AMBIENT_TEMPO_MAX,
+		tempoMin: AMBIENT_TEMPO_MIN,
+	},
+	jazz: {
+		barAligned: true,
+		beatsRange: jazzBeatsRange,
+		tempoMax: JAZZ_TEMPO_MAX,
+		tempoMin: JAZZ_TEMPO_MIN,
+	},
+	nocturne: {
+		barAligned: true,
+		beatsRange: nocturneBeatsRange,
+		tempoMax: NOCTURNE_TEMPO_MAX,
+		tempoMin: NOCTURNE_TEMPO_MIN,
+	},
+	pop: {
+		barAligned: true,
+		beatsRange: popBeatsRange,
+		tempoMax: POP_TEMPO_MAX,
+		tempoMin: POP_TEMPO_MIN,
+	},
+	sonatina: {
+		barAligned: false,
+		beatsRange: sonatinaBeatsRange,
+		tempoMax: SONATINA_TEMPO_MAX,
+		tempoMin: SONATINA_TEMPO_MIN,
+	},
+	techno: {
+		barAligned: true,
+		beatsRange: technoBeatsRange,
+		tempoMax: TECHNO_TEMPO_MAX,
+		tempoMin: TECHNO_TEMPO_MIN,
+	},
+};
+
 const SONATINA_SEEDS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
 
 function toneEvents(
@@ -103,37 +150,13 @@ describe("compositions", () => {
 	test.each(allIds)("%s is a non-empty loop with bounded events", (id) => {
 		const { beats, events } = compositionForGenre(id);
 		expect(events.length).toBeGreaterThan(0);
-		if (id === "sonatina") {
-			const range = sonatinaBeatsRange();
-			expect(beats).toBeGreaterThanOrEqual(range.min);
-			expect(beats).toBeLessThanOrEqual(range.max);
-		} else if (id === "nocturne") {
-			const range = nocturneBeatsRange();
+		const contract = CONTRACT[id];
+		const range = contract.beatsRange();
+		if (contract.barAligned) {
 			expect(beats % 4).toBe(0);
-			expect(beats).toBeGreaterThanOrEqual(range.min);
-			expect(beats).toBeLessThanOrEqual(range.max);
-		} else if (id === "jazz") {
-			const range = jazzBeatsRange();
-			expect(beats % 4).toBe(0);
-			expect(beats).toBeGreaterThanOrEqual(range.min);
-			expect(beats).toBeLessThanOrEqual(range.max);
-		} else if (id === "techno") {
-			const range = technoBeatsRange();
-			expect(beats % 4).toBe(0);
-			expect(beats).toBeGreaterThanOrEqual(range.min);
-			expect(beats).toBeLessThanOrEqual(range.max);
-		} else if (id === "pop") {
-			const range = popBeatsRange();
-			expect(beats % 4).toBe(0);
-			expect(beats).toBeGreaterThanOrEqual(range.min);
-			expect(beats).toBeLessThanOrEqual(range.max);
-		} else if (id === "ambient") {
-			const range = ambientBeatsRange();
-			expect(beats).toBeGreaterThanOrEqual(range.min);
-			expect(beats).toBeLessThanOrEqual(range.max);
-		} else {
-			expect(beats).toBe(16);
 		}
+		expect(beats).toBeGreaterThanOrEqual(range.min);
+		expect(beats).toBeLessThanOrEqual(range.max);
 		for (const event of events) {
 			expect(event.time).toBeGreaterThanOrEqual(0);
 			expect(event.time).toBeLessThan(beats);
@@ -147,25 +170,9 @@ describe("compositions", () => {
 
 	test.each(allIds)("%s carries its tempo", (id) => {
 		const { tempo } = compositionForGenre(id);
-		if (id === "nocturne") {
-			expect(tempo).toBeGreaterThanOrEqual(NOCTURNE_TEMPO_MIN);
-			expect(tempo).toBeLessThanOrEqual(NOCTURNE_TEMPO_MAX);
-		} else if (id === "jazz") {
-			expect(tempo).toBeGreaterThanOrEqual(JAZZ_TEMPO_MIN);
-			expect(tempo).toBeLessThanOrEqual(JAZZ_TEMPO_MAX);
-		} else if (id === "techno") {
-			expect(tempo).toBeGreaterThanOrEqual(TECHNO_TEMPO_MIN);
-			expect(tempo).toBeLessThanOrEqual(TECHNO_TEMPO_MAX);
-		} else if (id === "pop") {
-			expect(tempo).toBeGreaterThanOrEqual(POP_TEMPO_MIN);
-			expect(tempo).toBeLessThanOrEqual(POP_TEMPO_MAX);
-		} else if (id === "ambient") {
-			expect(tempo).toBeGreaterThanOrEqual(AMBIENT_TEMPO_MIN);
-			expect(tempo).toBeLessThanOrEqual(AMBIENT_TEMPO_MAX);
-		} else {
-			expect(tempo).toBeGreaterThanOrEqual(SONATINA_TEMPO_MIN);
-			expect(tempo).toBeLessThanOrEqual(SONATINA_TEMPO_MAX);
-		}
+		const contract = CONTRACT[id];
+		expect(tempo).toBeGreaterThanOrEqual(contract.tempoMin);
+		expect(tempo).toBeLessThanOrEqual(contract.tempoMax);
 	});
 
 	test.each(allIds)("%s exercises its own voices", (id) => {
