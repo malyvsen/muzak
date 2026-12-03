@@ -59,6 +59,33 @@ function protagonistTailMidis(result: CarolResult): number[] {
 	return transpose(tail.offsets, result.tonics.outerLead);
 }
 
+function bassMidisIn(
+	result: CarolResult,
+	fromBeat: number,
+	toBeat: number,
+): number[] {
+	return result.events
+		.filter(
+			(event) =>
+				event.kind === "tone" &&
+				event.voice === "bass" &&
+				event.time >= fromBeat &&
+				event.time < toBeat,
+		)
+		.sort((a, b) => a.time - b.time)
+		.map((event) => (event.kind === "tone" ? event.midi : 0));
+}
+
+function outerSectionsOf(
+	result: CarolResult,
+): { bars: number; start: number }[] {
+	const { sections } = result;
+	return [
+		{ bars: sections.aBars, start: 0 },
+		{ bars: sections.aBars, start: sections.aBars + sections.bBars },
+	];
+}
+
 // Fragmentation source shared with the composer: first notes fitting one
 // bar, capped at four, falling back to the first three for long tunes.
 function protagonistCellOffsets(result: CarolResult): number[] {
@@ -295,6 +322,57 @@ describe("carol composer", () => {
 						midis.filter((_, index) => index % stride === 0),
 					),
 				).toEqual(answer);
+			}
+		}
+	});
+
+	test("grounds the outer bass in the protagonist harmony", () => {
+		for (const seed of SEEDS) {
+			const result = composeCarol(seed);
+			const cell = protagonistCellOffsets(result);
+			for (const section of outerSectionsOf(result)) {
+				for (let bar = 0; bar < section.bars; bar += 1) {
+					const from = (section.start + bar) * 4;
+					const bass = bassMidisIn(result, from, from + 4);
+					expect(bass.length).toBeGreaterThan(0);
+					// Every bar opens on its root, so the first note is the bar
+					// reference for the allowed pitch classes below.
+					const barRoot = bass[0] as number;
+					const allowed = new Set([
+						pc(barRoot),
+						pc(barRoot + 7),
+						...cell.map((offset) => pc(barRoot + offset)),
+					]);
+					for (const midi of bass) {
+						expect(allowed.has(pc(midi))).toBe(true);
+					}
+				}
+			}
+		}
+	});
+
+	test("churns semitones only from a semitone cell", () => {
+		for (const seed of SEEDS) {
+			const result = composeCarol(seed);
+			const cell = protagonistCellOffsets(result);
+			const cellHasSemitone = cell.slice(1).some((offset, index) => {
+				const step = Math.abs(offset - (cell[index] as number)) % 12;
+				return step === 1 || step === 11;
+			});
+			if (cellHasSemitone) {
+				continue;
+			}
+			for (const section of outerSectionsOf(result)) {
+				for (let bar = 0; bar < section.bars; bar += 1) {
+					const from = (section.start + bar) * 4;
+					const bass = bassMidisIn(result, from, from + 4);
+					for (let index = 1; index < bass.length; index += 1) {
+						const step =
+							Math.abs((bass[index] as number) - (bass[index - 1] as number)) %
+							12;
+						expect(step === 1 || step === 11).toBe(false);
+					}
+				}
 			}
 		}
 	});

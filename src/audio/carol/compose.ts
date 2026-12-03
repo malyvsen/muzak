@@ -88,7 +88,7 @@ export function composeCarol(
 	const tagStart = aPrimeStart + aBars;
 	const totalBars = tagStart + tagBars;
 	const events: MusicEvent[] = [];
-	const churnBase = deriveChurnBase(character);
+	const cell = protagonistHeadCell(protagonistMotif);
 	const rootCycle = deriveRootCycle(character);
 	const outerVel = deriveOuterVelocities(character);
 	const middleVel = deriveMiddleVelocities(character);
@@ -96,8 +96,9 @@ export function composeCarol(
 	const tailBeats = tailBeatsFor(aBars);
 	renderOuterBass(events, 0, aBars, tonics.outerBass, bassLift, {
 		archetype,
-		churnBase,
+		cell,
 		downbeatVelocity: outerVel.downbeat,
+		mode: protagonistMotif.mode,
 		rootCycle,
 		velocity: outerVel.bass,
 	});
@@ -134,8 +135,9 @@ export function composeCarol(
 	);
 	renderOuterBass(events, aPrimeStart, aBars, tonics.outerBass, bassLift, {
 		archetype,
-		churnBase,
+		cell,
 		downbeatVelocity: outerVel.downbeat,
+		mode: protagonistMotif.mode,
 		rootCycle,
 		velocity: outerVel.bass,
 	});
@@ -184,24 +186,22 @@ function renderOuterBass(
 	lift: number,
 	opts: {
 		archetype: CarolArchetype;
-		churnBase: readonly number[];
+		cell: readonly number[];
 		downbeatVelocity: number;
+		mode: CarolMode;
 		rootCycle: readonly number[];
 		velocity: number;
 	},
 ): void {
-	const churnFull = expandChurnFull(opts.churnBase);
 	const steps = OUTER_STEPS[opts.archetype];
+	const chord = outerBassChordFor(opts.cell, opts.mode);
+	const color = chord[1] as number;
+	const top = chord[chord.length - 1] as number;
 	for (let bar = 0; bar < bars; bar += 1) {
 		const root = outerBassRootAt(tonic, opts.rootCycle, bar);
 		for (let step = 0; step < steps; step += 1) {
 			const time = (startBar + bar) * 4 + step * (4 / steps);
-			const offset = outerBassOffsetAt(
-				opts.archetype,
-				opts.churnBase,
-				churnFull,
-				step,
-			);
+			const offset = outerBassOffsetAt(opts.archetype, step, color, top);
 			if (opts.archetype === "stormFrame") {
 				const downbeat = step === 0;
 				events.push({
@@ -600,18 +600,6 @@ function leadForTagBar(bar: number, bars: number, outerLead: number): number {
 	return outerLead;
 }
 
-// Outer churn intervals come from the protagonist's own steps: stepwise
-// lullabies churn chromatically, leapy dances arpeggiate a broken chord.
-function deriveChurnBase(character: CarolCharacter): readonly number[] {
-	if (character.stepwiseFraction >= 0.65) {
-		return [0, 1, 0, 1, 2, 1, 0, 1];
-	}
-	if (character.maxLeap >= 7) {
-		return [0, 7, 12, 7, 4, 7, 12, 7];
-	}
-	return [0, 4, 7, 4, 3, 4, 7, 4];
-}
-
 // Root motion favors dominant drive when drive is high and the
 // i-VI-iv-v nostalgia when calm is high; the opening root stays on the
 // tonic so the loop still closes.
@@ -770,15 +758,18 @@ function fitOuterLeadTonic(
 	return barTonic;
 }
 
-// Pitch builders for the outer rhythm scaffolding: pure offsets above the
-// bar root or section tonic so later commits swap sources without touching
-// loops, durations, or event shapes.
-function expandChurnFull(churnBase: readonly number[]): number[] {
-	const full: number[] = [];
-	for (const tone of churnBase) {
-		full.push(tone, 12);
+// Chord degrees above the bar root, drawn from the head cell's own pitch
+// classes plus the root; a unison cell falls back to the mode triad.
+function outerBassChordFor(cell: readonly number[], mode: CarolMode): number[] {
+	if (cell.length === 0) {
+		throw new Error("Cannot voice an empty head cell");
 	}
-	return full;
+	const classes = new Set(cell.map((offset) => ((offset % 12) + 12) % 12));
+	if (classes.size <= 1) {
+		return [0, mode === "minor" ? 3 : 4, 7];
+	}
+	const degrees = [...classes].sort((a, b) => a - b);
+	return degrees.includes(0) ? degrees : [0, ...degrees];
 }
 
 function outerBassRootAt(
@@ -789,21 +780,23 @@ function outerBassRootAt(
 	return tonic + (rootCycle[bar % rootCycle.length] as number);
 }
 
-const OUTER_BASS_CRADLE_INDICES: readonly number[] = [0, 2, 4, 6];
-
+// Broken-chord shapes over one bar: murmuring root pedal with one color
+// tone, Alberti root-color-top-color, sustained root-top alternation.
 function outerBassOffsetAt(
 	archetype: CarolArchetype,
-	churnBase: readonly number[],
-	churnFull: readonly number[],
 	step: number,
+	color: number,
+	top: number,
 ): number {
 	if (archetype === "stormFrame") {
-		return churnFull[step % churnFull.length] as number;
+		const cycle = [0, 12, color, 12];
+		return cycle[step % cycle.length] as number;
 	}
 	if (archetype === "danceFrame") {
-		return churnBase[step % churnBase.length] as number;
+		const cycle = [0, color, top, color];
+		return cycle[step % cycle.length] as number;
 	}
-	return churnBase[OUTER_BASS_CRADLE_INDICES[step] as number] as number;
+	return step % 2 === 0 ? 0 : top;
 }
 
 function outerStepDurationFor(archetype: CarolArchetype): number {
