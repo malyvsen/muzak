@@ -204,6 +204,17 @@ describe("compositions", () => {
 				voices.add(event.voice);
 			}
 		}
+		if (id === "pop") {
+			// Pop always carries its song voices and may add the bridge/final
+			// counter-voice; the pop suite pins the counter to bridge/final.
+			expect(voices.has("bass")).toBe(true);
+			expect(voices.has("lead")).toBe(true);
+			expect(voices.has("pad")).toBe(true);
+			for (const voice of voices) {
+				expect(["bass", "lead", "pad", "trumpet"]).toContain(voice);
+			}
+			return;
+		}
 		expect([...voices].sort()).toEqual([...expected].sort());
 	});
 

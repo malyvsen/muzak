@@ -118,12 +118,18 @@ export function buildJazz(
 
 export function buildPop(
 	ctx: VoiceContext,
-	samplers: { cello: Tone.Sampler; piano: Tone.Sampler; violin: Tone.Sampler },
+	samplers: {
+		cello: Tone.Sampler;
+		piano: Tone.Sampler;
+		trumpet: Tone.Sampler;
+		violin: Tone.Sampler;
+	},
 ): VoiceSet {
-	const { cello, piano, violin } = samplers;
+	const { cello, piano, trumpet, violin } = samplers;
 	const disposeTrim = attachPianoTrim(piano, ctx, -3);
 	const disposeCello = connectSampler(cello, ctx, { verb: false });
 	const disposeViolin = connectSampler(violin, ctx, { verb: true });
+	const disposeTrumpet = connectSampler(trumpet, ctx, { verb: true });
 	// Soft electronic groove under the classical voices, quieter than techno.
 	const groove = createGroove(ctx, {
 		clap: -15,
@@ -131,11 +137,13 @@ export function buildPop(
 		kick: -10,
 	});
 	const bassMono = monoVoice("bass");
+	const trumpetMono = monoVoice("trumpet");
 	return {
 		dispose: () => {
 			disposeTrim();
 			disposeCello();
 			disposeViolin();
+			disposeTrumpet();
 			groove.dispose();
 		},
 		trigger: (event, time) => {
@@ -146,6 +154,10 @@ export function buildPop(
 				}
 				if (event.voice === "pad") {
 					triggerTone(piano, ctx, event, time);
+					return;
+				}
+				if (event.voice === "trumpet") {
+					trumpetMono(time, () => triggerTone(trumpet, ctx, event, time));
 					return;
 				}
 				triggerTone(violin, ctx, event, time);

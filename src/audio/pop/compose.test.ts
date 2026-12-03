@@ -442,21 +442,106 @@ describe("pop composer contract", () => {
 	});
 
 	test("uses only the pop voice set and drum kinds", () => {
-		const piece = composePopPiece(11);
-		const voices = new Set<string>();
-		for (const event of piece.events) {
-			expect(event.time).toBeGreaterThanOrEqual(0);
-			expect(event.time).toBeLessThan(piece.beats);
-			expect(event.velocity).toBeGreaterThan(0);
-			expect(event.velocity).toBeLessThanOrEqual(1);
-			if (event.kind === "tone") {
-				expect(event.duration).toBeGreaterThan(0);
-				voices.add(event.voice);
-			} else {
-				expect(["kick", "clap", "hat"]).toContain(event.kind);
+		for (let seed = 1; seed <= 6; seed += 1) {
+			const piece = composePopPiece(seed);
+			const voices = new Set<string>();
+			for (const event of piece.events) {
+				expect(event.time).toBeGreaterThanOrEqual(0);
+				expect(event.time).toBeLessThan(piece.beats);
+				expect(event.velocity).toBeGreaterThan(0);
+				expect(event.velocity).toBeLessThanOrEqual(1);
+				if (event.kind === "tone") {
+					expect(event.duration).toBeGreaterThan(0);
+					voices.add(event.voice);
+				} else {
+					expect(["kick", "clap", "hat"]).toContain(event.kind);
+				}
+			}
+			expect(voices.has("bass")).toBe(true);
+			expect(voices.has("lead")).toBe(true);
+			expect(voices.has("pad")).toBe(true);
+			for (const voice of voices) {
+				expect(["bass", "lead", "pad", "trumpet"]).toContain(voice);
 			}
 		}
-		expect([...voices].sort()).toEqual(["bass", "lead", "pad"]);
+	});
+
+	test("carries a per-piece counter-voice only in bridge and final lift", () => {
+		for (let seed = 1; seed <= 10; seed += 1) {
+			const piece = composePopPiece(seed);
+			const bridge = piece.sections.find(
+				(section) => section.name === "bridge",
+			) as { startBeat: number; beats: number };
+			const final = piece.sections.find(
+				(section) => section.name === "final",
+			) as { startBeat: number; beats: number };
+			const counter = piece.events.filter(
+				(event) => event.kind === "tone" && event.voice === "trumpet",
+			);
+			expect(counter.length).toBeGreaterThan(0);
+			for (const event of counter) {
+				if (event.kind !== "tone") {
+					continue;
+				}
+				expect(event.midi).toBeGreaterThanOrEqual(69);
+				expect(event.midi).toBeLessThanOrEqual(84);
+				expect(
+					coverageGaps(SAMPLE_MAPS.trumpet, event.midi, event.midi),
+				).toEqual([]);
+				const inBridge =
+					event.time >= bridge.startBeat &&
+					event.time < bridge.startBeat + bridge.beats;
+				const inFinal =
+					event.time >= final.startBeat &&
+					event.time < final.startBeat + final.beats;
+				expect(inBridge || inFinal).toBe(true);
+			}
+			const times = counter.map((event) => event.time).sort((a, b) => a - b);
+			for (let index = 1; index < times.length; index += 1) {
+				expect(times[index]).toBeGreaterThan(times[index - 1] as number);
+			}
+			// Never duplicates the violin hook rhythm: onset gaps differ.
+			const leadFinal = piece.events
+				.filter(
+					(event) =>
+						event.kind === "tone" &&
+						event.voice === "lead" &&
+						event.time >= final.startBeat &&
+						event.time < final.startBeat + final.beats,
+				)
+				.sort((a, b) => a.time - b.time);
+			const leadGaps: number[] = [];
+			for (let index = 1; index < leadFinal.length; index += 1) {
+				leadGaps.push(
+					(leadFinal[index]?.time ?? 0) - (leadFinal[index - 1]?.time ?? 0),
+				);
+			}
+			const counterFinal = counter
+				.filter(
+					(event) =>
+						event.time >= final.startBeat &&
+						event.time < final.startBeat + final.beats,
+				)
+				.sort((a, b) => a.time - b.time);
+			const counterGaps: number[] = [];
+			for (let index = 1; index < counterFinal.length; index += 1) {
+				counterGaps.push(
+					(counterFinal[index]?.time ?? 0) -
+						(counterFinal[index - 1]?.time ?? 0),
+				);
+			}
+			expect(counterGaps.join(",")).not.toBe(leadGaps.join(","));
+			// Mix keeps violin forward with counter tucked underneath.
+			const avg = (voice: string): number => {
+				const values = piece.events.flatMap((event) =>
+					event.kind === "tone" && event.voice === voice
+						? [event.velocity]
+						: [],
+				);
+				return values.reduce((sum, v) => sum + v, 0) / values.length;
+			};
+			expect(avg("lead")).toBeGreaterThan(avg("trumpet"));
+		}
 	});
 
 	test("dispatches in non-decreasing time per voice without mono collisions", () => {
@@ -465,7 +550,7 @@ describe("pop composer contract", () => {
 			const seen = recordDispatch(piece.events, 100, 60 / piece.tempo);
 			expect(seen).toHaveLength(piece.events.length);
 			expectDispatchedInOrder(seen);
-			for (const voice of ["bass", "kick", "hat", "clap"]) {
+			for (const voice of ["bass", "trumpet", "kick", "hat", "clap"]) {
 				const times = piece.events
 					.filter((event) =>
 						event.kind === "tone"

@@ -316,6 +316,9 @@ function allScheduledTimes(): number[] {
 		...violinSampler.triggerAttackRelease.mock.calls.map(
 			(call) => call[2] as number,
 		),
+		...trumpetSampler.triggerAttackRelease.mock.calls.map(
+			(call) => call[2] as number,
+		),
 	];
 	for (const node of nodesOf(toneFakes.nodes, "MembraneSynth")) {
 		for (const call of node.triggerAttackRelease.mock.calls) {

@@ -215,6 +215,7 @@ describe("voice builders", () => {
 		buildPop(ctx, {
 			cello: toSampler(celloSampler),
 			piano: toSampler(pianoSampler),
+			trumpet: toSampler(trumpetSampler),
 			violin: toSampler(violinSampler),
 		});
 		const trims = nodesOf(toneFakes.nodes, "Gain").map(
@@ -244,6 +245,7 @@ describe("voice builders", () => {
 		buildPop(ctx, {
 			cello: toSampler(celloSampler),
 			piano: toSampler(pianoSampler),
+			trumpet: toSampler(trumpetSampler),
 			violin: toSampler(violinSampler),
 		});
 		expect(freshVolumes(start, "NoiseSynth", 0)).toEqual([-19, -15]);
@@ -493,10 +495,11 @@ describe("voice builders", () => {
 		voices.dispose();
 	});
 
-	test("a real pop loop routes cello, piano, and violin to its sampler", () => {
+	test("a real pop loop routes cello, piano, violin, and trumpet to its sampler", () => {
 		const voices = buildPop(ctx, {
 			cello: toSampler(celloSampler),
 			piano: toSampler(pianoSampler),
+			trumpet: toSampler(trumpetSampler),
 			violin: toSampler(violinSampler),
 		});
 		const events = compositionForGenre("pop").events;
@@ -510,9 +513,13 @@ describe("voice builders", () => {
 		const lead = events.filter(
 			(event) => event.kind === "tone" && event.voice === "lead",
 		);
+		const counter = events.filter(
+			(event) => event.kind === "tone" && event.voice === "trumpet",
+		);
 		expect(bass.length).toBeGreaterThan(0);
 		expect(comp.length).toBeGreaterThan(0);
 		expect(lead.length).toBeGreaterThan(0);
+		expect(counter.length).toBeGreaterThan(0);
 		expect(celloSampler.triggerAttackRelease).toHaveBeenCalledTimes(
 			bass.length,
 		);
@@ -522,18 +529,65 @@ describe("voice builders", () => {
 		expect(violinSampler.triggerAttackRelease).toHaveBeenCalledTimes(
 			lead.length,
 		);
+		expect(trumpetSampler.triggerAttackRelease).toHaveBeenCalledTimes(
+			counter.length,
+		);
 		voices.dispose();
 		expect(celloSampler.dispose).not.toHaveBeenCalled();
 		expect(pianoSampler.dispose).not.toHaveBeenCalled();
 		expect(violinSampler.dispose).not.toHaveBeenCalled();
+		expect(trumpetSampler.dispose).not.toHaveBeenCalled();
 		expect(pianoSampler.disconnect).toHaveBeenCalledTimes(1);
 		expect(celloSampler.disconnect).toHaveBeenCalledTimes(1);
 		expect(violinSampler.disconnect).toHaveBeenCalledTimes(2);
+		expect(trumpetSampler.disconnect).toHaveBeenCalledTimes(2);
 		const trims = nodesOf(toneFakes.nodes, "Gain");
 		expect(trims).toHaveLength(1);
 		for (const node of trims) {
 			expect(node.dispose).toHaveBeenCalled();
 		}
+	});
+
+	test("pop counter-voice reaches trumpet with mono guard", () => {
+		const voices = buildPop(ctx, {
+			cello: toSampler(celloSampler),
+			piano: toSampler(pianoSampler),
+			trumpet: toSampler(trumpetSampler),
+			violin: toSampler(violinSampler),
+		});
+		voices.trigger(
+			{
+				duration: 0.5,
+				kind: "tone",
+				midi: 72,
+				time: 0,
+				velocity: 0.5,
+				voice: "trumpet",
+			},
+			4,
+		);
+		expect(trumpetSampler.triggerAttackRelease).toHaveBeenCalledWith(
+			"note-72",
+			0.5 * spb,
+			4,
+			0.5,
+		);
+		expect(violinSampler.triggerAttackRelease).not.toHaveBeenCalled();
+		// Mono guard: non-increasing trumpet time fails fast.
+		expect(() =>
+			voices.trigger(
+				{
+					duration: 0.5,
+					kind: "tone",
+					midi: 74,
+					time: 1,
+					velocity: 0.5,
+					voice: "trumpet",
+				},
+				4,
+			),
+		).toThrow();
+		voices.dispose();
 	});
 
 	test("ambient routes lead and pads by register", () => {

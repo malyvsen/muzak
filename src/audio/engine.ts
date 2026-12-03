@@ -83,10 +83,11 @@ const GENRE_VOICES: Record<GenreId, GenreVoices> = {
 			buildPop(ctx, {
 				cello: samplers.cello,
 				piano: samplers.piano,
+				trumpet: samplers.trumpet,
 				violin: samplers.violin,
 			}),
 		chain: { lookaheadBeats: 2 },
-		samplers: ["cello", "piano", "violin"],
+		samplers: ["cello", "piano", "trumpet", "violin"],
 	},
 	sonatina: {
 		build: (ctx, samplers) =>
