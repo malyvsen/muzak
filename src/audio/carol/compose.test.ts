@@ -163,7 +163,9 @@ describe("carol composer", () => {
 		const tempos = new Set<number>();
 		for (const seed of SEEDS.slice(0, 20)) {
 			const result = composeCarol(seed);
-			keys.add(`${result.key.stormMinorPc}->${result.key.relativeMajorPc}`);
+			keys.add(
+				`${result.key.outerPc}->${result.key.middlePc}:${result.key.move}`,
+			);
 			tempos.add(result.tempo);
 		}
 		expect(keys.size).toBeGreaterThan(1);

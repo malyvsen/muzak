@@ -6,7 +6,6 @@ import {
 	CAROL_A_BARS_MIN,
 	CAROL_B_BARS_MAX,
 	CAROL_B_BARS_MIN,
-	CAROL_KEYS,
 	CAROL_TAG_BARS_MAX,
 	CAROL_TAG_BARS_MIN,
 	CAROL_TEMPO_MAX,
@@ -21,6 +20,7 @@ import {
 	pickCarols,
 	resolveMotif,
 	sampleDesign,
+	sampleKeys,
 	transpose,
 } from "./theory";
 
@@ -202,15 +202,73 @@ describe("carol theory", () => {
 		);
 	});
 
-	test("storm tonics resolve to their relative majors", () => {
-		expect(CAROL_KEYS).toEqual([
-			{ relativeMajorPc: 2, stormMinorPc: 11 },
-			{ relativeMajorPc: 5, stormMinorPc: 2 },
-			{ relativeMajorPc: 9, stormMinorPc: 6 },
-		]);
-		for (const key of CAROL_KEYS) {
-			expect((key.stormMinorPc + 3) % 12).toBe(key.relativeMajorPc);
+	test("samples a mode-aware key trajectory from character", () => {
+		for (let seed = 0; seed < 100; seed += 1) {
+			const jezusKey = sampleKeys(
+				createRandomSource(seed),
+				"minor",
+				carolCharacter(CAROLS.jezusMalusienki),
+			);
+			expect(jezusKey.move).toBe("nostalgia");
+			expect((jezusKey.outerPc + 3) % 12).toBe(jezusKey.middlePc);
 		}
+		const movesByCarol = new Map<string, Set<string>>();
+		for (const [id, motif] of Object.entries(CAROLS)) {
+			movesByCarol.set(id, new Set());
+			for (let seed = 0; seed < 100; seed += 1) {
+				const key = sampleKeys(
+					createRandomSource(seed * 17 + id.length),
+					motif.mode,
+					carolCharacter(motif),
+				);
+				expect(key.outerPc).toBeGreaterThanOrEqual(0);
+				expect(key.outerPc).toBeLessThanOrEqual(11);
+				expect(key.middlePc).toBeGreaterThanOrEqual(0);
+				expect(key.middlePc).toBeLessThanOrEqual(11);
+				if (key.move === "nostalgia") {
+					expect((key.outerPc + 3) % 12).toBe(key.middlePc);
+				} else if (key.move === "dominant") {
+					expect((key.outerPc + 7) % 12).toBe(key.middlePc);
+				} else {
+					expect((key.outerPc + 5) % 12).toBe(key.middlePc);
+				}
+				movesByCarol.get(id)?.add(key.move);
+			}
+		}
+		// Major tunes stay reachable across all three moves; minor stays nostalgic.
+		for (const [id, moves] of movesByCarol) {
+			if (id === "jezusMalusienki") {
+				expect(moves).toEqual(new Set(["nostalgia"]));
+			} else {
+				expect(moves.has("nostalgia")).toBe(true);
+				expect(moves.has("dominant")).toBe(true);
+				expect(moves.has("subdominant")).toBe(true);
+			}
+		}
+		// Lullaby calm favors nostalgia over dominant inclines.
+		let lulajzeNostalgia = 0;
+		let hejNostalgia = 0;
+		for (let seed = 0; seed < 200; seed += 1) {
+			if (
+				sampleKeys(
+					createRandomSource(seed),
+					"major",
+					carolCharacter(CAROLS.lulajze),
+				).move === "nostalgia"
+			) {
+				lulajzeNostalgia += 1;
+			}
+			if (
+				sampleKeys(
+					createRandomSource(seed),
+					"major",
+					carolCharacter(CAROLS.hejWDzien),
+				).move === "nostalgia"
+			) {
+				hejNostalgia += 1;
+			}
+		}
+		expect(lulajzeNostalgia).toBeGreaterThan(hejNostalgia);
 	});
 
 	test("derives bars and tempo from protagonist character", () => {

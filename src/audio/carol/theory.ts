@@ -241,19 +241,51 @@ export function motifTail(motif: CarolMotif, maxBeats: number): MotifSlice {
 	return { beatsPerNote, offsets };
 }
 
-// Storm tonics with their relative-major Trio resolution, mirroring the
-// B-minor -> B-major/D-major nostalgia move at concert pitch via
-// transposition.
+// Mode-aware nostalgia move: minor protagonists resolve to their relative
+// major as before; major lullabies take the minor-outer to major-middle
+// nostalgia a minor third below; energetic dances incline to the dominant
+// or subdominant instead. Tonics stay near bass 33 and lead 60/62 via
+// transposition so registers never leave the sampled band.
+type CarolKeyMove = "nostalgia" | "dominant" | "subdominant";
+
 export interface CarolKey {
-	relativeMajorPc: number;
-	stormMinorPc: number;
+	middlePc: number;
+	move: CarolKeyMove;
+	outerPc: number;
 }
 
-export const CAROL_KEYS: readonly CarolKey[] = [
-	{ relativeMajorPc: 2, stormMinorPc: 11 },
-	{ relativeMajorPc: 5, stormMinorPc: 2 },
-	{ relativeMajorPc: 9, stormMinorPc: 6 },
-];
+export function sampleKeys(
+	random: RandomSource,
+	mode: CarolMode,
+	character: CarolCharacter,
+): CarolKey {
+	const outerPc = intBetween(random, 0, 11);
+	if (mode === "minor") {
+		return { middlePc: (outerPc + 3) % 12, move: "nostalgia", outerPc };
+	}
+	const nostalgia = 1.5 * character.calm + 0.5 * character.grandeur;
+	const dominant = 1.5 * character.drive;
+	const subdominant = character.drive + 0.5 * character.calm;
+	const temperature = 0.8;
+	const logits = [nostalgia, dominant, subdominant].map(
+		(logit) => logit / temperature,
+	);
+	const maxLogit = Math.max(...logits);
+	const weights = logits.map((logit) => Math.exp(logit - maxLogit));
+	const total = weights.reduce((sum, weight) => sum + weight, 0);
+	let roll = random() * total;
+	const moves: CarolKeyMove[] = ["nostalgia", "dominant", "subdominant"];
+	let move: CarolKeyMove = moves[moves.length - 1] as CarolKeyMove;
+	for (let index = 0; index < moves.length; index += 1) {
+		roll -= weights[index] as number;
+		if (roll <= 0) {
+			move = moves[index] as CarolKeyMove;
+			break;
+		}
+	}
+	const interval = move === "nostalgia" ? 3 : move === "dominant" ? 7 : 5;
+	return { middlePc: (outerPc + interval) % 12, move, outerPc };
+}
 
 // Single-tempo emulation of two tempi: storm figuration is 16th-note
 // churn at the same BPM where the Trio sings in half/whole notes.

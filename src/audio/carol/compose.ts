@@ -4,15 +4,9 @@ import {
 	type MusicEvent,
 	orderEventsByTime,
 } from "../compositions";
-import {
-	createRandomSource,
-	pickFrom,
-	type RandomSource,
-	randomSeed,
-} from "../rng";
+import { createRandomSource, type RandomSource, randomSeed } from "../rng";
 import { type CarolCharacter, carolCharacter } from "./character";
 import {
-	CAROL_KEYS,
 	CAROLS,
 	type CarolArchetype,
 	type CarolDesign,
@@ -24,6 +18,7 @@ import {
 	pickCarols,
 	resolveMotif,
 	sampleDesign,
+	sampleKeys,
 	transpose,
 } from "./theory";
 
@@ -54,20 +49,20 @@ export function composeCarol(
 	selectionOverride?: CarolSelection,
 ): CarolResult {
 	const random = createRandomSource(seed);
-	const key = pickFrom(random, CAROL_KEYS);
 	const selection = selectionOverride ?? pickCarols(random);
-	const sharpPodhale = random() < 0.5;
 	const protagonistMotif = CAROLS[selection.protagonist] as CarolMotif;
 	const character = carolCharacter(protagonistMotif);
+	const key = sampleKeys(random, protagonistMotif.mode, character);
+	const sharpPodhale = random() < 0.5;
 	const design = sampleDesign(random, character);
 	const { aBars, bBars, tagBars, tempo, archetype } = design;
 	const bassLift = subtleLift(random);
 	const leadLift = subtleLift(random);
 	const tonics: CarolResult["tonics"] = {
-		stormBass: midiForPc(key.stormMinorPc, 33),
-		stormLead: midiForPc(key.stormMinorPc, 60),
-		trioBass: midiForPc(key.relativeMajorPc, 41),
-		trioLead: midiForPc(key.relativeMajorPc, 62),
+		stormBass: midiForPc(key.outerPc, 33),
+		stormLead: midiForPc(key.outerPc, 60),
+		trioBass: midiForPc(key.middlePc, 41),
+		trioLead: midiForPc(key.middlePc, 62),
 	};
 	const sections: CarolResult["sections"] = {
 		aBars,
