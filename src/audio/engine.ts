@@ -58,6 +58,11 @@ const GENRE_VOICES: Record<GenreId, GenreVoices> = {
 		chain: {},
 		samplers: ["cello", "piano", "violin"],
 	},
+	carol: {
+		build: (ctx, samplers) => buildPiano(ctx, samplers.piano),
+		chain: {},
+		samplers: ["piano"],
+	},
 	jazz: {
 		build: (ctx, samplers) =>
 			buildJazz(ctx, {

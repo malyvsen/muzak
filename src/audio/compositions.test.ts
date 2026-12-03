@@ -6,6 +6,11 @@ import {
 	ambientBeatsRange,
 } from "./ambient/theory";
 import {
+	CAROL_TEMPO_MAX,
+	CAROL_TEMPO_MIN,
+	carolBeatsRange,
+} from "./carol/theory";
+import {
 	type Composition,
 	compositionForGenre,
 	type MusicEvent,
@@ -41,6 +46,7 @@ import {
 const allIds: GenreId[] = [
 	"sonatina",
 	"nocturne",
+	"carol",
 	"ambient",
 	"jazz",
 	"pop",
@@ -50,6 +56,7 @@ const allIds: GenreId[] = [
 const expectedVoices: Record<GenreId, readonly string[] | null> = {
 	sonatina: ["bass", "lead"],
 	nocturne: ["bass", "lead"],
+	carol: ["bass", "lead"],
 	ambient: ["lead", "pad"],
 	jazz: ["bass", "lead", "trumpet"],
 	pop: ["bass", "lead", "pad"],
@@ -78,6 +85,12 @@ const CONTRACT: Record<
 		beatsRange: jazzBeatsRange,
 		tempoMax: JAZZ_TEMPO_MAX,
 		tempoMin: JAZZ_TEMPO_MIN,
+	},
+	carol: {
+		barAligned: true,
+		beatsRange: carolBeatsRange,
+		tempoMax: CAROL_TEMPO_MAX,
+		tempoMin: CAROL_TEMPO_MIN,
 	},
 	nocturne: {
 		barAligned: true,

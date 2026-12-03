@@ -1,5 +1,6 @@
 export type GenreId =
 	| "ambient"
+	| "carol"
 	| "jazz"
 	| "nocturne"
 	| "pop"
@@ -22,8 +23,9 @@ interface GenreSpec {
 }
 
 // Catalog order follows closeness to classical music: bowed-string/piano
-// acoustic art music first, then jazz acoustic trio, pop song idiom, and
-// electronic club techno last.
+// acoustic art music first (sonatina and nocturne, then carol piano art
+// music), then jazz acoustic trio, pop song idiom, and electronic club
+// techno last.
 const SPECS: GenreSpec[] = [
 	{
 		bpm: 116,
@@ -36,6 +38,12 @@ const SPECS: GenreSpec[] = [
 		id: "nocturne",
 		name: "ノクターン",
 		palette: { orbA: "#2b4bff", orbB: "#8f9bff", orbC: "#c7d0ff" },
+	},
+	{
+		bpm: 126,
+		id: "carol",
+		name: "carol",
+		palette: { orbA: "#1e3aff", orbB: "#ff4d4d", orbC: "#f5f0e6" },
 	},
 	{
 		bpm: 60,

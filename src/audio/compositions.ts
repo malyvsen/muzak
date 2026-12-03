@@ -1,4 +1,5 @@
 import { composeAmbientPiece } from "./ambient/compose";
+import { composeCarol } from "./carol/compose";
 import type { GenreId } from "./genres";
 import { composeJazz } from "./jazz/compose";
 import { composeNocturne } from "./nocturne/compose";
@@ -47,6 +48,7 @@ export interface Composition {
 // in: every genre takes a seed and composes fresh pieces, never a frozen loop.
 const COMPOSITIONS: Record<GenreId, (seed?: number) => Composition> = {
 	ambient: composeAmbientPiece,
+	carol: composeCarol,
 	jazz: composeJazz,
 	nocturne: composeNocturne,
 	pop: composePopPiece,

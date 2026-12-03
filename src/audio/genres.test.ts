@@ -2,10 +2,11 @@ import { describe, expect, test } from "vitest";
 import { genreAt, genreById, genres, neighborGenre } from "./genres";
 
 describe("genre catalog", () => {
-	test("holds the six genres", () => {
+	test("holds the seven genres", () => {
 		expect(genres.map((genre) => genre.id)).toEqual([
 			"sonatina",
 			"nocturne",
+			"carol",
 			"ambient",
 			"jazz",
 			"pop",
@@ -40,7 +41,7 @@ describe("genre catalog", () => {
 
 	test("neighborGenre steps relative to an id", () => {
 		expect(neighborGenre("sonatina", 1)?.id).toBe("nocturne");
-		expect(neighborGenre("nocturne", 1)?.id).toBe("ambient");
+		expect(neighborGenre("nocturne", 1)?.id).toBe("carol");
 		expect(neighborGenre("sonatina", -1)?.id).toBe("techno");
 		expect(neighborGenre("techno", 1)?.id).toBe("sonatina");
 	});
