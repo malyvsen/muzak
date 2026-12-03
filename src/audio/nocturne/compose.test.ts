@@ -56,6 +56,22 @@ function structuralLeads(
 	return found;
 }
 
+function countSectionLeads(
+	result: NocturneResult,
+	start: number,
+	length: number,
+	shortOnly: boolean,
+): number {
+	return result.events.filter(
+		(event) =>
+			event.kind === "tone" &&
+			event.voice === "lead" &&
+			(!shortOnly || event.duration < 0.3) &&
+			event.time >= start * 4 - 0.2 &&
+			event.time < (start + length) * 4,
+	).length;
+}
+
 function checkNocturne(result: NocturneResult): void {
 	const { beats, events, key, progression, sections, tempo } = result;
 	const range = nocturneBeatsRange();
@@ -245,7 +261,7 @@ describe("nocturne composer", () => {
 	test("reprise keeps the tune and adds ornament density", () => {
 		for (const seed of SEEDS.slice(0, 20)) {
 			const result = composeNocturne(seed);
-			const { events, sections } = result;
+			const { sections } = result;
 			const structural = structuralLeads(result);
 			const aStructural = structural
 				.slice(0, sections.aBars)
@@ -255,34 +271,18 @@ describe("nocturne composer", () => {
 				.slice(aPrimeStart, aPrimeStart + sections.aBars)
 				.map((entry) => entry.midi);
 			expect(aPrimeStructural).toEqual(aStructural);
-			const countIn = (start: number, length: number): number =>
-				events.filter(
-					(event) =>
-						event.kind === "tone" &&
-						event.voice === "lead" &&
-						event.time >= start * 4 - 0.2 &&
-						event.time < (start + length) * 4,
-				).length;
-			const aCount = countIn(0, sections.aBars);
-			const aPrimeCount = countIn(aPrimeStart, sections.aBars);
+			const aCount = countSectionLeads(result, 0, sections.aBars, false);
+			const aPrimeCount = countSectionLeads(
+				result,
+				aPrimeStart,
+				sections.aBars,
+				false,
+			);
 			expect(aPrimeCount > aCount).toBe(true);
 		}
 	});
 
 	test("skeleton sections carry sparse decoration below reprise density", () => {
-		const shortIn = (
-			result: NocturneResult,
-			start: number,
-			length: number,
-		): number =>
-			result.events.filter(
-				(event) =>
-					event.kind === "tone" &&
-					event.voice === "lead" &&
-					event.duration < 0.3 &&
-					event.time >= start * 4 - 0.2 &&
-					event.time < (start + length) * 4,
-			).length;
 		let aShort = 0;
 		let bShort = 0;
 		let aPrimeShort = 0;
@@ -290,9 +290,14 @@ describe("nocturne composer", () => {
 			const result = composeNocturne(seed);
 			const { sections } = result;
 			const aPrimeStart = sections.aBars + sections.bBars;
-			aShort += shortIn(result, 0, sections.aBars);
-			bShort += shortIn(result, sections.aBars, sections.bBars);
-			aPrimeShort += shortIn(result, aPrimeStart, sections.aBars);
+			aShort += countSectionLeads(result, 0, sections.aBars, true);
+			bShort += countSectionLeads(result, sections.aBars, sections.bBars, true);
+			aPrimeShort += countSectionLeads(
+				result,
+				aPrimeStart,
+				sections.aBars,
+				true,
+			);
 		}
 		expect(aShort).toBeGreaterThan(0);
 		expect(bShort).toBeGreaterThan(0);

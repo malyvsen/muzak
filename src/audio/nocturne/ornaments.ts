@@ -9,6 +9,46 @@ import {
 	type NocturneKey,
 } from "./theory";
 
+export function buildTurn(key: NocturneKey, main: number): number[] {
+	const upper = diatonicNeighbor(key, main, 1);
+	const lower = diatonicNeighbor(key, main, -1);
+	return [upper, main, lower, main];
+}
+
+export function buildMordent(key: NocturneKey, main: number): number[] {
+	return [diatonicNeighbor(key, main, 1), main];
+}
+
+export function buildShortFioritura(
+	key: NocturneKey,
+	from: number,
+	toward: number,
+): number[] {
+	// Step from the current structural pitch toward the next one, stopping
+	// at the diatonic neighbor before it, so the run always resolves
+	// stepwise into the next downbeat instead of overshooting it.
+	const step: 1 | -1 = toward >= from ? 1 : -1;
+	const back: 1 | -1 = step === 1 ? -1 : 1;
+	const target = diatonicNeighbor(key, toward, back);
+	const notes: number[] = [];
+	let pitch = from;
+	for (let s = 0; s < 4; s += 1) {
+		const nextPitch = diatonicNeighbor(key, pitch, step);
+		if (step === 1 ? nextPitch > target : nextPitch < target) {
+			break;
+		}
+		notes.push(nextPitch);
+		pitch = nextPitch;
+		if (pitch === target) {
+			break;
+		}
+	}
+	if (notes.length === 0) {
+		notes.push(diatonicNeighbor(key, from, 1), diatonicNeighbor(key, from, -1));
+	}
+	return notes;
+}
+
 export function buildFiorituraRun(
 	key: NocturneKey,
 	from: number,
@@ -75,34 +115,24 @@ export function buildDoubleThird(
 	next: number,
 ): [number, number] {
 	const grace = diatonicNeighbor(key, next, 1);
-	const below = thirdBelow(key, grace);
+	const below = thirdNear(key, grace, -1);
 	if (below !== null) {
 		return [grace, below];
 	}
-	const above = thirdAbove(key, grace);
+	const above = thirdNear(key, grace, 1);
 	if (above !== null) {
 		return [above, grace];
 	}
 	throw new Error(`No double-third grace for ${String(next)} in range`);
 }
 
-function thirdBelow(key: NocturneKey, pitch: number): number | null {
+function thirdNear(
+	key: NocturneKey,
+	pitch: number,
+	direction: 1 | -1,
+): number | null {
 	for (const interval of [4, 3]) {
-		const candidate = pitch - interval;
-		if (
-			candidate >= MELODY_LOW &&
-			candidate <= MELODY_HIGH &&
-			isDiatonic(key, candidate)
-		) {
-			return candidate;
-		}
-	}
-	return null;
-}
-
-function thirdAbove(key: NocturneKey, pitch: number): number | null {
-	for (const interval of [4, 3]) {
-		const candidate = pitch + interval;
+		const candidate = pitch + direction * interval;
 		if (
 			candidate >= MELODY_LOW &&
 			candidate <= MELODY_HIGH &&

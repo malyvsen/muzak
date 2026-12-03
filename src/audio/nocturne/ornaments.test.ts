@@ -4,7 +4,10 @@ import {
 	buildChromaticTurn,
 	buildDoubleThird,
 	buildFiorituraRun,
+	buildMordent,
+	buildShortFioritura,
 	buildTrill,
+	buildTurn,
 } from "./ornaments";
 import {
 	diatonicNeighbor,
@@ -19,6 +22,62 @@ function nonDiatonicCount(key: (typeof KEYS)[number], notes: number[]): number {
 }
 
 describe("nocturne ornament vocabulary", () => {
+	test("turns and mordents circle the main pitch", () => {
+		for (const key of KEYS) {
+			for (const main of [68, 72, 77, MELODY_LOW, MELODY_HIGH]) {
+				expect(buildTurn(key, main)).toEqual([
+					diatonicNeighbor(key, main, 1),
+					main,
+					diatonicNeighbor(key, main, -1),
+					main,
+				]);
+				expect(buildMordent(key, main)).toEqual([
+					diatonicNeighbor(key, main, 1),
+					main,
+				]);
+				for (const midi of [
+					...buildTurn(key, main),
+					...buildMordent(key, main),
+				]) {
+					expect(midi).toBeGreaterThanOrEqual(MELODY_LOW);
+					expect(midi).toBeLessThanOrEqual(MELODY_HIGH);
+				}
+				// The graces themselves add no chromaticism beyond a chromatic main.
+				expect(
+					nonDiatonicCount(
+						key,
+						buildTurn(key, main).filter(
+							(_, index) => index === 0 || index === 2,
+						),
+					),
+				).toBe(0);
+				expect(nonDiatonicCount(key, buildMordent(key, main).slice(0, 1))).toBe(
+					0,
+				);
+			}
+		}
+	});
+
+	test("short fiorituras step toward the target without overshooting", () => {
+		for (const key of KEYS) {
+			for (const [from, toward] of [
+				[72, 79],
+				[79, 72],
+				[MELODY_LOW, 76],
+				[MELODY_HIGH, 76],
+			] as const) {
+				const notes = buildShortFioritura(key, from, toward);
+				expect(notes.length).toBeGreaterThanOrEqual(1);
+				expect(notes.length).toBeLessThanOrEqual(4);
+				for (const midi of notes) {
+					expect(midi).toBeGreaterThanOrEqual(MELODY_LOW);
+					expect(midi).toBeLessThanOrEqual(MELODY_HIGH);
+					expect(isDiatonic(key, midi)).toBe(true);
+				}
+			}
+		}
+	});
+
 	test("fioritura runs resolve stepwise into the target", () => {
 		for (const key of KEYS) {
 			for (const [from, toward] of [
