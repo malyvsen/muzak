@@ -25,10 +25,12 @@ import {
 export const SWITCH_FADE_SECONDS = 0.2;
 export const RETIRED_TAIL_MS = 500;
 
-// One-beat slices in musical time so the period survives BPM switches: a
+// Sixth-beat slices in musical time so the period survives BPM switches: a
 // seconds-based interval would freeze the period of whatever BPM was active
-// at build time.
-const SLICE_INTERVAL = "4n";
+// at build time. One sixth covers both subdivisions in use: sonatina
+// Alberti eighths (0.5 beat) and nocturne triplet slots (1/3 beat).
+const SLICE_INTERVAL = "16t";
+const SLICE_BEATS = 1 / 6;
 
 // One entry per genre: the samplers it needs, the builder that wires them,
 // and how the next freshly composed piece is timed. Adding a GenreId fails
@@ -202,7 +204,7 @@ export class Engine {
 			this.generation += 1;
 			// Stop old scheduling synchronously so the switch feels instant;
 			// already-sounding notes ring out through the retired voices.
-			// Slice scheduling leaves at most one beat prescheduled.
+			// Slice scheduling leaves at most one sixth-beat slice prescheduled.
 			this.stopLoopScheduling();
 			this.retireCurrentVoices();
 			await this.rebuild(this.generation);
@@ -332,27 +334,29 @@ export class Engine {
 		// claimed at install and per tick, so stale preparations never leak.
 		ctx.spb = 60 / tempoAtBeat(current, 0);
 		const loop = new Tone.Loop((time) => {
-			if (slice < current.beats) {
-				const tempo = tempoAtBeat(current, slice);
+			if (slice * SLICE_BEATS < current.beats) {
+				const sliceStart = slice * SLICE_BEATS;
+				const tempo = tempoAtBeat(current, sliceStart);
 				const spb = 60 / tempo;
 				retune(tempo);
 				// Slice-relative offsets through the single choke point below:
-				// baseTime + event.time * spb == time + (event.time - slice) * spb.
+				// baseTime + event.time * spb == time + (event.time - sliceStart) * spb.
 				dispatchEvents(
 					voices,
 					current.events.filter(
-						(event) => event.time >= slice && event.time < slice + 1,
+						(event) =>
+							event.time >= sliceStart && event.time < sliceStart + SLICE_BEATS,
 					),
-					time - slice * spb,
+					time - sliceStart * spb,
 					spb,
 				);
 			}
-			const remaining = current.beats - (slice + 1);
+			const remaining = current.beats - (slice * SLICE_BEATS + SLICE_BEATS);
 			if (remaining <= lookaheadBeats && next === null) {
 				next = composeNext();
 			}
 			slice += 1;
-			if (slice >= current.beats) {
+			if (slice * SLICE_BEATS >= current.beats) {
 				if (next === null) {
 					next = composeNext();
 				}
