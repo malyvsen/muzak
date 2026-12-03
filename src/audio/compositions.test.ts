@@ -15,6 +15,8 @@ import {
 	compositionForGenre,
 	type MusicEvent,
 	orderEventsByTime,
+	type TempoPoint,
+	tempoAtBeat,
 } from "./compositions";
 import { expectDispatchedInOrder, recordDispatch } from "./fakeTone";
 import type { GenreId } from "./genres";
@@ -590,5 +592,78 @@ describe("generative ambient piece", () => {
 			return gap;
 		});
 		expect(Math.max(...gaps) - Math.min(...gaps)).toBeGreaterThan(0.2);
+	});
+});
+
+describe("tempo map", () => {
+	function mapped(tempo: number, tempoMap: TempoPoint[]): Composition {
+		return { beats: 16, events: [], tempo, tempoMap };
+	}
+
+	test("absent map reads back the nominal tempo", () => {
+		const piece: Composition = { beats: 8, events: [], tempo: 120 };
+		expect(tempoAtBeat(piece, 0)).toBe(120);
+		expect(tempoAtBeat(piece, 3.5)).toBe(120);
+		expect(tempoAtBeat(piece, 100)).toBe(120);
+	});
+
+	test("hits map points exactly and midpoints linearly", () => {
+		const piece = mapped(100, [
+			{ beat: 0, tempo: 100 },
+			{ beat: 8, tempo: 120 },
+			{ beat: 16, tempo: 80 },
+		]);
+		expect(tempoAtBeat(piece, 0)).toBe(100);
+		expect(tempoAtBeat(piece, 8)).toBe(120);
+		expect(tempoAtBeat(piece, 16)).toBe(80);
+		expect(tempoAtBeat(piece, 4)).toBeCloseTo(110, 10);
+		expect(tempoAtBeat(piece, 12)).toBeCloseTo(100, 10);
+	});
+
+	test("clamps past the ends", () => {
+		const piece = mapped(100, [
+			{ beat: 0, tempo: 100 },
+			{ beat: 8, tempo: 120 },
+		]);
+		expect(tempoAtBeat(piece, -2)).toBe(100);
+		expect(tempoAtBeat(piece, 100)).toBe(120);
+	});
+
+	test("malformed maps throw", () => {
+		expect(() => tempoAtBeat(mapped(100, []), 0)).toThrow();
+		expect(() =>
+			tempoAtBeat(mapped(100, [{ beat: 2, tempo: 100 }]), 0),
+		).toThrow();
+		expect(() =>
+			tempoAtBeat(
+				mapped(100, [
+					{ beat: 0, tempo: 110 },
+					{ beat: 8, tempo: 120 },
+				]),
+				0,
+			),
+		).toThrow();
+		expect(() =>
+			tempoAtBeat(
+				mapped(100, [
+					{ beat: 0, tempo: 100 },
+					{ beat: 8, tempo: 120 },
+					{ beat: 8, tempo: 110 },
+				]),
+				4,
+			),
+		).toThrow();
+		expect(() =>
+			tempoAtBeat(
+				mapped(100, [
+					{ beat: 0, tempo: 100 },
+					{ beat: 8, tempo: 0 },
+				]),
+				4,
+			),
+		).toThrow();
+		expect(() =>
+			tempoAtBeat(mapped(100, [{ beat: 0, tempo: 100 }]), Number.NaN),
+		).toThrow();
 	});
 });
