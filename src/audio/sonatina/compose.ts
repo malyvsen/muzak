@@ -43,7 +43,7 @@ const VIOLIN_QUARTER_DURATION = 0.95;
 const VIOLIN_ARRIVAL_DURATION = 1.8;
 const VIOLIN_HOLD_DURATION = 3.8;
 
-const PIANO_BASE_VELOCITY = 0.36;
+const PIANO_BASE_VELOCITY = 0.47;
 const PIANO_SWELL_GAIN = 0.06;
 const PIANO_DOWNBEAT_BONUS = 0.04;
 const PIANO_DURATION = 0.34;
@@ -86,6 +86,10 @@ function pianoVelocity(swell: number, slot: number): number {
 	);
 }
 
+function clampVelocity(velocity: number): number {
+	return Math.min(1, Math.max(0.01, velocity));
+}
+
 export function composeSonatina(seed: number = randomSeed()): Composition {
 	let rng = createRng(seed);
 	const tempoStep = pickTempo(rng);
@@ -110,6 +114,13 @@ export function composeSonatina(seed: number = randomSeed()): Composition {
 	const developmentBars = developmentStep.value;
 	const codaBars = codaStep.value;
 
+	// Per-piece balance: consecutive pieces differ slightly but stay idiomatic.
+	const violinLiftStep = nextFloat(rng);
+	const violinLift = 0.95 + violinLiftStep.value * 0.1;
+	const pianoLiftStep = nextFloat(violinLiftStep.rng);
+	const pianoLift = 0.95 + pianoLiftStep.value * 0.1;
+	rng = pianoLiftStep.rng;
+
 	const plans = buildForm(tonicPc, dominantPc, developmentBars, codaBars);
 	const events: MusicEvent[] = [];
 	let violinMidi = nearestChordTone(77, [tonicPc]);
@@ -125,7 +136,7 @@ export function composeSonatina(seed: number = randomSeed()): Composition {
 				kind: "tone",
 				midi: hold,
 				time: index * 4,
-				velocity: VIOLIN_HOLD_VELOCITY,
+				velocity: clampVelocity(VIOLIN_HOLD_VELOCITY * violinLift),
 				voice: "lead",
 			});
 			violinMidi = hold;
@@ -143,7 +154,9 @@ export function composeSonatina(seed: number = randomSeed()): Composition {
 					kind: "tone",
 					midi,
 					time: index * 4 + slot,
-					velocity: violinVelocity(plan.swell, slot),
+					velocity: clampVelocity(
+						violinVelocity(plan.swell, slot) * violinLift,
+					),
 					voice: "lead",
 				});
 			}
@@ -158,7 +171,9 @@ export function composeSonatina(seed: number = randomSeed()): Composition {
 					kind: "tone",
 					midi: violinMidi,
 					time: index * 4 + slot,
-					velocity: violinVelocity(plan.swell, slot),
+					velocity: clampVelocity(
+						violinVelocity(plan.swell, slot) * violinLift,
+					),
 					voice: "lead",
 				});
 			}
@@ -172,7 +187,9 @@ export function composeSonatina(seed: number = randomSeed()): Composition {
 					kind: "tone",
 					midi: violinMidi,
 					time: index * 4 + slot,
-					velocity: violinVelocity(plan.swell, slot),
+					velocity: clampVelocity(
+						violinVelocity(plan.swell, slot) * violinLift,
+					),
 					voice: "lead",
 				});
 			}
@@ -183,7 +200,7 @@ export function composeSonatina(seed: number = randomSeed()): Composition {
 				kind: "tone",
 				midi: arrival,
 				time: index * 4 + 2,
-				velocity: VIOLIN_ARRIVAL_VELOCITY,
+				velocity: clampVelocity(VIOLIN_ARRIVAL_VELOCITY * violinLift),
 				voice: "lead",
 			});
 		}
@@ -196,7 +213,7 @@ export function composeSonatina(seed: number = randomSeed()): Composition {
 				kind: "tone",
 				midi: chord.voicing[voice] as number,
 				time: index * 4 + slot * 0.5,
-				velocity: pianoVelocity(plan.swell, slot),
+				velocity: clampVelocity(pianoVelocity(plan.swell, slot) * pianoLift),
 				voice: "bass",
 			});
 		}

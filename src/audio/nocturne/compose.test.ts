@@ -281,4 +281,31 @@ describe("nocturne composer", () => {
 				),
 		).toBe(true);
 	});
+
+	test("hands sit in idiom ranges with per-piece lift variance", () => {
+		const gaps = SEEDS.slice(0, 20).map((seed) => {
+			const { events } = composeNocturne(seed);
+			const bass = events.flatMap((event) =>
+				event.kind === "tone" && event.voice === "bass" ? [event.velocity] : [],
+			);
+			const lead = events.flatMap((event) =>
+				event.kind === "tone" && event.voice === "lead" ? [event.velocity] : [],
+			);
+			// One piano sampler: hands separate by velocity only.
+			expect(Math.min(...bass)).toBeGreaterThanOrEqual(0.23);
+			expect(Math.max(...bass)).toBeLessThanOrEqual(0.4);
+			expect(Math.min(...lead)).toBeGreaterThanOrEqual(0.48);
+			expect(Math.max(...lead)).toBeLessThanOrEqual(0.77);
+			expect(Math.min(...lead)).toBeGreaterThan(Math.max(...bass));
+			const avg = (values: number[]): number =>
+				values.reduce((sum, value) => sum + value, 0) / values.length;
+			// Downbeat vs inner vs cantabile targets (0.36 / 0.26-0.28 / 0.60-0.64):
+			// average bass sits under average lead by several dB.
+			const gap = 20 * Math.log10(avg(bass) / avg(lead));
+			expect(gap).toBeGreaterThanOrEqual(-8.5);
+			expect(gap).toBeLessThanOrEqual(-3);
+			return gap;
+		});
+		expect(Math.max(...gaps) - Math.min(...gaps)).toBeGreaterThan(0.2);
+	});
 });

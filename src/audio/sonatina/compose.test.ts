@@ -72,12 +72,12 @@ describe("sonatina phrasing", () => {
 				}
 				if (event.voice === "lead") {
 					expect(event.velocity).toBeGreaterThanOrEqual(0.5);
-					expect(event.velocity).toBeLessThanOrEqual(0.75);
+					expect(event.velocity).toBeLessThanOrEqual(0.8);
 					expect(event.duration).toBeGreaterThanOrEqual(0.9);
 					expect(event.duration).toBeLessThanOrEqual(4);
 				} else {
-					expect(event.velocity).toBeGreaterThanOrEqual(0.3);
-					expect(event.velocity).toBeLessThanOrEqual(0.5);
+					expect(event.velocity).toBeGreaterThanOrEqual(0.35);
+					expect(event.velocity).toBeLessThanOrEqual(0.65);
 					expect(event.duration).toBeLessThanOrEqual(0.4);
 				}
 			}
@@ -130,10 +130,15 @@ describe("sonatina phrasing", () => {
 			const leadVel = events.flatMap((event) =>
 				event.kind === "tone" && event.voice === "lead" ? [event.velocity] : [],
 			);
+			// Effective loudness: violin (-6) vs piano (-10-2 trim).
 			const bassVel = events.flatMap((event) =>
 				event.kind === "tone" && event.voice === "bass" ? [event.velocity] : [],
 			);
-			expect(Math.max(...bassVel)).toBeLessThan(Math.min(...leadVel));
+			const avg = (values: number[]): number =>
+				values.reduce((sum, value) => sum + value, 0) / values.length;
+			const gap = -6 + 20 * Math.log10(avg(bassVel) / avg(leadVel));
+			expect(gap).toBeGreaterThanOrEqual(-8.5);
+			expect(gap).toBeLessThanOrEqual(-5.5);
 			const lead = events
 				.flatMap((event) =>
 					event.kind === "tone" && event.voice === "lead"
@@ -157,4 +162,20 @@ describe("sonatina phrasing", () => {
 			expect(beats - hold.time).toBeGreaterThanOrEqual(4);
 		},
 	);
+
+	test("per-piece lifts vary the balance across seeds", () => {
+		const gaps = [0, 1, 2, 3, 4, 5, 6, 7].map((seed) => {
+			const { events } = composeSonatina(seed);
+			const lead = events.flatMap((event) =>
+				event.kind === "tone" && event.voice === "lead" ? [event.velocity] : [],
+			);
+			const bass = events.flatMap((event) =>
+				event.kind === "tone" && event.voice === "bass" ? [event.velocity] : [],
+			);
+			const avg = (values: number[]): number =>
+				values.reduce((sum, value) => sum + value, 0) / values.length;
+			return -6 + 20 * Math.log10(avg(bass) / avg(lead));
+		});
+		expect(Math.max(...gaps) - Math.min(...gaps)).toBeGreaterThan(0.2);
+	});
 });

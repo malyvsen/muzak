@@ -497,4 +497,34 @@ describe("generative ambient piece", () => {
 			expectDispatchedInOrder(seen);
 		}
 	});
+
+	test("droplets sit above pads with per-piece lift variance", () => {
+		const gaps = ambientPieces().map((piece) => {
+			const effective = piece.events.flatMap((event) => {
+				if (event.kind !== "tone") {
+					return [];
+				}
+				if (event.voice === "lead") {
+					// Droplets through piano (-10).
+					return [{ gap: true, level: -10 + 20 * Math.log10(event.velocity) }];
+				}
+				// Pads: low to cello (-8), high to violin (-6), mid to wash (-9).
+				const base = event.midi <= 60 ? -8 : event.midi >= 72 ? -6 : -9;
+				return [{ gap: false, level: base + 20 * Math.log10(event.velocity) }];
+			});
+			const avg = (values: number[]): number =>
+				values.reduce((sum, value) => sum + value, 0) / values.length;
+			const lead = avg(
+				effective.filter((entry) => entry.gap).map((entry) => entry.level),
+			);
+			const pad = avg(
+				effective.filter((entry) => !entry.gap).map((entry) => entry.level),
+			);
+			const gap = lead - pad;
+			expect(gap).toBeGreaterThanOrEqual(0.5);
+			expect(gap).toBeLessThanOrEqual(5);
+			return gap;
+		});
+		expect(Math.max(...gaps) - Math.min(...gaps)).toBeGreaterThan(0.2);
+	});
 });

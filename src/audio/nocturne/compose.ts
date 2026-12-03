@@ -46,6 +46,9 @@ export function rubatoOffset(bar: number, totalBars: number): number {
 export function composeNocturne(seed: number = randomSeed()): NocturneResult {
 	const random = createRandomSource(seed);
 	const key = pickFrom(random, KEYS);
+	// Per-piece balance: hands separate by velocity on one piano sampler.
+	const bassLift = 0.95 + random() * 0.1;
+	const leadLift = 0.95 + random() * 0.1;
 	const tempo =
 		NOCTURNE_TEMPO_MIN +
 		Math.floor(random() * (NOCTURNE_TEMPO_MAX - NOCTURNE_TEMPO_MIN + 1));
@@ -69,10 +72,11 @@ export function composeNocturne(seed: number = randomSeed()): NocturneResult {
 	const totalBars = aBars + bBars + aPrimeBars + tagBars;
 	const beats = totalBars * 4;
 	const events: MusicEvent[] = [];
-	renderLeftHand(events, progression, totalBars);
+	renderLeftHand(events, progression, totalBars, bassLift);
 	renderCantabile(events, key, progression, random, {
 		aBars,
 		bBars,
+		leadLift,
 		tagBars,
 		totalBars,
 	});
@@ -90,6 +94,7 @@ function renderLeftHand(
 	events: MusicEvent[],
 	progression: readonly NocturneChord[],
 	totalBars: number,
+	bassLift: number,
 ): void {
 	for (const [bar, chord] of progression.entries()) {
 		const offset = rubatoOffset(bar, totalBars);
@@ -105,7 +110,7 @@ function renderLeftHand(
 					kind: "tone",
 					midi: chord.bassMidi,
 					time,
-					velocity: 0.4,
+					velocity: clampVelocity(0.36 * bassLift),
 					voice: "bass",
 				});
 			} else {
@@ -115,7 +120,7 @@ function renderLeftHand(
 					kind: "tone",
 					midi,
 					time,
-					velocity: beatStart ? 0.34 : 0.3,
+					velocity: clampVelocity((beatStart ? 0.28 : 0.26) * bassLift),
 					voice: "bass",
 				});
 			}
@@ -131,6 +136,7 @@ function renderCantabile(
 	sections: {
 		aBars: number;
 		bBars: number;
+		leadLift: number;
 		tagBars: number;
 		totalBars: number;
 	},
@@ -212,7 +218,10 @@ function renderCantabile(
 			kind: "tone",
 			midi,
 			time: bar * 4 + offset,
-			velocity: bar === tagEnd ? 0.62 : archVelocity(bar, 0.58, 0.07),
+			velocity: clampVelocity(
+				(bar === tagEnd ? 0.64 : archVelocity(bar, 0.62, 0.07)) *
+					sections.leadLift,
+			),
 			voice: "lead",
 		});
 		if (!breath && bar < tagStart) {
@@ -223,7 +232,9 @@ function renderCantabile(
 				kind: "tone",
 				midi: passing,
 				time: bar * 4 + 2 + offset,
-				velocity: archVelocity(bar, 0.52, 0.05),
+				velocity: clampVelocity(
+					archVelocity(bar, 0.56, 0.05) * sections.leadLift,
+				),
 				voice: "lead",
 			});
 		}
@@ -237,13 +248,21 @@ function renderCantabile(
 		const offset = rubatoOffset(bar, sections.totalBars);
 		const choice = random();
 		if (choice < 0.3) {
-			ornamentTurn(events, key, bar, offset, midi);
+			ornamentTurn(events, key, bar, offset, midi, sections.leadLift);
 		} else if (choice < 0.6) {
-			ornamentMordent(events, key, bar, offset, midi);
+			ornamentMordent(events, key, bar, offset, midi, sections.leadLift);
 		} else if (choice < 0.8) {
-			ornamentFioritura(events, key, bar, offset, midi, next);
+			ornamentFioritura(
+				events,
+				key,
+				bar,
+				offset,
+				midi,
+				next,
+				sections.leadLift,
+			);
 		} else {
-			ornamentAppoggiatura(events, key, bar, next);
+			ornamentAppoggiatura(events, key, bar, next, sections.leadLift);
 		}
 	}
 }
@@ -254,6 +273,7 @@ function ornamentTurn(
 	bar: number,
 	offset: number,
 	main: number,
+	leadLift: number,
 ): void {
 	const upper = diatonicNeighbor(key, main, 1);
 	const lower = diatonicNeighbor(key, main, -1);
@@ -266,7 +286,7 @@ function ornamentTurn(
 			kind: "tone",
 			midi,
 			time: base + (times[index] as number),
-			velocity: 0.5,
+			velocity: clampVelocity(0.54 * leadLift),
 			voice: "lead",
 		});
 	}
@@ -278,6 +298,7 @@ function ornamentMordent(
 	bar: number,
 	offset: number,
 	main: number,
+	leadLift: number,
 ): void {
 	const upper = diatonicNeighbor(key, main, 1);
 	const base = bar * 4 + offset;
@@ -289,7 +310,7 @@ function ornamentMordent(
 			kind: "tone",
 			midi,
 			time: base + (times[index] as number),
-			velocity: 0.5,
+			velocity: clampVelocity(0.54 * leadLift),
 			voice: "lead",
 		});
 	}
@@ -302,6 +323,7 @@ function ornamentFioritura(
 	offset: number,
 	from: number,
 	toward: number,
+	leadLift: number,
 ): void {
 	// Step from the current structural pitch toward the next one, stopping
 	// at the diatonic neighbor before it, so the run always resolves
@@ -332,7 +354,7 @@ function ornamentFioritura(
 			kind: "tone",
 			midi,
 			time: base + 0.15 * (index + 1),
-			velocity: 0.5,
+			velocity: clampVelocity(0.54 * leadLift),
 			voice: "lead",
 		});
 	}
@@ -343,6 +365,7 @@ function ornamentAppoggiatura(
 	key: NocturneKey,
 	bar: number,
 	next: number,
+	leadLift: number,
 ): void {
 	const grace = diatonicNeighbor(key, next, 1);
 	// Anchor to the integer downbeat so the grace never crosses into the
@@ -353,7 +376,11 @@ function ornamentAppoggiatura(
 		kind: "tone",
 		midi: grace,
 		time,
-		velocity: 0.52,
+		velocity: clampVelocity(0.56 * leadLift),
 		voice: "lead",
 	});
+}
+
+function clampVelocity(velocity: number): number {
+	return Math.min(1, Math.max(0.01, velocity));
 }

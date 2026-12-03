@@ -41,6 +41,13 @@ export function composeAmbientPiece(seed: number = randomSeed()): Composition {
 	const paletteStep = pick(rng, PALETTES);
 	rng = paletteStep.rng;
 	const palette = paletteStep.value;
+	// Per-piece balance: droplets sing over pads, consecutive pieces differ.
+	const padLiftStep = nextFloatBetween(rng, 0.95, 1.05);
+	rng = padLiftStep.rng;
+	const padLift = padLiftStep.value;
+	const leadLiftStep = nextFloatBetween(rng, 0.95, 1.05);
+	rng = leadLiftStep.rng;
+	const leadLift = leadLiftStep.value;
 	const breathStep = nextFloatBetween(rng, 2, 8);
 	rng = breathStep.rng;
 	const breathBeats = Math.max(2, Math.round((breathStep.value * tempo) / 60));
@@ -63,26 +70,26 @@ export function composeAmbientPiece(seed: number = randomSeed()): Composition {
 		rng = bassStep.rng;
 		bass = bassStep.value;
 		const padDuration = phrase.len + (final ? breathBeats : 1);
-		const padStep = nextFloatBetween(rng, 0.1, 0.14);
+		const padStep = nextFloatBetween(rng, 0.12, 0.16);
 		rng = padStep.rng;
 		events.push({
 			duration: padDuration,
 			kind: "tone",
 			midi: bass,
 			time: cursor,
-			velocity: padStep.value * arc,
+			velocity: clampVelocity(padStep.value * arc * padLift),
 			voice: "pad",
 		});
 		if (palette === "strings") {
 			if (bass + 7 <= LOW_BAND.high) {
-				const fifthStep = nextFloatBetween(rng, 0.1, 0.14);
+				const fifthStep = nextFloatBetween(rng, 0.12, 0.16);
 				rng = fifthStep.rng;
 				events.push({
 					duration: padDuration,
 					kind: "tone",
 					midi: bass + 7,
 					time: cursor,
-					velocity: fifthStep.value * arc,
+					velocity: clampVelocity(fifthStep.value * arc * padLift),
 					voice: "pad",
 				});
 			}
@@ -95,6 +102,7 @@ export function composeAmbientPiece(seed: number = randomSeed()): Composition {
 				padDuration,
 				arc,
 				HIGH_BAND,
+				padLift,
 			);
 			rng = upperStep.rng;
 			upper = upperStep.value;
@@ -108,6 +116,7 @@ export function composeAmbientPiece(seed: number = randomSeed()): Composition {
 				padDuration,
 				arc,
 				MID_BAND,
+				padLift,
 			);
 			rng = upperStep.rng;
 			upper = upperStep.value;
@@ -122,6 +131,7 @@ export function composeAmbientPiece(seed: number = randomSeed()): Composition {
 			index === 0 ? 0.22 : final ? 0.18 : 0.4,
 			arc,
 			droplet,
+			leadLift,
 		);
 		rng = dropletStep.rng;
 		droplet = dropletStep.value;
@@ -236,6 +246,7 @@ function pushUpper(
 	duration: number,
 	arc: number,
 	band: { high: number; low: number },
+	padLift: number,
 ): { rng: Rng; value: readonly number[] } {
 	let rng = initial;
 	const candidates = bandPitches(chord, band.low, band.high);
@@ -262,14 +273,17 @@ function pushUpper(
 		secondPitch = step.value;
 	}
 	for (const midi of [firstPitch, secondPitch]) {
-		const velocityStep = nextFloatBetween(rng, 0.12, 0.2);
+		// Mid-band wash runs through a soft sine (-9): voice it slightly
+		// louder than strings so pads sit together under droplets.
+		const [lo, hi] = band.high <= 71 ? [0.15, 0.24] : [0.12, 0.2];
+		const velocityStep = nextFloatBetween(rng, lo, hi);
 		rng = velocityStep.rng;
 		events.push({
 			duration,
 			kind: "tone",
 			midi,
 			time,
-			velocity: velocityStep.value * arc,
+			velocity: clampVelocity(velocityStep.value * arc * padLift),
 			voice: "pad",
 		});
 	}
@@ -288,6 +302,7 @@ function pushDroplets(
 	density: number,
 	arc: number,
 	previous: number | null,
+	leadLift: number,
 ): { rng: Rng; value: number | null } {
 	let rng = initial;
 	const lastSlot = start + len - (final ? 2 : 1);
@@ -323,14 +338,14 @@ function pushDroplets(
 		}
 		const durationStep = nextInt(rng, 1, 4);
 		rng = durationStep.rng;
-		const velocityStep = nextFloatBetween(rng, 0.16, 0.3);
+		const velocityStep = nextFloatBetween(rng, 0.19, 0.33);
 		rng = velocityStep.rng;
 		events.push({
 			duration: durationStep.value,
 			kind: "tone",
 			midi: droplet,
 			time,
-			velocity: velocityStep.value * arc,
+			velocity: clampVelocity(velocityStep.value * arc * leadLift),
 			voice: "lead",
 		});
 		count += 1;
@@ -353,4 +368,8 @@ function resolveLead(events: MusicEvent[], tonicPc: number, initial: Rng): Rng {
 	last.midi = resolved.value;
 	last.velocity = Math.max(0.05, last.velocity * 0.8);
 	return resolved.rng;
+}
+
+function clampVelocity(velocity: number): number {
+	return Math.min(1, Math.max(0.01, velocity));
 }
