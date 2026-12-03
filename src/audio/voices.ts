@@ -52,7 +52,7 @@ export function buildSonatina(
 	samplers: { piano: Tone.Sampler; violin: Tone.Sampler },
 ): VoiceSet {
 	const { piano, violin } = samplers;
-	const disposeTrim = attachPianoTrim(piano, ctx, -5);
+	const disposeTrim = attachPianoTrim(piano, ctx, -2);
 	const disposeViolin = connectSampler(violin, ctx, { verb: true });
 	const bassMono = monoVoice("bass");
 	return {
@@ -85,9 +85,9 @@ export function buildJazz(
 	// clap, feathered kick on kick. Per-kind mono guards keep simultaneous
 	// drum kinds from tripping start-time asserts.
 	const groove = createGroove(ctx, {
-		clap: -20,
-		hat: -26,
-		kick: -14,
+		clap: -18,
+		hat: -20,
+		kick: -16,
 	});
 	const bassMono = monoVoice("bass");
 	const trumpetMono = monoVoice("trumpet");
@@ -121,14 +121,14 @@ export function buildPop(
 	samplers: { cello: Tone.Sampler; piano: Tone.Sampler; violin: Tone.Sampler },
 ): VoiceSet {
 	const { cello, piano, violin } = samplers;
-	const disposeTrim = attachPianoTrim(piano, ctx, -5);
+	const disposeTrim = attachPianoTrim(piano, ctx, -3);
 	const disposeCello = connectSampler(cello, ctx, { verb: false });
 	const disposeViolin = connectSampler(violin, ctx, { verb: true });
 	// Soft electronic groove under the classical voices, quieter than techno.
 	const groove = createGroove(ctx, {
-		clap: -18,
-		hat: -24,
-		kick: -12,
+		clap: -15,
+		hat: -19,
+		kick: -10,
 	});
 	const bassMono = monoVoice("bass");
 	return {
@@ -174,7 +174,7 @@ export function buildAmbient(
 	const wash = new Tone.PolySynth(Tone.Synth, {
 		envelope: { attack: 1.5, decay: 1.5, sustain: 0.8, release: 4 },
 		oscillator: { type: "sine" },
-		volume: -14,
+		volume: -9,
 	});
 	connectBoth(wash, ctx);
 	return {
@@ -222,19 +222,19 @@ export function buildTechno(
 		filter: { Q: 4, rolloff: -24, type: "lowpass" },
 		filterEnvelope: { attack: 0.005, decay: 0.1, sustain: 0.3, release: 0.2 },
 		oscillator: { type: "sawtooth" },
-		volume: -12,
+		volume: -10,
 	});
 	// Stabs are three-note chords sharing one time; a monophonic Synth would
 	// throw its strictly-greater start-time assert on the second note.
 	const stab = new Tone.PolySynth(Tone.Synth, {
 		envelope: { attack: 0.005, decay: 0.12, sustain: 0, release: 0.1 },
 		oscillator: { type: "square" },
-		volume: -14,
+		volume: -12,
 	});
 	const groove = createGroove(ctx, {
-		clap: -14,
-		hat: -20,
-		kick: -8,
+		clap: -13,
+		hat: -16,
+		kick: -6,
 	});
 	bass.connect(ctx.out);
 	connectBoth(stab, ctx);

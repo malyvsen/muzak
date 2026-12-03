@@ -200,7 +200,7 @@ describe("voice builders", () => {
 		}
 	});
 
-	test("sonatina accompaniment plays 5 dB under the violin lead", () => {
+	test("sonatina accompaniment plays 2 dB under the violin lead", () => {
 		buildSonatina(ctx, {
 			piano: toSampler(pianoSampler),
 			violin: toSampler(violinSampler),
@@ -208,7 +208,67 @@ describe("voice builders", () => {
 		const trims = nodesOf(toneFakes.nodes, "Gain").map(
 			(node) => node.gain.value,
 		);
-		expect(trims).toContainEqual(expect.closeTo(10 ** (-5 / 20), 5));
+		expect(trims).toContainEqual(expect.closeTo(10 ** (-2 / 20), 5));
+	});
+
+	test("pop accompaniment plays 3 dB under the violin lead", () => {
+		buildPop(ctx, {
+			cello: toSampler(celloSampler),
+			piano: toSampler(pianoSampler),
+			violin: toSampler(violinSampler),
+		});
+		const trims = nodesOf(toneFakes.nodes, "Gain").map(
+			(node) => node.gain.value,
+		);
+		expect(trims).toContainEqual(expect.closeTo(10 ** (-3 / 20), 5));
+	});
+
+	test("fixed playback baselines leave velocity headroom", () => {
+		const freshVolumes = (start: number, kind: string, arg: number): number[] =>
+			toneFakes.nodes
+				.slice(start)
+				.filter((node) => node.kind === kind)
+				.map((node) => (node.args[arg] as { volume: number }).volume);
+
+		let start = toneFakes.nodes.length;
+		buildJazz(ctx, {
+			bass: toSampler(bassSampler),
+			piano: toSampler(pianoSampler),
+			trumpet: toSampler(trumpetSampler),
+		});
+		expect(freshVolumes(start, "MembraneSynth", 0)).toEqual([-16]);
+		// Two NoiseSynths: hat first, clap second.
+		expect(freshVolumes(start, "NoiseSynth", 0)).toEqual([-20, -18]);
+
+		start = toneFakes.nodes.length;
+		buildPop(ctx, {
+			cello: toSampler(celloSampler),
+			piano: toSampler(pianoSampler),
+			violin: toSampler(violinSampler),
+		});
+		expect(freshVolumes(start, "NoiseSynth", 0)).toEqual([-19, -15]);
+		expect(freshVolumes(start, "MembraneSynth", 0)).toEqual([-10]);
+
+		start = toneFakes.nodes.length;
+		buildTechno(ctx, {
+			bass: toSampler(bassSampler),
+			cello: toSampler(celloSampler),
+			piano: toSampler(pianoSampler),
+			trumpet: toSampler(trumpetSampler),
+			violin: toSampler(violinSampler),
+		});
+		expect(freshVolumes(start, "MonoSynth", 0)).toEqual([-10]);
+		expect(freshVolumes(start, "PolySynth", 1)).toEqual([-12]);
+		expect(freshVolumes(start, "MembraneSynth", 0)).toEqual([-6]);
+		expect(freshVolumes(start, "NoiseSynth", 0)).toEqual([-16, -13]);
+
+		start = toneFakes.nodes.length;
+		buildAmbient(ctx, {
+			cello: toSampler(celloSampler),
+			piano: toSampler(pianoSampler),
+			violin: toSampler(violinSampler),
+		});
+		expect(freshVolumes(start, "PolySynth", 1)).toEqual([-9]);
 	});
 
 	test("jazz bass, comp, and horn each reach their own sampler", () => {
