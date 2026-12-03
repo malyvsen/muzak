@@ -1225,58 +1225,88 @@ describe("endless sonatina", () => {
 	}
 
 	test("chains fresh pieces across boundaries without restarting", async () => {
-		const engine = await startEngine("sonatina");
-		expect(toneFakes.transport.start).toHaveBeenCalledTimes(1);
-		const tick = loopCallback();
 		const first = composeSonatina(SONATINA_DEFAULT_SEED);
 		const second = composeSonatina(SONATINA_DEFAULT_SEED + 1);
 		expect(second.events).not.toEqual(first.events);
+		const originalForGenre = compositionsModule.compositionForGenre;
+		let calls = 0;
+		const spy = vi
+			.spyOn(compositionsModule, "compositionForGenre")
+			.mockImplementation((id: GenreId) => {
+				if (id !== "sonatina") {
+					return originalForGenre(id);
+				}
+				calls += 1;
+				return calls <= 1 ? first : second;
+			});
+		try {
+			const engine = await startEngine("sonatina");
+			expect(toneFakes.transport.start).toHaveBeenCalledTimes(1);
+			const tick = loopCallback();
 
-		let time = 1000;
-		const pianoBefore = pianoSampler.triggerAttackRelease.mock.calls.length;
-		const violinBefore = violinSampler.triggerAttackRelease.mock.calls.length;
-		time = tickPiece(tick, first.beats, 60 / first.tempo, time);
-		const firstCounts = sonatinaCounts(first);
-		expect(
-			pianoSampler.triggerAttackRelease.mock.calls.length - pianoBefore,
-		).toBe(firstCounts.bass);
-		expect(
-			violinSampler.triggerAttackRelease.mock.calls.length - violinBefore,
-		).toBe(firstCounts.lead);
+			let time = 1000;
+			const pianoBefore = pianoSampler.triggerAttackRelease.mock.calls.length;
+			const violinBefore = violinSampler.triggerAttackRelease.mock.calls.length;
+			time = tickPiece(tick, first.beats, 60 / first.tempo, time);
+			const firstCounts = sonatinaCounts(first);
+			expect(
+				pianoSampler.triggerAttackRelease.mock.calls.length - pianoBefore,
+			).toBe(firstCounts.bass);
+			expect(
+				violinSampler.triggerAttackRelease.mock.calls.length - violinBefore,
+			).toBe(firstCounts.lead);
 
-		const pianoMid = pianoSampler.triggerAttackRelease.mock.calls.length;
-		const violinMid = violinSampler.triggerAttackRelease.mock.calls.length;
-		time = tickPiece(tick, second.beats, 60 / second.tempo, time);
-		const secondCounts = sonatinaCounts(second);
-		expect(pianoSampler.triggerAttackRelease.mock.calls.length - pianoMid).toBe(
-			secondCounts.bass,
-		);
-		expect(
-			violinSampler.triggerAttackRelease.mock.calls.length - violinMid,
-		).toBe(secondCounts.lead);
+			const pianoMid = pianoSampler.triggerAttackRelease.mock.calls.length;
+			const violinMid = violinSampler.triggerAttackRelease.mock.calls.length;
+			time = tickPiece(tick, second.beats, 60 / second.tempo, time);
+			const secondCounts = sonatinaCounts(second);
+			expect(
+				pianoSampler.triggerAttackRelease.mock.calls.length - pianoMid,
+			).toBe(secondCounts.bass);
+			expect(
+				violinSampler.triggerAttackRelease.mock.calls.length - violinMid,
+			).toBe(secondCounts.lead);
 
-		expect(toneFakes.transport.start).toHaveBeenCalledTimes(1);
-		expect(liveLoops()).toHaveLength(1);
-		expect(time).toBeGreaterThan(1000);
-		engine.stop();
+			expect(toneFakes.transport.start).toHaveBeenCalledTimes(1);
+			expect(liveLoops()).toHaveLength(1);
+			expect(time).toBeGreaterThan(1000);
+			engine.stop();
+		} finally {
+			spy.mockRestore();
+		}
 	});
 
 	test("keeps dispatch times non-decreasing across the seam", async () => {
-		const engine = await startEngine("sonatina");
-		const tick = loopCallback();
 		const first = composeSonatina(SONATINA_DEFAULT_SEED);
 		const second = composeSonatina(SONATINA_DEFAULT_SEED + 1);
-		let time = 1000;
-		time = tickPiece(tick, first.beats, 60 / first.tempo, time);
-		time = tickPiece(tick, second.beats, 60 / second.tempo, time);
-		expect(time).toBeGreaterThan(1000);
-		for (const times of [
-			samplerTimes(pianoSampler),
-			samplerTimes(violinSampler),
-		]) {
-			expect(times.length).toBeGreaterThan(0);
-			expect(times).toEqual([...times].sort((a, b) => a - b));
+		const originalForGenre = compositionsModule.compositionForGenre;
+		let calls = 0;
+		const spy = vi
+			.spyOn(compositionsModule, "compositionForGenre")
+			.mockImplementation((id: GenreId) => {
+				if (id !== "sonatina") {
+					return originalForGenre(id);
+				}
+				calls += 1;
+				return calls <= 1 ? first : second;
+			});
+		try {
+			const engine = await startEngine("sonatina");
+			const tick = loopCallback();
+			let time = 1000;
+			time = tickPiece(tick, first.beats, 60 / first.tempo, time);
+			time = tickPiece(tick, second.beats, 60 / second.tempo, time);
+			expect(time).toBeGreaterThan(1000);
+			for (const times of [
+				samplerTimes(pianoSampler),
+				samplerTimes(violinSampler),
+			]) {
+				expect(times.length).toBeGreaterThan(0);
+				expect(times).toEqual([...times].sort((a, b) => a - b));
+			}
+			engine.stop();
+		} finally {
+			spy.mockRestore();
 		}
-		engine.stop();
 	});
 });

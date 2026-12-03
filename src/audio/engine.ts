@@ -8,7 +8,6 @@ import {
 import { type Genre, type GenreId, genreById } from "./genres";
 import { ensureAllSamplers, ensureSampler } from "./samplerCache";
 import type { SampleInstrument } from "./samples";
-import { composeSonatina, SONATINA_DEFAULT_SEED } from "./sonatina/compose";
 import {
 	buildAmbient,
 	buildJazz,
@@ -142,7 +141,6 @@ export class Engine {
 	private playing = false;
 	private retired: RetiredVoices[] = [];
 	private reverb: Tone.Reverb | null = null;
-	private sonatinaSeed = SONATINA_DEFAULT_SEED;
 	private transportRunning = false;
 	private volume = 70;
 
@@ -279,10 +277,7 @@ export class Engine {
 		if (master === null || reverb === null) {
 			throw new Error("Audio graph not ready");
 		}
-		const first: Composition =
-			genre.id === "sonatina"
-				? this.nextSonatina()
-				: compositionForGenre(genre.id);
+		const first: Composition = compositionForGenre(genre.id);
 		const spb = 60 / first.tempo;
 		const out = new Tone.Gain(1);
 		const verb = new Tone.Gain(1);
@@ -307,12 +302,7 @@ export class Engine {
 			);
 		}
 		if (setup.chain !== undefined) {
-			// Sonatina owns its seed counter so consecutive pieces differ;
-			// the rest compose fresh on demand.
-			const composeNext =
-				genre.id === "sonatina"
-					? () => this.nextSonatina()
-					: () => compositionForGenre(genre.id);
+			const composeNext = () => compositionForGenre(genre.id);
 			return this.prepareChainedLoop(
 				ctx,
 				voices,
@@ -415,14 +405,6 @@ export class Engine {
 			verb,
 			voices,
 		};
-	}
-
-	// The endless-sonatina counter: every installed piece and every wrap
-	// composes the next seed synchronously, so scheduling never awaits.
-	private nextSonatina(): Composition {
-		const piece = composeSonatina(this.sonatinaSeed);
-		this.sonatinaSeed += 1;
-		return piece;
 	}
 
 	private installPrepared(prepared: PreparedGenre): void {
