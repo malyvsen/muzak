@@ -10,7 +10,6 @@ import {
 	Engine,
 	RETIRED_TAIL_MS,
 	SWITCH_FADE_SECONDS,
-	TECHNO_GAP_BEATS,
 	volumeToDb,
 } from "./engine";
 import {
@@ -662,9 +661,9 @@ describe("Engine", () => {
 		expect(toneFakes.transport.stop).toHaveBeenCalled();
 	});
 
-	test("techno chains pieces with an audible gap and retuned BPM", async () => {
+	test("techno chains pieces with composed tail and retuned BPM", async () => {
 		const pieceA: Composition = {
-			beats: 4,
+			beats: 8,
 			events: [
 				{ kind: "kick", time: 0, velocity: 0.9 },
 				{ kind: "kick", time: 1, velocity: 0.9 },
@@ -712,7 +711,7 @@ describe("Engine", () => {
 			tempo: 128,
 		};
 		const pieceB: Composition = {
-			beats: 4,
+			beats: 8,
 			events: [
 				{ kind: "kick", time: 0, velocity: 0.9 },
 				{ kind: "kick", time: 1, velocity: 0.9 },
@@ -779,11 +778,6 @@ describe("Engine", () => {
 			const spbA = 60 / 128;
 			let time = 100;
 			for (let slice = 0; slice < pieceA.beats; slice += 1) {
-				tick(time);
-				time += spbA;
-			}
-			// Gap slices carry silence: tail rings plus a short breath.
-			for (let gap = 0; gap < TECHNO_GAP_BEATS; gap += 1) {
 				tick(time);
 				time += spbA;
 			}

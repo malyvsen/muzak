@@ -29,15 +29,10 @@ export const RETIRED_TAIL_MS = 500;
 // at build time.
 const SLICE_INTERVAL = "4n";
 
-// Techno plays one piece once through, then leaves silence for the reverb
-// tail plus a short breath before the next freshly composed piece starts.
-export const TECHNO_GAP_BEATS = 4;
-
 // One entry per genre: the samplers it needs, the builder that wires them,
 // and (for endless streams) how the next freshly composed piece is timed.
 // Adding a GenreId fails compilation until this table grows.
 interface ChainedLoopOptions {
-	gapBeats?: number;
 	lookaheadBeats?: number;
 }
 
@@ -106,7 +101,7 @@ const GENRE_VOICES: Record<GenreId, GenreVoices> = {
 				trumpet: samplers.trumpet,
 				violin: samplers.violin,
 			}),
-		chain: { gapBeats: TECHNO_GAP_BEATS },
+		chain: {},
 		samplers: ["bass", "cello", "piano", "trumpet", "violin"],
 	},
 };
@@ -347,9 +342,6 @@ export class Engine {
 	// composed once the current one is nearly out (a couple of beats early
 	// for jazz and pop, so the heavy compose stays off the barline tick; on
 	// the wrap otherwise) and the swap retunes to the new piece's tempo.
-	// Techno leaves a silent gap after each piece so the tail rings and a
-	// short breath lands before the next track: an audible ending rather
-	// than a seamless crossfade.
 	private prepareChainedLoop(
 		ctx: VoiceContext,
 		voices: VoiceSet,
@@ -357,7 +349,7 @@ export class Engine {
 		verb: Tone.Gain,
 		first: Composition,
 		composeNext: () => Composition,
-		{ gapBeats = 0, lookaheadBeats = 0 }: ChainedLoopOptions = {},
+		{ lookaheadBeats = 0 }: ChainedLoopOptions = {},
 	): PreparedGenre {
 		let current = first;
 		let next: Composition | null = lookaheadBeats > 0 ? composeNext() : null;
@@ -375,12 +367,12 @@ export class Engine {
 				);
 				dispatchEvents(voices, sliceEvents, cycleStartTime, currentSpb);
 			}
-			const remaining = current.beats + gapBeats - (slice + 1);
+			const remaining = current.beats - (slice + 1);
 			if (remaining <= lookaheadBeats && next === null) {
 				next = composeNext();
 			}
 			slice += 1;
-			if (slice >= current.beats + gapBeats) {
+			if (slice >= current.beats) {
 				if (next === null) {
 					next = composeNext();
 				}

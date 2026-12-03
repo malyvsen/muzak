@@ -5,6 +5,7 @@ import {
 	pickPalette,
 	pickRoot,
 	pickTempo,
+	TECHNO_TAIL_BEATS,
 	type TechnoPalette,
 	type TechnoSection,
 	type TechnoSectionName,
@@ -24,7 +25,9 @@ export function composeTechno(random: RandomSource = Math.random): TechnoPiece {
 	const palette = pickPalette(random);
 	const sections = buildSections(random);
 	const events = arrangeSections(sections, root, palette, random);
-	const beats = sections.reduce((sum, section) => sum + section.bars * 4, 0);
+	const beats =
+		sections.reduce((sum, section) => sum + section.bars * 4, 0) +
+		TECHNO_TAIL_BEATS;
 	return { beats, events: humanize(events, random), palette, root, tempo };
 }
 

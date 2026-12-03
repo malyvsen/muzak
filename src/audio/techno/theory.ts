@@ -67,8 +67,9 @@ export function pickPalette(random: RandomSource): TechnoPalette {
 }
 
 // Intro drums build in, one or two groove variants, a breakdown dropping
-// drums, a peak with everything, a stripped outro. Duration falls out of
-// the section picks: 28–64 bars.
+// drums, a peak with everything, a stripped outro, plus a composed tail so
+// the reverb rings and a short breath lands before the next track.
+// Duration falls out of the section picks: 28–64 bars plus the tail.
 export function buildSections(random: RandomSource): TechnoSection[] {
 	const sections: TechnoSection[] = [
 		{ bars: pickFrom(random, [4, 8]), name: "intro" },
@@ -85,6 +86,10 @@ export function buildSections(random: RandomSource): TechnoSection[] {
 	return sections;
 }
 
+// Trailing silence composed into the piece so the tail rings and a short
+// breath lands before the next freshly composed piece starts.
+export const TECHNO_TAIL_BEATS = 4;
+
 export function technoBeatsRange(): { max: number; min: number } {
-	return { max: 64 * 4, min: 28 * 4 };
+	return { max: 64 * 4 + TECHNO_TAIL_BEATS, min: 28 * 4 + TECHNO_TAIL_BEATS };
 }
