@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { createRandomSource } from "../rng";
+import { carolCharacter } from "./character";
 import {
 	CAROL_A_BARS_MAX,
 	CAROL_A_BARS_MIN,
@@ -10,17 +11,30 @@ import {
 	CAROL_TEMPO_MAX,
 	CAROL_TEMPO_MIN,
 	CAROLS,
+	type CarolId,
+	type CarolMotif,
 	carolBeatsRange,
 	modeOf,
 	motifHead,
 	motifTail,
-	OUTER_CHOICES,
-	PODHALE_CHOICES,
 	pickCarols,
 	resolveMotif,
-	TRIO_CHOICES,
 	transpose,
 } from "./theory";
+
+function characterDistance(aId: string, bId: string): number {
+	const a = carolCharacter(
+		(CAROLS as Record<string, CarolMotif>)[aId] as CarolMotif,
+	);
+	const b = carolCharacter(
+		(CAROLS as Record<string, CarolMotif>)[bId] as CarolMotif,
+	);
+	return (
+		Math.abs(a.density - b.density) +
+		Math.abs(a.stepwiseFraction - b.stepwiseFraction) +
+		Math.abs(a.grandeur - b.grandeur)
+	);
+}
 
 describe("carol theory", () => {
 	test("encodes the seven probed incipits verbatim", () => {
@@ -114,36 +128,76 @@ describe("carol theory", () => {
 		);
 	});
 
-	test("pickCarols pairs a lullaby Trio with a contrasting major outer", () => {
-		const seenTrio = new Set<string>();
-		const seenPodhale = new Set<string | null>();
-		for (let seed = 0; seed < 50; seed += 1) {
+	test("picks a uniform protagonist with a distinct contrast", () => {
+		const seenProtagonist = new Set<string>();
+		for (let seed = 0; seed < 200; seed += 1) {
 			const selection = pickCarols(createRandomSource(seed));
-			expect(TRIO_CHOICES).toContain(selection.trio);
-			expect(OUTER_CHOICES).toContain(selection.outer);
-			expect(modeOf(selection.outer)).toBe("major");
-			expect(selection.outer).not.toBe(selection.trio);
-			if (selection.podhale !== null) {
-				expect(PODHALE_CHOICES).toContain(selection.podhale);
-			}
-			seenTrio.add(selection.trio);
-			seenPodhale.add(selection.podhale);
+			expect(Object.keys(CAROLS)).toContain(selection.protagonist);
+			expect(Object.keys(CAROLS)).toContain(selection.contrast);
+			expect(Object.keys(CAROLS)).toContain(selection.repriseTail);
+			expect(selection.contrast).not.toBe(selection.protagonist);
+			seenProtagonist.add(selection.protagonist);
 		}
-		expect(seenTrio).toEqual(new Set(TRIO_CHOICES));
-		expect(seenPodhale.has(null)).toBe(true);
-		expect(seenPodhale.size).toBeGreaterThan(1);
+		expect(seenProtagonist).toEqual(new Set(Object.keys(CAROLS)));
+	});
+
+	test("favors complementary characters without hard partition", () => {
+		const distances: number[] = [];
+		const lulajzeContrasts = new Map<string, number>();
+		for (let seed = 0; seed < 300; seed += 1) {
+			const selection = pickCarols(createRandomSource(seed));
+			const distance = characterDistance(
+				selection.protagonist,
+				selection.contrast,
+			);
+			distances.push(distance);
+			if (selection.protagonist === "lulajze") {
+				lulajzeContrasts.set(
+					selection.contrast,
+					(lulajzeContrasts.get(selection.contrast) ?? 0) + 1,
+				);
+			}
+		}
+		// Both near and far pairings stay reachable: bias, not partition.
+		expect(Math.min(...distances)).toBeLessThan(0.5);
+		expect(Math.max(...distances)).toBeGreaterThan(1.0);
+		// A lullaby protagonist draws energetic/majestic contrast more often
+		// than its nearest lyrical neighbor, but still sees variety.
+		const hejCount = lulajzeContrasts.get("hejWDzien") ?? 0;
+		const cichaCount = lulajzeContrasts.get("cichaNoc") ?? 0;
+		expect(hejCount).toBeGreaterThan(cichaCount);
+		expect(lulajzeContrasts.size).toBeGreaterThan(2);
+	});
+
+	test("flows a synthetic eighth carol through selection with no table edit", () => {
+		const pool = CAROLS as unknown as Record<string, CarolMotif>;
+		const synthetic: CarolMotif = {
+			beatsPerNote: [2, 2, 2, 2],
+			id: "bogSieRodzi" as CarolId,
+			mode: "minor",
+			offsets: [-7, -5, -3, -7],
+			source: "synthetic long minor lullaby",
+		};
+		pool.syntheticTest = synthetic;
+		try {
+			const seen = new Set<string>();
+			for (let seed = 0; seed < 300; seed += 1) {
+				const selection = pickCarols(createRandomSource(seed));
+				expect(selection.contrast).not.toBe(selection.protagonist);
+				seen.add(selection.protagonist);
+				seen.add(selection.contrast);
+				seen.add(selection.repriseTail);
+			}
+			expect(seen.has("syntheticTest")).toBe(true);
+		} finally {
+			delete pool.syntheticTest;
+		}
 	});
 
 	test("is deterministic for the same seed", () => {
 		expect(pickCarols(createRandomSource(7))).toEqual(
 			pickCarols(createRandomSource(7)),
 		);
-	});
-
-	test("pools cover every carol exactly once", () => {
-		expect(
-			[...TRIO_CHOICES, ...OUTER_CHOICES, ...PODHALE_CHOICES].sort(),
-		).toEqual(Object.keys(CAROLS).sort());
 	});
 
 	test("storm tonics resolve to their relative majors", () => {

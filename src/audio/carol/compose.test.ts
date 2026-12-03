@@ -12,6 +12,7 @@ import {
 	CAROL_TEMPO_MAX,
 	CAROL_TEMPO_MIN,
 	CAROLS,
+	type CarolMotif,
 	carolBeatsRange,
 	motifTail,
 	resolveMotif,
@@ -43,17 +44,14 @@ function leadMidisIn(
 
 function trioMotifMidis(result: CarolResult): number[] {
 	return transpose(
-		CAROLS[result.selection.trio].offsets,
+		(CAROLS[result.selection.protagonist] as CarolMotif).offsets,
 		result.tonics.trioLead,
 	);
 }
 
 // Either Podhale dialect variant quotes the same carol tail.
 function tailQuoteCandidates(result: CarolResult): number[][] {
-	const base =
-		result.selection.podhale === null
-			? CAROLS[result.selection.trio]
-			: CAROLS[result.selection.podhale];
+	const base = CAROLS[result.selection.repriseTail] as CarolMotif;
 	return [false, true].map((sharp) => {
 		const tail = motifTail(resolveMotif(base.id, sharp), 8);
 		return transpose(tail.offsets, result.tonics.stormLead);

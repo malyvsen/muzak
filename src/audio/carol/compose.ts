@@ -103,11 +103,8 @@ export function composeCarol(seed: number = randomSeed()): CarolResult {
 	const tagStart = aPrimeStart + aBars;
 	const totalBars = tagStart + tagBars;
 	const events: MusicEvent[] = [];
-	const outerMotif = CAROLS[selection.outer];
-	const tailMotif =
-		selection.podhale === null
-			? CAROLS[selection.trio]
-			: resolveMotif(selection.podhale, sharpPodhale);
+	const outerMotif = CAROLS[selection.contrast] as CarolMotif;
+	const tailMotif = resolveMotif(selection.repriseTail, sharpPodhale);
 	renderStormBass(events, 0, aBars, tonics.stormBass, bassLift);
 	renderStormLead(
 		events,
@@ -121,7 +118,7 @@ export function composeCarol(seed: number = randomSeed()): CarolResult {
 	renderTrio(
 		events,
 		bStart,
-		CAROLS[selection.trio],
+		CAROLS[selection.protagonist] as CarolMotif,
 		tonics,
 		{ bassLift, leadLift },
 		random,

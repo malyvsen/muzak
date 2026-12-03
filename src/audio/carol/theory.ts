@@ -3,6 +3,7 @@
 // per seed. Sources normalized from spiewnik prints and letter-string
 // transcriptions; transpose by adding a constant to every offset.
 import { pickFrom, type RandomSource } from "../rng";
+import { carolCharacter } from "./character";
 
 export type CarolId =
 	| "bogSieRodzi"
@@ -118,19 +119,62 @@ export const CAROLS: Record<CarolId, CarolMotif> = {
 	przybiezeli,
 };
 
-// The pools are disjoint by construction: lullabies for the cantabile
-// middle, major pastorals for the turbulent outer, Podhale tunes for the
-// reprise tail. Contrast needs no filter because a Trio tune is never an
-// outer tune.
-export const TRIO_CHOICES: readonly CarolId[] = ["lulajze", "jezusMalusienki"];
+// One protagonist carries the piece: uniform over the catalog so adding a
+// carol means only adding its notes. Contrast partners favor complementary
+// characters (lullaby vs dance/fanfare) the way Chopin set the Lulajze-like
+// Trio against a storm, with a small uniform floor keeping every pairing
+// reachable.
+export interface CarolSelection {
+	contrast: CarolId;
+	protagonist: CarolId;
+	repriseTail: CarolId;
+}
 
-export const OUTER_CHOICES: readonly CarolId[] = [
-	"bogSieRodzi",
-	"przybiezeli",
-	"cichaNoc",
-];
+const CONTRAST_BETA = 2;
+const CONTRAST_FLOOR = 0.1;
 
-export const PODHALE_CHOICES: readonly CarolId[] = ["ojMaluski", "hejWDzien"];
+function characterDistance(aId: CarolId, bId: CarolId): number {
+	const a = carolCharacter(CAROLS[aId] as CarolMotif);
+	const b = carolCharacter(CAROLS[bId] as CarolMotif);
+	return (
+		Math.abs(a.density - b.density) +
+		Math.abs(a.stepwiseFraction - b.stepwiseFraction) +
+		Math.abs(a.grandeur - b.grandeur)
+	);
+}
+
+export function pickCarols(random: RandomSource): CarolSelection {
+	const ids = Object.keys(CAROLS) as CarolId[];
+	const protagonist = pickFrom(random, ids);
+	const candidates = ids.filter((id) => id !== protagonist);
+	const weights = candidates.map(
+		(id) =>
+			Math.exp(CONTRAST_BETA * characterDistance(protagonist, id)) +
+			CONTRAST_FLOOR,
+	);
+	const contrast = pickWeighted(random, candidates, weights);
+	const repriseTail = pickFrom(random, ids);
+	return { contrast, protagonist, repriseTail };
+}
+
+function pickWeighted<T>(
+	random: RandomSource,
+	items: readonly T[],
+	weights: readonly number[],
+): T {
+	let total = 0;
+	for (const weight of weights) {
+		total += weight;
+	}
+	let roll = random() * total;
+	for (let index = 0; index < items.length; index += 1) {
+		roll -= weights[index] as number;
+		if (roll <= 0) {
+			return items[index] as T;
+		}
+	}
+	return items[items.length - 1] as T;
+}
 
 export function transpose(
 	offsets: readonly number[],
@@ -210,19 +254,6 @@ export const CAROL_KEYS: readonly CarolKey[] = [
 	{ relativeMajorPc: 5, stormMinorPc: 2 },
 	{ relativeMajorPc: 9, stormMinorPc: 6 },
 ];
-
-export interface CarolSelection {
-	outer: CarolId;
-	podhale: CarolId | null;
-	trio: CarolId;
-}
-
-export function pickCarols(random: RandomSource): CarolSelection {
-	const trio = pickFrom(random, TRIO_CHOICES);
-	const outer = pickFrom(random, OUTER_CHOICES);
-	const podhale = random() < 0.5 ? pickFrom(random, PODHALE_CHOICES) : null;
-	return { outer, podhale, trio };
-}
 
 // Single-tempo emulation of two tempi: storm figuration is 16th-note
 // churn at the same BPM where the Trio sings in half/whole notes.
