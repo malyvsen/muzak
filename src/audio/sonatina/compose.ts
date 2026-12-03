@@ -1,11 +1,11 @@
 import type { Composition, MusicEvent } from "../compositions";
-import { genreById } from "../genres";
 import { SAMPLE_RANGES } from "../samples";
 import { createRng, nextFloat, nextInt, pick, type Rng } from "./rng";
 import {
 	clampViolin,
 	diatonicTriadForTonic,
 	majorScaleForTonic,
+	pickTempo,
 	SONATINA_KEYS,
 	type TriadQuality,
 	tonicPitchClass,
@@ -85,6 +85,9 @@ function pianoVelocity(swell: number, slot: number): number {
 
 export function composeSonatina(seed: number): Composition {
 	let rng = createRng(seed);
+	const tempoStep = pickTempo(rng);
+	rng = tempoStep.rng;
+	const tempo = tempoStep.value;
 	const keyStep = pick(rng, SONATINA_KEYS);
 	rng = keyStep.rng;
 	const key = keyStep.value;
@@ -195,7 +198,7 @@ export function composeSonatina(seed: number): Composition {
 			});
 		}
 	}
-	return { beats: plans.length * 4, events, tempo: genreById("sonatina").bpm };
+	return { beats: plans.length * 4, events, tempo };
 }
 
 function buildForm(

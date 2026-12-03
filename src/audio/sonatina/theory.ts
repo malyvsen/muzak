@@ -1,4 +1,5 @@
 import { SAMPLE_RANGES } from "../samples";
+import { nextInt, type Rng } from "./rng";
 
 // Theory building blocks for the sonatina composer: the allowed major
 // keys, scale degrees, diatonic triads with inversions, and octave-preserving
@@ -8,6 +9,13 @@ export const SONATINA_KEYS = ["C", "G", "F", "D"] as const;
 export type SonatinaKey = (typeof SONATINA_KEYS)[number];
 
 export type TriadQuality = "major" | "minor" | "diminished";
+
+export const SONATINA_TEMPO_MIN = 100;
+export const SONATINA_TEMPO_MAX = 132;
+
+export function pickTempo(rng: Rng): { rng: Rng; value: number } {
+	return nextInt(rng, SONATINA_TEMPO_MIN, SONATINA_TEMPO_MAX + 1);
+}
 
 export interface Triad {
 	quality: TriadQuality;

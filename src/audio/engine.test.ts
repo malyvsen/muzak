@@ -30,6 +30,7 @@ import { NOCTURNE_TEMPO_MAX, NOCTURNE_TEMPO_MIN } from "./nocturne/theory";
 import type { SampleInstrument } from "./samples";
 import { composeSonatina, SONATINA_DEFAULT_SEED } from "./sonatina/compose";
 import { createRng } from "./sonatina/rng";
+import { SONATINA_TEMPO_MAX, SONATINA_TEMPO_MIN } from "./sonatina/theory";
 
 const toneFakes = vi.hoisted(() => ({
 	nodes: [] as FakeToneRecord[],
@@ -532,12 +533,14 @@ describe("Engine", () => {
 
 	test("overlapping genre switches install only the latest request", async () => {
 		const engine = await startEngine("sonatina");
-		expect(transportTempo()).toBe(genreById("sonatina").bpm);
+		expect(transportTempo()).toBeGreaterThanOrEqual(SONATINA_TEMPO_MIN);
+		expect(transportTempo()).toBeLessThanOrEqual(SONATINA_TEMPO_MAX);
 
 		const releaseLoad = deferSamplerLoads();
 		const jazzSwitch = engine.setGenre("jazz");
 		// The old loop stops synchronously: instant switch, no overlap.
-		expect(transportTempo()).toBe(genreById("sonatina").bpm);
+		expect(transportTempo()).toBeGreaterThanOrEqual(SONATINA_TEMPO_MIN);
+		expect(transportTempo()).toBeLessThanOrEqual(SONATINA_TEMPO_MAX);
 		expect(loops()).toHaveLength(1);
 		expect(loops()[0]?.stop).toHaveBeenCalled();
 		expect(loops()[0]?.dispose).toHaveBeenCalled();
@@ -821,7 +824,8 @@ describe("Engine", () => {
 		releaseLoad();
 		await pending;
 		expect(toneFakes.transport.start).toHaveBeenCalledTimes(1);
-		expect(transportTempo()).toBe(genreById("sonatina").bpm);
+		expect(transportTempo()).toBeGreaterThanOrEqual(SONATINA_TEMPO_MIN);
+		expect(transportTempo()).toBeLessThanOrEqual(SONATINA_TEMPO_MAX);
 		expect(loops()).toHaveLength(2);
 		expect(liveLoops()).toHaveLength(0);
 	});
@@ -1224,7 +1228,6 @@ describe("endless sonatina", () => {
 		const engine = await startEngine("sonatina");
 		expect(toneFakes.transport.start).toHaveBeenCalledTimes(1);
 		const tick = loopCallback();
-		const rate = 60 / genreById("sonatina").bpm;
 		const first = composeSonatina(SONATINA_DEFAULT_SEED);
 		const second = composeSonatina(SONATINA_DEFAULT_SEED + 1);
 		expect(second.events).not.toEqual(first.events);
@@ -1232,7 +1235,7 @@ describe("endless sonatina", () => {
 		let time = 1000;
 		const pianoBefore = pianoSampler.triggerAttackRelease.mock.calls.length;
 		const violinBefore = violinSampler.triggerAttackRelease.mock.calls.length;
-		time = tickPiece(tick, first.beats, rate, time);
+		time = tickPiece(tick, first.beats, 60 / first.tempo, time);
 		const firstCounts = sonatinaCounts(first);
 		expect(
 			pianoSampler.triggerAttackRelease.mock.calls.length - pianoBefore,
@@ -1243,7 +1246,7 @@ describe("endless sonatina", () => {
 
 		const pianoMid = pianoSampler.triggerAttackRelease.mock.calls.length;
 		const violinMid = violinSampler.triggerAttackRelease.mock.calls.length;
-		time = tickPiece(tick, second.beats, rate, time);
+		time = tickPiece(tick, second.beats, 60 / second.tempo, time);
 		const secondCounts = sonatinaCounts(second);
 		expect(pianoSampler.triggerAttackRelease.mock.calls.length - pianoMid).toBe(
 			secondCounts.bass,
@@ -1261,12 +1264,11 @@ describe("endless sonatina", () => {
 	test("keeps dispatch times non-decreasing across the seam", async () => {
 		const engine = await startEngine("sonatina");
 		const tick = loopCallback();
-		const rate = 60 / genreById("sonatina").bpm;
 		const first = composeSonatina(SONATINA_DEFAULT_SEED);
 		const second = composeSonatina(SONATINA_DEFAULT_SEED + 1);
 		let time = 1000;
-		time = tickPiece(tick, first.beats, rate, time);
-		time = tickPiece(tick, second.beats, rate, time);
+		time = tickPiece(tick, first.beats, 60 / first.tempo, time);
+		time = tickPiece(tick, second.beats, 60 / second.tempo, time);
 		expect(time).toBeGreaterThan(1000);
 		for (const times of [
 			samplerTimes(pianoSampler),

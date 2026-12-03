@@ -12,7 +12,7 @@ import {
 	orderEventsByTime,
 } from "./compositions";
 import { expectDispatchedInOrder, recordDispatch } from "./fakeTone";
-import { type GenreId, genreById } from "./genres";
+import type { GenreId } from "./genres";
 import { composeJazz } from "./jazz/compose";
 import { JAZZ_TEMPO_MAX, JAZZ_TEMPO_MIN, jazzBeatsRange } from "./jazz/theory";
 import {
@@ -28,7 +28,11 @@ import {
 	sonatinaBeatsRange,
 } from "./sonatina/compose";
 import { createRandomSource, createRng } from "./sonatina/rng";
-import { diatonicTriadForTonic } from "./sonatina/theory";
+import {
+	diatonicTriadForTonic,
+	SONATINA_TEMPO_MAX,
+	SONATINA_TEMPO_MIN,
+} from "./sonatina/theory";
 import {
 	TECHNO_TEMPO_MAX,
 	TECHNO_TEMPO_MIN,
@@ -159,7 +163,8 @@ describe("compositions", () => {
 			expect(tempo).toBeGreaterThanOrEqual(AMBIENT_TEMPO_MIN);
 			expect(tempo).toBeLessThanOrEqual(AMBIENT_TEMPO_MAX);
 		} else {
-			expect(tempo).toBe(genreById(id).bpm);
+			expect(tempo).toBeGreaterThanOrEqual(SONATINA_TEMPO_MIN);
+			expect(tempo).toBeLessThanOrEqual(SONATINA_TEMPO_MAX);
 		}
 	});
 
