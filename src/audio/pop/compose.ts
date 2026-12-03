@@ -28,13 +28,13 @@ interface PopSection {
 	bars: number;
 	beats: number;
 	name:
-		| "bridge"
-		| "chorus"
-		| "final"
 		| "intro"
-		| "outro"
+		| "stanza"
 		| "prechorus"
-		| "verse";
+		| "refrain"
+		| "bridge"
+		| "final"
+		| "outro";
 	startBeat: number;
 }
 
@@ -79,7 +79,7 @@ export function composePopPiece(seed: number = randomSeed()): PopPiece {
 	const events: MusicEvent[] = [];
 	pushBass(key, slots, sections, events, balance);
 	pushPad(key, slots, sections, events, balance);
-	pushMelody(rng, key, slots, sections, beats, events, balance);
+	pushMelody(rng, key, slots, sections, events, balance);
 	pushCounter(rng, key, slots, sections, events, balance);
 	pushGroove(sections, events, balance);
 	events.sort((a, b) => a.time - b.time);
@@ -88,17 +88,17 @@ export function composePopPiece(seed: number = randomSeed()): PopPiece {
 
 function composeForm(rng: RandomSource): PopSection[] {
 	const introBars = intBetween(rng, 1, 2);
-	const verseBars = intBetween(rng, 6, 8);
+	const stanzaBars = intBetween(rng, 6, 8);
 	const prechorusBars = 4;
-	const chorusBars = 8;
+	const refrainBars = 8;
 	const bridgeBars = 4;
 	const finalBars = 8;
 	const outroBars = 1;
 	const specs: { bars: number; name: PopSection["name"] }[] = [
 		{ bars: introBars, name: "intro" },
-		{ bars: verseBars, name: "verse" },
+		{ bars: stanzaBars, name: "stanza" },
 		{ bars: prechorusBars, name: "prechorus" },
-		{ bars: chorusBars, name: "chorus" },
+		{ bars: refrainBars, name: "refrain" },
 		{ bars: bridgeBars, name: "bridge" },
 		{ bars: finalBars, name: "final" },
 		{ bars: outroBars, name: "outro" },
@@ -137,7 +137,7 @@ function composeHarmony(
 			});
 			continue;
 		}
-		if (section.name === "intro" || section.name === "verse") {
+		if (section.name === "intro" || section.name === "stanza") {
 			const progression = composeProgression(rng, key.mode, section.bars);
 			progression.forEach((degree, index) => {
 				slots.push({ degree, length: 4, start: section.startBeat + index * 4 });
@@ -207,11 +207,11 @@ function sectionGain(name: PopSection["name"]): number {
 	switch (name) {
 		case "intro":
 			return 0.85;
-		case "verse":
+		case "stanza":
 			return 0.9;
 		case "prechorus":
 			return 1.0;
-		case "chorus":
+		case "refrain":
 			return 1.1;
 		case "bridge":
 			return 0.85;
@@ -222,6 +222,74 @@ function sectionGain(name: PopSection["name"]): number {
 	}
 }
 
+// Slots tile the whole piece, so every slot start lands in exactly one
+// section; anything else is a composer bug, not a fallback.
+function sectionAt(sections: PopSection[], start: number): PopSection {
+	for (const section of sections) {
+		if (
+			start >= section.startBeat &&
+			start < section.startBeat + section.beats
+		) {
+			return section;
+		}
+	}
+	throw new Error(`No pop section at beat ${start}`);
+}
+
+function requireSection(
+	sections: PopSection[],
+	name: PopSection["name"],
+): PopSection {
+	const section = sections.find((section) => section.name === name);
+	if (section === undefined) {
+		throw new Error(`Missing pop section: ${name}`);
+	}
+	return section;
+}
+
+// Double-time cello ostinato under both refrains: the lifted final just
+// subdivides twice as fast through a longer cycle.
+function pushOstinato(
+	slot: ChordSlot,
+	events: MusicEvent[],
+	balance: PopBalance,
+	gain: number,
+	opts: {
+		downVel: number;
+		duration: number;
+		pattern: readonly number[];
+		subdivision: number;
+		upVel: number;
+	},
+): void {
+	for (
+		let offset = 0;
+		offset < slot.length - 0.01;
+		offset += opts.subdivision
+	) {
+		const step = Math.round(offset / opts.subdivision) % opts.pattern.length;
+		events.push({
+			duration: opts.duration,
+			kind: "tone",
+			midi: Math.min(opts.pattern[step] as number, 60),
+			time: slot.start + offset,
+			velocity: clampVelocity(
+				(step % 4 === 0 ? opts.downVel : opts.upVel) * balance.bass * gain,
+			),
+			voice: "bass",
+		});
+	}
+}
+
+function slotAt(slots: ChordSlot[], time: number): ChordSlot | undefined {
+	for (const slot of slots) {
+		if (time >= slot.start && time < slot.start + slot.length) {
+			return slot;
+		}
+	}
+	return undefined;
+}
+
 function pushBass(
 	key: PopKey,
 	slots: ChordSlot[],
@@ -229,17 +297,6 @@ function pushBass(
 	events: MusicEvent[],
 	balance: PopBalance,
 ): void {
-	const sectionOf = (start: number): PopSection => {
-		for (const section of sections) {
-			if (
-				start >= section.startBeat &&
-				start < section.startBeat + section.beats
-			) {
-				return section;
-			}
-		}
-		return sections[sections.length - 1] as PopSection;
-	};
 	slots.forEach((slot, slotIndex) => {
 		const root = bassRootForSlot(key, slot);
 		// The fifth follows the chord quality so diminished chords keep
@@ -247,7 +304,7 @@ function pushBass(
 		// ache and natural minor VII are major with a perfect fifth.
 		const fifth = bassFifth(key, slot, root);
 		const isLast = slotIndex === slots.length - 1;
-		const section = sectionOf(slot.start);
+		const section = sectionAt(sections, slot.start);
 		const kind = section.name;
 		const gain = sectionGain(kind);
 		if (isLast) {
@@ -265,60 +322,17 @@ function pushBass(
 			});
 			return;
 		}
-		if (kind === "chorus") {
-			for (let offset = 0; offset < slot.length; offset += 0.5) {
-				const step = Math.round(offset * 2) % 4;
-				const midi =
-					step === 0
-						? root
-						: step === 1
-							? fifth
-							: step === 2
-								? root + 12
-								: fifth;
-				events.push({
-					duration: 0.4,
-					kind: "tone",
-					midi: Math.min(midi, 60),
-					time: slot.start + offset,
-					velocity: clampVelocity(
-						(step === 0 ? 0.46 : 0.36) * balance.bass * gain,
-					),
-					voice: "bass",
-				});
-			}
-			return;
-		}
-		if (kind === "final") {
-			for (let offset = 0; offset < slot.length - 0.01; offset += 0.25) {
-				const step = Math.round(offset * 4) % 8;
-				const midi =
-					step === 0
-						? root
-						: step === 1
-							? fifth
-							: step === 2
-								? root + 12
-								: step === 3
-									? fifth
-									: step === 4
-										? root + 12
-										: step === 5
-											? fifth
-											: step === 6
-												? root
-												: fifth;
-				events.push({
-					duration: 0.22,
-					kind: "tone",
-					midi: Math.min(midi, 60),
-					time: slot.start + offset,
-					velocity: clampVelocity(
-						(step % 4 === 0 ? 0.48 : 0.38) * balance.bass * gain,
-					),
-					voice: "bass",
-				});
-			}
+		if (kind === "refrain" || kind === "final") {
+			const lifted = kind === "final";
+			pushOstinato(slot, events, balance, gain, {
+				downVel: lifted ? 0.48 : 0.46,
+				duration: lifted ? 0.22 : 0.4,
+				pattern: lifted
+					? [root, fifth, root + 12, fifth, root + 12, fifth, root, fifth]
+					: [root, fifth, root + 12, fifth],
+				subdivision: lifted ? 0.25 : 0.5,
+				upVel: lifted ? 0.38 : 0.36,
+			});
 			return;
 		}
 		if (kind === "prechorus") {
@@ -451,24 +465,13 @@ function pushPad(
 	balance: PopBalance,
 ): void {
 	const tonicMid = 60 + (key.tonicPc % 12);
-	const sectionOf = (start: number): PopSection => {
-		for (const section of sections) {
-			if (
-				start >= section.startBeat &&
-				start < section.startBeat + section.beats
-			) {
-				return section;
-			}
-		}
-		return sections[sections.length - 1] as PopSection;
-	};
 	const slotSectionBar = (section: PopSection, start: number): number =>
 		Math.round((start - section.startBeat) / 4);
 	for (const slot of slots) {
-		const section = sectionOf(slot.start);
+		const section = sectionAt(sections, slot.start);
 		const gain = sectionGain(section.name);
 		const tonic = slot.lift === true ? tonicMid + 2 : tonicMid;
-		const isRefrain = section.name === "chorus" || section.name === "final";
+		const isRefrain = section.name === "refrain" || section.name === "final";
 		if (isRefrain) {
 			const tones = spellVintageChord(tonic, key.mode, slot.degree, {
 				ache: slot.ache === true,
@@ -507,7 +510,7 @@ function pushPad(
 			}
 			continue;
 		}
-		if (section.name === "verse") {
+		if (section.name === "stanza") {
 			const tones = spellVintageChord(tonic, key.mode, slot.degree);
 			const voiced = voicePianoChord(tones);
 			for (const offset of [0, 2]) {
@@ -594,7 +597,7 @@ function pushPad(
 		}
 	}
 	for (const section of sections) {
-		if (section.name !== "intro" && section.name !== "verse") {
+		if (section.name !== "intro" && section.name !== "stanza") {
 			continue;
 		}
 		const end = section.startBeat + section.beats;
@@ -651,7 +654,6 @@ function pushMelody(
 	key: PopKey,
 	slots: ChordSlot[],
 	sections: PopSection[],
-	beats: number,
 	events: MusicEvent[],
 	balance: PopBalance,
 ): void {
@@ -660,26 +662,18 @@ function pushMelody(
 	const liftedPc = liftedTonicPc(key.tonicPc);
 	const low = 72;
 	const high = 84;
-	const verse = sections.find((section) => section.name === "verse");
-	const prechorus = sections.find((section) => section.name === "prechorus");
-	const chorus = sections.find((section) => section.name === "chorus");
-	const bridge = sections.find((section) => section.name === "bridge");
-	const final = sections.find((section) => section.name === "final");
-	const outro = sections[sections.length - 1] as PopSection;
-	const slotAt = (time: number): ChordSlot | undefined => {
-		for (const slot of slots) {
-			if (time >= slot.start && time < slot.start + slot.length) {
-				return slot;
-			}
-		}
-		return undefined;
-	};
+	const stanza = requireSection(sections, "stanza");
+	const prechorus = requireSection(sections, "prechorus");
+	const refrain = requireSection(sections, "refrain");
+	const bridge = requireSection(sections, "bridge");
+	const final = requireSection(sections, "final");
+	const outro = requireSection(sections, "outro");
 	const chordToneNear = (
 		time: number,
 		near: number,
 		tonic: number = tonicRef,
 	): number => {
-		const slot = slotAt(time);
+		const slot = slotAt(slots, time);
 		const root = slot?.lift === true ? liftedRef : tonic;
 		const degree = slot?.degree ?? 1;
 		const ache = slot?.ache === true;
@@ -730,23 +724,23 @@ function pushMelody(
 		return candidate;
 	};
 	// Stanza: syllabic and narrow with breath rests every couple bars.
-	const verseStart = verse?.startBeat ?? 4;
-	const verseLength = verse?.beats ?? 24;
-	let cursor = verseStart;
-	const verseEnd = verseStart + verseLength;
+	const stanzaStart = stanza.startBeat;
+	const stanzaLength = stanza.beats;
+	let cursor = stanzaStart;
+	const stanzaEnd = stanzaStart + stanzaLength;
 	let current = chordToneNear(
-		verseStart,
+		stanzaStart,
 		tonicInWindow(key.tonicPc, low, high),
 	);
-	while (cursor < verseEnd - 0.5) {
+	while (cursor < stanzaEnd - 0.5) {
 		const atBar = Math.abs(cursor % 4) < 0.01;
-		if (atBar && cursor > verseStart) {
+		if (atBar && cursor > stanzaStart) {
 			const snapped = chordToneNear(cursor, current);
 			current =
 				Math.abs(snapped - current) <= 4
 					? snapped
 					: stepNarrow(tonicRef, current, cursor);
-		} else if (cursor > verseStart) {
+		} else if (cursor > stanzaStart) {
 			current = stepNarrow(tonicRef, current, cursor);
 		}
 		current = nearestScaleTone(
@@ -756,7 +750,7 @@ function pushMelody(
 			low,
 			80,
 		);
-		const remaining = verseEnd - cursor;
+		const remaining = stanzaEnd - cursor;
 		const duration = Math.min(
 			pickFrom(rng, [0.5, 1, 1, 1.5] as const),
 			remaining,
@@ -765,10 +759,10 @@ function pushMelody(
 			break;
 		}
 		const phraseEnd =
-			(cursor - verseStart) % 8 >= 6 || cursor + duration >= verseEnd - 0.01;
+			(cursor - stanzaStart) % 8 >= 6 || cursor + duration >= stanzaEnd - 0.01;
 		const restAfter =
 			phraseEnd && rng() < 0.6
-				? Math.min(rng() < 0.5 ? 0.5 : 1, verseEnd - (cursor + duration))
+				? Math.min(rng() < 0.5 ? 0.5 : 1, stanzaEnd - (cursor + duration))
 				: 0;
 		const velocity = clampVelocity(
 			(duration >= 1.5 ? 0.58 : 0.55) * balance.lead,
@@ -783,17 +777,17 @@ function pushMelody(
 		});
 		cursor += duration + restAfter;
 	}
-	const verseEndPitch = current;
+	const stanzaEndPitch = current;
 	// Pre-chorus: stepwise climb into a high refrain entrance.
-	const preStart = prechorus?.startBeat ?? verseEnd;
-	const preLength = prechorus?.beats ?? 16;
-	const chorusStart = chorus?.startBeat ?? preStart + preLength;
-	const chorusEntrance = chordToneNear(
-		chorusStart,
-		Math.min(high, Math.max(78, verseEndPitch + 3)),
+	const preStart = prechorus.startBeat;
+	const preLength = prechorus.beats;
+	const refrainStart = refrain.startBeat;
+	const refrainEntrance = chordToneNear(
+		refrainStart,
+		Math.min(high, Math.max(78, stanzaEndPitch + 3)),
 	);
 	const preNotes = 8;
-	let prePitch = verseEndPitch;
+	let prePitch = stanzaEndPitch;
 	let preCursor = preStart;
 	for (let index = 0; index < preNotes; index += 1) {
 		const remainingNotes = preNotes - index;
@@ -801,7 +795,7 @@ function pushMelody(
 			tonicRef,
 			key.mode,
 			prePitch,
-			chorusEntrance,
+			refrainEntrance,
 		);
 		const step = Math.max(
 			-1,
@@ -906,106 +900,79 @@ function pushMelody(
 	};
 	// Ensure refrain sits clearly above the stanza: lift the entrance until
 	// its tessitura clears the stanza mean by a full step.
-	let chorusEndPitch = chorusEntrance;
-	if (chorus !== undefined) {
-		chorusEndPitch = singHook(
-			chorus.startBeat,
-			chorus.beats,
-			chorusEntrance,
-			tonicRef,
-			0.62,
-			0.68,
-		);
-	}
+	let refrainEndPitch = singHook(
+		refrain.startBeat,
+		refrain.beats,
+		refrainEntrance,
+		tonicRef,
+		0.62,
+		0.68,
+	);
 	// Bridge: one-bar violin gap, then a soft answering line.
-	if (bridge !== undefined) {
-		const gapEnd = bridge.startBeat + 4;
-		const lineEnd = bridge.startBeat + bridge.beats;
-		let bridgeCursor = gapEnd;
-		let bridgePitch = nearestScaleTone(
-			tonicRef,
-			key.mode,
-			chorusEndPitch - 2,
-			low,
-			high,
-		);
-		bridgePitch = chordToneNear(gapEnd, bridgePitch);
-		while (bridgeCursor < lineEnd - 0.5) {
-			if (bridgeCursor > gapEnd) {
-				bridgePitch = stepNarrow(tonicRef, bridgePitch, bridgeCursor);
-			}
-			const remaining = lineEnd - bridgeCursor;
-			const duration = Math.min(
-				pickFrom(rng, [0.5, 1, 1.5] as const),
-				remaining,
-			);
-			if (duration <= 0) {
-				break;
-			}
-			const restAfter = Math.min(0.5, lineEnd - (bridgeCursor + duration));
-			events.push({
-				duration,
-				kind: "tone",
-				midi: bridgePitch,
-				time: bridgeCursor,
-				velocity: clampVelocity((duration >= 1.5 ? 0.6 : 0.56) * balance.lead),
-				voice: "lead",
-			});
-			bridgeCursor += duration + restAfter;
+	const gapEnd = bridge.startBeat + 4;
+	const lineEnd = bridge.startBeat + bridge.beats;
+	let bridgeCursor = gapEnd;
+	let bridgePitch = nearestScaleTone(
+		tonicRef,
+		key.mode,
+		refrainEndPitch - 2,
+		low,
+		high,
+	);
+	bridgePitch = chordToneNear(gapEnd, bridgePitch);
+	while (bridgeCursor < lineEnd - 0.5) {
+		if (bridgeCursor > gapEnd) {
+			bridgePitch = stepNarrow(tonicRef, bridgePitch, bridgeCursor);
 		}
-		chorusEndPitch = bridgePitch;
+		const remaining = lineEnd - bridgeCursor;
+		const duration = Math.min(pickFrom(rng, [0.5, 1, 1.5] as const), remaining);
+		if (duration <= 0) {
+			break;
+		}
+		const restAfter = Math.min(0.5, lineEnd - (bridgeCursor + duration));
+		events.push({
+			duration,
+			kind: "tone",
+			midi: bridgePitch,
+			time: bridgeCursor,
+			velocity: clampVelocity((duration >= 1.5 ? 0.6 : 0.56) * balance.lead),
+			voice: "lead",
+		});
+		bridgeCursor += duration + restAfter;
 	}
+	refrainEndPitch = bridgePitch;
 	// Lifted final refrain: same hook rhythm a whole step up, tucked louder.
-	if (final !== undefined) {
-		const liftedEntrance = nearestScaleTone(
-			liftedRef,
-			key.mode,
-			chorusEntrance + 2,
-			low,
-			high,
-		);
-		const liftedStart = chordToneNear(
-			final.startBeat,
-			liftedEntrance,
-			liftedRef,
-		);
-		singHook(final.startBeat, final.beats, liftedStart, liftedRef, 0.66, 0.72);
-	}
+	const liftedEntrance = nearestScaleTone(
+		liftedRef,
+		key.mode,
+		refrainEntrance + 2,
+		low,
+		high,
+	);
+	const liftedStart = chordToneNear(final.startBeat, liftedEntrance, liftedRef);
+	singHook(final.startBeat, final.beats, liftedStart, liftedRef, 0.66, 0.72);
 	const finalTonic = tonicInWindow(liftedPc, low, high);
 	const dominantTone = voiceLeadingTone(
 		liftedRef,
 		key,
 		slots,
 		outro.startBeat,
-		chorusEndPitch,
+		refrainEndPitch,
 		finalTonic,
 		low,
 		high,
 	);
-	if (outro.beats >= 8) {
-		events.push({
-			duration: 3.5,
-			kind: "tone",
-			midi: dominantTone,
-			time: outro.startBeat,
-			velocity: clampVelocity(0.6 * balance.lead),
-			voice: "lead",
-		});
-	} else if (outro.beats >= 4) {
-		events.push({
-			duration: 1.7,
-			kind: "tone",
-			midi: dominantTone,
-			time: outro.startBeat,
-			velocity: clampVelocity(0.6 * balance.lead),
-			voice: "lead",
-		});
-	}
+	// Stinger outro: dominant hold into the lifted tonic.
 	events.push({
-		duration: Math.min(
-			3.5,
-			Math.max(1.5, beats - (outro.startBeat + outro.beats - 2)),
-		),
+		duration: 1.7,
+		kind: "tone",
+		midi: dominantTone,
+		time: outro.startBeat,
+		velocity: clampVelocity(0.6 * balance.lead),
+		voice: "lead",
+	});
+	events.push({
+		duration: 2,
 		kind: "tone",
 		midi: finalTonic,
 		time: outro.startBeat + outro.beats - 2,
@@ -1108,22 +1075,11 @@ function pushCounter(
 	const liftedRef = tonicRef + 2;
 	const low = 69;
 	const high = 80;
-	const bridge = sections.find((section) => section.name === "bridge");
-	const final = sections.find((section) => section.name === "final");
-	if (bridge === undefined || final === undefined) {
-		return;
-	}
+	const bridge = requireSection(sections, "bridge");
+	const final = requireSection(sections, "final");
 	const character = Math.floor(rng() * 3);
-	const slotAt = (time: number): ChordSlot | undefined => {
-		for (const slot of slots) {
-			if (time >= slot.start && time < slot.start + slot.length) {
-				return slot;
-			}
-		}
-		return undefined;
-	};
 	const chordToneNear = (time: number, near: number): number => {
-		const slot = slotAt(time);
+		const slot = slotAt(slots, time);
 		const tonic = slot?.lift === true ? liftedRef : tonicRef;
 		const degree = slot?.degree ?? 1;
 		const ache = slot?.ache === true;
@@ -1242,17 +1198,26 @@ function pushCounter(
 	const leadPitchAt = (time: number): number | null => {
 		for (let index = leadFinal.length - 1; index >= 0; index -= 1) {
 			const note = leadFinal[index];
-			if (note?.kind !== "tone") {
-				continue;
-			}
-			if (note.time <= time && time < note.time + note.duration) {
-				return note.midi;
-			}
-			if (note.time <= time) {
+			if (note?.kind === "tone" && note.time <= time) {
 				return note.midi;
 			}
 		}
 		return null;
+	};
+	// Keep the counter tucked under the violin hook: when a counter pitch
+	// would crowd the lead, drop it below and re-snap to the scale.
+	const tuckUnder = (leadPitch: number | null, pitch: number): number => {
+		const reference = leadPitch ?? pitch + 5;
+		if (pitch < reference - 2) {
+			return pitch;
+		}
+		return nearestScaleTone(
+			tonicRef,
+			key.mode,
+			Math.min(pitch, reference - 3),
+			low,
+			high,
+		);
 	};
 	if (character === 0) {
 		for (const note of leadFinal) {
@@ -1268,16 +1233,7 @@ function pushCounter(
 				if (offset > 0.25) {
 					pitch = stepTrumpet(pitch, time);
 				}
-				const leadPitch = leadPitchAt(time);
-				if (leadPitch !== null && pitch >= leadPitch - 2) {
-					pitch = nearestScaleTone(
-						tonicRef,
-						key.mode,
-						Math.min(pitch, leadPitch - 3),
-						low,
-						high,
-					);
-				}
+				pitch = tuckUnder(leadPitchAt(time), pitch);
 				events.push({
 					duration: 0.5,
 					kind: "tone",
@@ -1304,16 +1260,7 @@ function pushCounter(
 			if (time > final.startBeat + 0.5) {
 				pitch = stepTrumpet(pitch, time, preferDown);
 			}
-			const currentLead = leadPitch ?? pitch + 5;
-			if (pitch >= currentLead - 2) {
-				pitch = nearestScaleTone(
-					tonicRef,
-					key.mode,
-					Math.min(pitch, currentLead - 3),
-					low,
-					high,
-				);
-			}
+			pitch = tuckUnder(leadPitch, pitch);
 			events.push({
 				duration: 0.9,
 				kind: "tone",
@@ -1334,16 +1281,7 @@ function pushCounter(
 			if (time > final.startBeat + 1) {
 				pitch = stepTrumpet(pitch, time);
 			}
-			const leadPitch = leadPitchAt(time) ?? pitch + 5;
-			if (pitch >= leadPitch - 2) {
-				pitch = nearestScaleTone(
-					tonicRef,
-					key.mode,
-					Math.min(pitch, leadPitch - 3),
-					low,
-					high,
-				);
-			}
+			pitch = tuckUnder(leadPitchAt(time), pitch);
 			events.push({
 				duration: 3,
 				kind: "tone",
@@ -1362,7 +1300,7 @@ function pushGroove(
 	balance: PopBalance,
 ): void {
 	const refrains = sections.filter(
-		(section) => section.name === "chorus" || section.name === "final",
+		(section) => section.name === "refrain" || section.name === "final",
 	);
 	const dropStarts = new Set(refrains.map((section) => section.startBeat - 1));
 	const isDropBeat = (time: number): boolean => {
@@ -1391,7 +1329,7 @@ function pushGroove(
 				}
 				continue;
 			}
-			if (section.name === "verse") {
+			if (section.name === "stanza") {
 				events.push({
 					kind: "kick",
 					time: barStart,
@@ -1506,7 +1444,7 @@ function pushGroove(
 				});
 				continue;
 			}
-			if (section.name === "chorus" || section.name === "final") {
+			if (section.name === "refrain" || section.name === "final") {
 				const loud = section.name === "final" ? 1.08 : 1.0;
 				for (const offset of [0, 2]) {
 					events.push({

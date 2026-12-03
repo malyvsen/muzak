@@ -36,9 +36,9 @@ describe("pop composer form", () => {
 		const names = piece.sections.map((section) => section.name);
 		expect(names).toEqual([
 			"intro",
-			"verse",
+			"stanza",
 			"prechorus",
-			"chorus",
+			"refrain",
 			"bridge",
 			"final",
 			"outro",
@@ -105,7 +105,7 @@ describe("pop composer contract", () => {
 		}
 	});
 
-	test("writes a singable violin line with phrases and a chorus lift", () => {
+	test("writes a singable violin line with phrases and a refrain lift", () => {
 		for (let seed = 1; seed <= 10; seed += 1) {
 			const piece = composePopPiece(seed);
 			const lead = piece.events
@@ -129,11 +129,13 @@ describe("pop composer contract", () => {
 			expect(leaps / lead.length).toBeLessThan(0.1);
 		}
 		const piece = composePopPiece(5);
-		const verse = piece.sections.find((section) => section.name === "verse");
-		const chorus = piece.sections.find((section) => section.name === "chorus");
+		const stanza = piece.sections.find((section) => section.name === "stanza");
+		const refrain = piece.sections.find(
+			(section) => section.name === "refrain",
+		);
 		const final = piece.sections.find((section) => section.name === "final");
-		if (verse === undefined || chorus === undefined || final === undefined) {
-			throw new Error("Missing verse, chorus, or final");
+		if (stanza === undefined || refrain === undefined || final === undefined) {
+			throw new Error("Missing stanza, refrain, or final");
 		}
 		const avg = (start: number, end: number): number => {
 			const notes = piece.events.filter(
@@ -151,23 +153,23 @@ describe("pop composer contract", () => {
 			);
 		};
 		expect(
-			avg(chorus.startBeat, chorus.startBeat + chorus.beats),
+			avg(refrain.startBeat, refrain.startBeat + refrain.beats),
 		).toBeGreaterThan(
-			avg(verse.startBeat, verse.startBeat + verse.beats) - 1.0,
+			avg(stanza.startBeat, stanza.startBeat + stanza.beats) - 1.0,
 		);
 		expect(avg(final.startBeat, final.startBeat + final.beats)).toBeGreaterThan(
-			avg(verse.startBeat, verse.startBeat + verse.beats) - 0.5,
+			avg(stanza.startBeat, stanza.startBeat + stanza.beats) - 0.5,
 		);
 	});
 
 	test("sings a hook refrain twice with long holds at higher tessitura", () => {
 		for (let seed = 1; seed <= 10; seed += 1) {
 			const piece = composePopPiece(seed);
-			const chorus = piece.sections.find(
-				(section) => section.name === "chorus",
+			const refrain = piece.sections.find(
+				(section) => section.name === "refrain",
 			) as { startBeat: number; beats: number };
-			const verse = piece.sections.find(
-				(section) => section.name === "verse",
+			const stanza = piece.sections.find(
+				(section) => section.name === "stanza",
 			) as { startBeat: number; beats: number };
 			const leadIn = (start: number, end: number) =>
 				piece.events
@@ -181,17 +183,17 @@ describe("pop composer contract", () => {
 					.sort((a, b) => a.time - b.time)
 					.map((event) => (event.kind === "tone" ? event : null))
 					.filter((event) => event !== null);
-			const chorusNotes = leadIn(
-				chorus.startBeat,
-				chorus.startBeat + chorus.beats,
+			const refrainNotes = leadIn(
+				refrain.startBeat,
+				refrain.startBeat + refrain.beats,
 			);
-			expect(chorusNotes.length).toBeGreaterThan(4);
-			expect(chorusNotes.some((note) => note.duration >= 2)).toBe(true);
+			expect(refrainNotes.length).toBeGreaterThan(4);
+			expect(refrainNotes.some((note) => note.duration >= 2)).toBe(true);
 			const half = 16;
-			const first = leadIn(chorus.startBeat, chorus.startBeat + half);
+			const first = leadIn(refrain.startBeat, refrain.startBeat + half);
 			const second = leadIn(
-				chorus.startBeat + half,
-				chorus.startBeat + half * 2,
+				refrain.startBeat + half,
+				refrain.startBeat + half * 2,
 			);
 			expect(first.length).toBe(second.length);
 			for (let index = 0; index < first.length; index += 1) {
@@ -228,14 +230,14 @@ describe("pop composer contract", () => {
 				return vels.reduce((sum, v) => sum + v, 0) / Math.max(1, vels.length);
 			};
 			expect(
-				avgPitch(chorus.startBeat, chorus.startBeat + chorus.beats),
+				avgPitch(refrain.startBeat, refrain.startBeat + refrain.beats),
 			).toBeGreaterThan(
-				avgPitch(verse.startBeat, verse.startBeat + verse.beats) + 1.0,
+				avgPitch(stanza.startBeat, stanza.startBeat + stanza.beats) + 1.0,
 			);
 			expect(
-				avgVel(chorus.startBeat, chorus.startBeat + chorus.beats),
+				avgVel(refrain.startBeat, refrain.startBeat + refrain.beats),
 			).toBeGreaterThan(
-				avgVel(verse.startBeat, verse.startBeat + verse.beats) + 0.02,
+				avgVel(stanza.startBeat, stanza.startBeat + stanza.beats) + 0.02,
 			);
 		}
 	});
@@ -277,12 +279,14 @@ describe("pop composer contract", () => {
 		}
 	});
 
-	test("contrasts sparse verse against full chorus", () => {
+	test("contrasts sparse stanza against full refrain", () => {
 		const piece = composePopPiece(7);
-		const verse = piece.sections.find((section) => section.name === "verse");
-		const chorus = piece.sections.find((section) => section.name === "chorus");
-		if (verse === undefined || chorus === undefined) {
-			throw new Error("Missing verse or chorus");
+		const stanza = piece.sections.find((section) => section.name === "stanza");
+		const refrain = piece.sections.find(
+			(section) => section.name === "refrain",
+		);
+		if (stanza === undefined || refrain === undefined) {
+			throw new Error("Missing stanza or refrain");
 		}
 		const density = (start: number, end: number): number => {
 			const count = piece.events.filter(
@@ -291,8 +295,10 @@ describe("pop composer contract", () => {
 			return count / (end - start);
 		};
 		expect(
-			density(chorus.startBeat, chorus.startBeat + chorus.beats),
-		).toBeGreaterThan(density(verse.startBeat, verse.startBeat + verse.beats));
+			density(refrain.startBeat, refrain.startBeat + refrain.beats),
+		).toBeGreaterThan(
+			density(stanza.startBeat, stanza.startBeat + stanza.beats),
+		);
 	});
 
 	test("colors refrain with vintage families, ache, and whole-step lift", () => {
@@ -310,8 +316,8 @@ describe("pop composer contract", () => {
 							event.time < time + 4,
 					)
 					.map((event) => (event.kind === "tone" ? event.midi % 12 : -1));
-			const chorus = piece.sections.find(
-				(section) => section.name === "chorus",
+			const refrain = piece.sections.find(
+				(section) => section.name === "refrain",
 			) as { startBeat: number; beats: number };
 			const final = piece.sections.find(
 				(section) => section.name === "final",
@@ -332,28 +338,28 @@ describe("pop composer contract", () => {
 			const submediant = piece.key.mode === "major" ? 9 : 8;
 			expect(bridgeLast).toContain((tonic + submediant) % 12);
 			// Refrain carries one borrowed ache per loop.
-			const chorusPcs = new Set(
+			const refrainPcs = new Set(
 				piece.events
 					.filter(
 						(event) =>
 							event.kind === "tone" &&
 							event.voice === "bass" &&
-							event.time >= chorus.startBeat &&
-							event.time < chorus.startBeat + chorus.beats,
+							event.time >= refrain.startBeat &&
+							event.time < refrain.startBeat + refrain.beats,
 					)
 					.map((event) => (event.kind === "tone" ? event.midi % 12 : -1)),
 			);
 			const borrowed = piece.key.mode === "major" ? 10 : 5;
-			expect(chorusPcs.has((tonic + borrowed) % 12)).toBe(true);
+			expect(refrainPcs.has((tonic + borrowed) % 12)).toBe(true);
 			// Final lifts the same loop a whole step with matched shift.
-			const chorusRoots = piece.events
+			const refrainRoots = piece.events
 				.filter(
 					(event) =>
 						event.kind === "tone" &&
 						event.voice === "bass" &&
-						event.time >= chorus.startBeat &&
-						event.time < chorus.startBeat + chorus.beats &&
-						event.time % 2 === chorus.startBeat % 2,
+						event.time >= refrain.startBeat &&
+						event.time < refrain.startBeat + refrain.beats &&
+						event.time % 2 === refrain.startBeat % 2,
 				)
 				.map((event) => (event.kind === "tone" ? event.midi % 12 : -1));
 			const finalRoots = piece.events
@@ -366,9 +372,9 @@ describe("pop composer contract", () => {
 				)
 				.map((event) => (event.kind === "tone" ? event.midi % 12 : -1));
 			expect(finalRoots.length).toBeGreaterThan(0);
-			expect(chorusRoots.length).toBeGreaterThan(0);
+			expect(refrainRoots.length).toBeGreaterThan(0);
 			for (const pc of finalRoots.slice(0, 4)) {
-				expect(chorusRoots.some((root) => (root + 2) % 12 === pc)).toBe(true);
+				expect(refrainRoots.some((root) => (root + 2) % 12 === pc)).toBe(true);
 			}
 			expect(
 				bassAt(final.startBeat).some(
@@ -388,14 +394,14 @@ describe("pop composer contract", () => {
 	test("builds stanza density into pre-chorus lift and refrain drive", () => {
 		for (let seed = 1; seed <= 6; seed += 1) {
 			const piece = composePopPiece(seed);
-			const verse = piece.sections.find(
-				(section) => section.name === "verse",
+			const stanza = piece.sections.find(
+				(section) => section.name === "stanza",
 			) as { startBeat: number; beats: number };
 			const prechorus = piece.sections.find(
 				(section) => section.name === "prechorus",
 			) as { startBeat: number; beats: number };
-			const chorus = piece.sections.find(
-				(section) => section.name === "chorus",
+			const refrain = piece.sections.find(
+				(section) => section.name === "refrain",
 			) as { startBeat: number; beats: number };
 			const density = (start: number, end: number): number => {
 				const count = piece.events.filter(
@@ -403,13 +409,19 @@ describe("pop composer contract", () => {
 				).length;
 				return count / (end - start);
 			};
-			const stanza = density(verse.startBeat, verse.startBeat + verse.beats);
+			const stanzaDensity = density(
+				stanza.startBeat,
+				stanza.startBeat + stanza.beats,
+			);
 			const lift = density(
 				prechorus.startBeat,
 				prechorus.startBeat + prechorus.beats,
 			);
-			const drive = density(chorus.startBeat, chorus.startBeat + chorus.beats);
-			expect(lift).toBeGreaterThan(stanza);
+			const drive = density(
+				refrain.startBeat,
+				refrain.startBeat + refrain.beats,
+			);
+			expect(lift).toBeGreaterThan(stanzaDensity);
 			expect(drive).toBeGreaterThan(lift);
 		}
 	});
@@ -418,7 +430,7 @@ describe("pop composer contract", () => {
 		for (let seed = 1; seed <= 6; seed += 1) {
 			const piece = composePopPiece(seed);
 			const refrains = piece.sections.filter(
-				(section) => section.name === "chorus" || section.name === "final",
+				(section) => section.name === "refrain" || section.name === "final",
 			);
 			for (const refrain of refrains) {
 				const drop = refrain.startBeat - 1;
@@ -612,7 +624,7 @@ describe("pop composer contract", () => {
 			expect(celloGap).toBeLessThanOrEqual(-2.5);
 			expect(padGap).toBeGreaterThanOrEqual(-12.5);
 			expect(padGap).toBeLessThanOrEqual(-8);
-			// Kick/clap/hats forward: chorus kick 0.7, hats audible.
+			// Kick/clap/hats forward: refrain kick 0.7, hats audible.
 			expect(kick).toBeGreaterThan(0.5);
 			expect(hat).toBeGreaterThan(0.3);
 			expect(clap).toBeGreaterThan(0.35);
