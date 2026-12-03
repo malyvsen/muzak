@@ -49,8 +49,8 @@ export const KEYS: readonly NocturneKey[] = [
 	{ mode: "minor", name: "F minor", tonicPc: 5 },
 ];
 
-const MELODY_LOW = 65;
-const MELODY_HIGH = 84;
+export const MELODY_LOW = 65;
+export const MELODY_HIGH = 84;
 const MELODY_OCTAVE_LOW = 72;
 const MELODY_OCTAVE_HIGH = 83;
 const BASS_LOW = 29;
@@ -275,7 +275,7 @@ export function diatonicNeighbor(
 	throw new Error("No diatonic neighbor");
 }
 
-function isDiatonic(key: NocturneKey, midi: number): boolean {
+export function isDiatonic(key: NocturneKey, midi: number): boolean {
 	const steps =
 		key.mode === "major" ? [0, 2, 4, 5, 7, 9, 11] : [0, 2, 3, 5, 7, 8, 10, 11];
 	return steps.includes((midiPc(midi) - key.tonicPc + 12) % 12);
