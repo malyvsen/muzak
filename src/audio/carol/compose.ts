@@ -111,6 +111,7 @@ export function composeCarol(
 		protagonistMotif,
 		{
 			archetype,
+			cell,
 			headBeats,
 			leadVelocity: outerVel.lead,
 			quoteBar: Math.floor(aBars / 2),
@@ -150,6 +151,7 @@ export function composeCarol(
 		protagonistMotif,
 		{
 			archetype,
+			cell,
 			leadVelocity: outerVel.lead,
 			quoteVelocity: outerVel.quote,
 			rootCycle,
@@ -178,6 +180,44 @@ export function composeCarol(
 	};
 }
 
+// Root motion favors dominant drive when drive is high and the
+// i-VI-iv-v nostalgia when calm is high; the opening root stays on the
+// tonic so the loop still closes.
+function deriveRootCycle(character: CarolCharacter): readonly number[] {
+	if (character.drive > 0.6) {
+		return [0, 7, 5, 7];
+	}
+	if (character.calm > 0.6) {
+		return [0, 8, 5, 7];
+	}
+	return [0, 5, 3, 7];
+}
+
+function deriveOuterVelocities(character: CarolCharacter): {
+	bass: number;
+	downbeat: number;
+	lead: number;
+	quote: number;
+} {
+	const bass = 0.45 + 0.1 * character.drive;
+	return {
+		bass,
+		downbeat: bass + 0.05,
+		lead: 0.5 + 0.1 * character.drive,
+		quote: 0.55 + 0.05 * character.grandeur,
+	};
+}
+
+function deriveMiddleVelocities(character: CarolCharacter): {
+	bass: number;
+	lead: number;
+} {
+	return {
+		bass: 0.36 - 0.08 * character.calm,
+		lead: 0.55 + 0.1 * character.calm,
+	};
+}
+
 function renderOuterBass(
 	events: MusicEvent[],
 	startBar: number,
@@ -195,44 +235,23 @@ function renderOuterBass(
 ): void {
 	const steps = OUTER_STEPS[opts.archetype];
 	const chord = outerBassChordFor(opts.cell, opts.mode);
-	const color = chord[1] as number;
-	const top = chord[chord.length - 1] as number;
 	for (let bar = 0; bar < bars; bar += 1) {
-		const root = outerBassRootAt(tonic, opts.rootCycle, bar);
+		const root =
+			tonic + (opts.rootCycle[bar % opts.rootCycle.length] as number);
 		for (let step = 0; step < steps; step += 1) {
-			const time = (startBar + bar) * 4 + step * (4 / steps);
-			const offset = outerBassOffsetAt(opts.archetype, step, color, top);
-			if (opts.archetype === "stormFrame") {
-				const downbeat = step === 0;
-				events.push({
-					duration: downbeat ? 0.3 : 0.22,
-					kind: "tone",
-					midi: root + offset,
-					time,
-					velocity: clampVelocity(
-						(downbeat ? opts.downbeatVelocity : opts.velocity) * lift,
-					),
-					voice: "bass",
-				});
-			} else if (opts.archetype === "danceFrame") {
-				events.push({
-					duration: 0.4,
-					kind: "tone",
-					midi: root + offset,
-					time,
-					velocity: clampVelocity(opts.velocity * lift),
-					voice: "bass",
-				});
-			} else {
-				events.push({
-					duration: 0.9,
-					kind: "tone",
-					midi: root + offset,
-					time,
-					velocity: clampVelocity(opts.velocity * lift),
-					voice: "bass",
-				});
-			}
+			const downbeat = step === 0;
+			events.push({
+				duration: outerBassDurationAt(opts.archetype, downbeat),
+				kind: "tone",
+				midi: root + outerBassOffsetAt(opts.archetype, step, chord),
+				time: (startBar + bar) * 4 + step * (4 / steps),
+				velocity: clampVelocity(
+					(opts.archetype === "stormFrame" && downbeat
+						? opts.downbeatVelocity
+						: opts.velocity) * lift,
+				),
+				voice: "bass",
+			});
 		}
 	}
 }
@@ -249,6 +268,7 @@ function renderOuterLead(
 	protagonist: CarolMotif,
 	opts: {
 		archetype: CarolArchetype;
+		cell: readonly number[];
 		headBeats: number;
 		leadVelocity: number;
 		quoteBar: number;
@@ -258,7 +278,6 @@ function renderOuterLead(
 ): void {
 	const head = motifHead(protagonist, opts.headBeats);
 	const headMidis = transpose(head.offsets, tonic);
-	const cell = protagonistHeadCell(protagonist);
 	for (let bar = 0; bar < bars; bar += 1) {
 		const time = (startBar + bar) * 4;
 		if (bar === opts.quoteBar) {
@@ -272,7 +291,7 @@ function renderOuterLead(
 			);
 			continue;
 		}
-		const line = outerLeadLineFor(opts.archetype, cell, protagonist.mode, {
+		const line = outerLeadLineFor(opts.archetype, opts.cell, protagonist.mode, {
 			invert: false,
 		});
 		layOuterRun(
@@ -300,6 +319,7 @@ function renderReprise(
 	protagonist: CarolMotif,
 	opts: {
 		archetype: CarolArchetype;
+		cell: readonly number[];
 		leadVelocity: number;
 		quoteVelocity: number;
 		rootCycle: readonly number[];
@@ -308,9 +328,8 @@ function renderReprise(
 ): void {
 	const tail = motifTail(protagonist, opts.tailBeats);
 	const tailMidis = transpose(tail.offsets, tonic);
-	const cell = protagonistHeadCell(protagonist);
 	for (let bar = 0; bar < bars - 2; bar += 1) {
-		const line = outerLeadLineFor(opts.archetype, cell, protagonist.mode, {
+		const line = outerLeadLineFor(opts.archetype, opts.cell, protagonist.mode, {
 			invert: true,
 		});
 		layOuterRun(
@@ -588,48 +607,10 @@ function leadForTagBar(
 	return outerLead;
 }
 
-// Root motion favors dominant drive when drive is high and the
-// i-VI-iv-v nostalgia when calm is high; the opening root stays on the
-// tonic so the loop still closes.
-function deriveRootCycle(character: CarolCharacter): readonly number[] {
-	if (character.drive > 0.6) {
-		return [0, 7, 5, 7];
-	}
-	if (character.calm > 0.6) {
-		return [0, 8, 5, 7];
-	}
-	return [0, 5, 3, 7];
-}
-
-function deriveOuterVelocities(character: CarolCharacter): {
-	bass: number;
-	downbeat: number;
-	lead: number;
-	quote: number;
-} {
-	const bass = 0.45 + 0.1 * character.drive;
-	return {
-		bass,
-		downbeat: bass + 0.05,
-		lead: 0.5 + 0.1 * character.drive,
-		quote: 0.55 + 0.05 * character.grandeur,
-	};
-}
-
-function deriveMiddleVelocities(character: CarolCharacter): {
-	bass: number;
-	lead: number;
-} {
-	return {
-		bass: 0.36 - 0.08 * character.calm,
-		lead: 0.55 + 0.1 * character.calm,
-	};
-}
-
 // Head cell for fragmentation: the first notes fitting about one bar,
 // capped at four; long tunes fall back to their first three notes. Fails
 // fast when the motif is empty instead of padding silence into the form.
-function protagonistHeadCell(motif: CarolMotif): readonly number[] {
+export function protagonistHeadCell(motif: CarolMotif): readonly number[] {
 	const head = motifHead(motif, 4);
 	if (head.offsets.length >= 2 && head.offsets.length <= 4) {
 		return head.offsets;
@@ -641,20 +622,16 @@ function protagonistHeadCell(motif: CarolMotif): readonly number[] {
 }
 
 // Schumann-style answer: mirror the cell around its first note so the
-// downbeat stays while every interval negates; a unison cell retrogrades.
+// downbeat stays while every interval negates.
 function invertHeadCell(cell: readonly number[]): number[] {
 	if (cell.length === 0) {
 		throw new Error("Cannot invert an empty head cell");
 	}
 	const pivot = cell[0] as number;
-	const inverted = cell.map((offset) => 2 * pivot - offset);
-	if (inverted.every((offset, index) => offset === cell[index])) {
-		return [...cell].reverse();
-	}
-	return inverted;
+	return cell.map((offset) => 2 * pivot - offset);
 }
 
-function scalePcsForMode(mode: CarolMode): readonly number[] {
+export function scalePcsForMode(mode: CarolMode): readonly number[] {
 	return mode === "minor" ? MINOR_SCALE_PCS : MAJOR_SCALE_PCS;
 }
 
@@ -760,22 +737,15 @@ function outerBassChordFor(cell: readonly number[], mode: CarolMode): number[] {
 	return degrees.includes(0) ? degrees : [0, ...degrees];
 }
 
-function outerBassRootAt(
-	tonic: number,
-	rootCycle: readonly number[],
-	bar: number,
-): number {
-	return tonic + (rootCycle[bar % rootCycle.length] as number);
-}
-
 // Broken-chord shapes over one bar: murmuring root pedal with one color
 // tone, Alberti root-color-top-color, sustained root-top alternation.
 function outerBassOffsetAt(
 	archetype: CarolArchetype,
 	step: number,
-	color: number,
-	top: number,
+	chord: readonly number[],
 ): number {
+	const color = chord[1] as number;
+	const top = chord[chord.length - 1] as number;
 	if (archetype === "stormFrame") {
 		const cycle = [0, 12, color, 12];
 		return cycle[step % cycle.length] as number;
@@ -785,6 +755,19 @@ function outerBassOffsetAt(
 		return cycle[step % cycle.length] as number;
 	}
 	return step % 2 === 0 ? 0 : top;
+}
+
+function outerBassDurationAt(
+	archetype: CarolArchetype,
+	downbeat: boolean,
+): number {
+	if (archetype === "stormFrame") {
+		return downbeat ? 0.3 : 0.22;
+	}
+	if (archetype === "danceFrame") {
+		return 0.4;
+	}
+	return 0.9;
 }
 
 function outerStepDurationFor(archetype: CarolArchetype): number {

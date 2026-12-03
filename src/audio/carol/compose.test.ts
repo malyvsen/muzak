@@ -3,7 +3,12 @@ import { compositionForGenre, orderEventsByTime } from "../compositions";
 import { expectDispatchedInOrder, recordDispatch } from "../fakeTone";
 import { nearestSampleMidi, SAMPLE_MAPS } from "../samples";
 import { carolCharacter } from "./character";
-import { type CarolResult, composeCarol } from "./compose";
+import {
+	type CarolResult,
+	composeCarol,
+	protagonistHeadCell,
+	scalePcsForMode,
+} from "./compose";
 import {
 	CAROL_A_BARS_MAX,
 	CAROL_A_BARS_MIN,
@@ -87,15 +92,11 @@ function outerSectionsOf(
 	];
 }
 
-// Fragmentation source shared with the composer: first notes fitting one
-// bar, capped at four, falling back to the first three for long tunes.
+// Fragmentation source shared with the composer, so the test tracks the
+// composer's single definition instead of reimplementing it.
 function protagonistCellOffsets(result: CarolResult): number[] {
 	const motif = CAROLS[result.selection.protagonist] as CarolMotif;
-	const head = motifHead(motif, 4);
-	if (head.offsets.length >= 2 && head.offsets.length <= 4) {
-		return [...head.offsets];
-	}
-	return [...motif.offsets.slice(0, 3)];
+	return [...protagonistHeadCell(motif)];
 }
 
 function consecutiveIntervals(offsets: number[]): number[] {
@@ -379,8 +380,6 @@ describe("carol composer", () => {
 	});
 
 	test("turns the fioritura diatonic into the breath bar", () => {
-		const major = new Set([0, 2, 4, 5, 7, 9, 11]);
-		const minor = new Set([0, 2, 3, 5, 7, 8, 10, 11]);
 		for (const seed of SEEDS) {
 			const result = composeCarol(seed);
 			const motif = CAROLS[result.selection.protagonist] as CarolMotif;
@@ -402,7 +401,7 @@ describe("carol composer", () => {
 				.sort((a, b) => a.time - b.time)
 				.map((entry) => entry.midi);
 			expect([0, 3].includes(turnMidis.length)).toBe(true);
-			const scale = motif.mode === "minor" ? minor : major;
+			const scale = new Set(scalePcsForMode(motif.mode));
 			for (const midi of turnMidis) {
 				expect(scale.has(pc(midi - tonics.middleLead))).toBe(true);
 			}
