@@ -156,7 +156,7 @@ export function App() {
 						<div ref={orbRef} className="orb" aria-hidden="true" />
 					</div>
 					<div className="genre-name">{genre.name}</div>
-					<div className="genre-sub">{`${genre.id.toUpperCase()} · ${liveTempo} BPM`}</div>
+					<div className="genre-sub">{`${genre.id.toUpperCase()} · ${Math.round(liveTempo)} BPM`}</div>
 					<div className="clock">{formatClock(elapsed)}</div>
 				</div>
 				<div className="rail">
