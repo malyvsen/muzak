@@ -83,6 +83,32 @@ describe("volume gestures", () => {
 	});
 });
 
+describe("genre pixel", () => {
+	test("lights the selected genre pixel regardless of playback state", () => {
+		const source = readFileSync(new URL("./App.tsx", import.meta.url), "utf8");
+		expect(source).toMatch(/candidate\.id === genreId \? "on"/);
+		expect(source).not.toMatch(/playing && candidate\.id === genreId/);
+	});
+
+	test("stays solid orange when paused", () => {
+		expect(cssRule(".pixels i")).toMatch(/#3a3a3a/);
+		const lit = cssRule(".pixels i.on");
+		expect(lit).toMatch(/background\s*:\s*var\(--accent\)/);
+		expect(lit).not.toMatch(/animation/);
+		expect(lit).not.toMatch(/blink/);
+	});
+
+	test("blinks while playing", () => {
+		expect(cssRule(".stage:not(.paused) .pixels i.on")).toMatch(
+			/animation\s*:\s*blink 1\.1s steps\(2\) infinite/,
+		);
+		const css = readFileSync(new URL("./App.css", import.meta.url), "utf8");
+		expect(css).toMatch(
+			/@keyframes blink\s*\{\s*50%\s*\{\s*opacity\s*:\s*0\.25/,
+		);
+	});
+});
+
 describe("layout isolation", () => {
 	test("locks the device row so rail content cannot stretch the display", () => {
 		expect(cssRule(".device")).toMatch(

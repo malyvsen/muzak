@@ -158,9 +158,7 @@ export function App() {
 						{genres.map((candidate) => (
 							<i
 								key={candidate.id}
-								className={
-									playing && candidate.id === genreId ? "on" : undefined
-								}
+								className={candidate.id === genreId ? "on" : undefined}
 							/>
 						))}
 					</div>
