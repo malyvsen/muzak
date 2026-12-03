@@ -40,7 +40,26 @@ interface JazzBalance {
 	trumpet: number;
 }
 
-export function composeJazz(seed: number = randomSeed()): Composition {
+interface JazzSections {
+	chorusCount: number;
+	formLength: number;
+	introBars: number;
+}
+
+// One short motive per piece: a rhythm cell plus chord-tone degree indices
+// off the opening changes. Every head phrase derives from it, so the head
+// reads as one tune stated, varied, and reprised instead of unrelated rolls.
+interface HeadMotive {
+	degrees: number[];
+	offsets: number[];
+}
+
+export interface JazzResult extends Composition {
+	headMotive: HeadMotive;
+	sections: JazzSections;
+}
+
+export function composeJazz(seed: number = randomSeed()): JazzResult {
 	const rng = createRandomSource(seed);
 	const tempo = pickTempo(rng);
 	const tonic = pickTonic(rng);
@@ -56,6 +75,7 @@ export function composeJazz(seed: number = randomSeed()): Composition {
 		clap: wideLift(rng),
 	};
 	const bassRoots = planBassRoots(rng, bars);
+	const motive = composeHeadMotive(rng);
 	const events: MusicEvent[] = [];
 	writeBass(rng, events, bars, bassRoots, balance);
 	writeComp(rng, events, bars, balance);
@@ -67,10 +87,21 @@ export function composeJazz(seed: number = randomSeed()): Composition {
 		arrangement.formLength,
 		arrangement.chorusCount,
 		balance,
+		motive,
 	);
 	writeDrums(rng, events, bars, arrangement.formLength, balance);
 	writeFinalHit(events, bars, tonic, balance);
-	return { beats, events, tempo };
+	return {
+		beats,
+		events,
+		headMotive: motive,
+		sections: {
+			chorusCount: arrangement.chorusCount,
+			formLength: arrangement.formLength,
+			introBars: arrangement.introBars,
+		},
+		tempo,
+	};
 }
 
 function planBassRoots(rng: RandomSource, bars: ChordSymbol[]): number[] {
@@ -225,6 +256,7 @@ function writeTrumpet(
 	formLength: number,
 	chorusCount: number,
 	balance: JazzBalance,
+	motive: HeadMotive,
 ): void {
 	for (let chorus = 0; chorus < chorusCount; chorus += 1) {
 		const chorusStartBar = introBars + chorus * formLength;
@@ -232,12 +264,13 @@ function writeTrumpet(
 		const isFinalSolo = isSolo && chorus === chorusCount - 2;
 		if (!isSolo) {
 			writeHeadChorus(
-				rng,
 				events,
 				allBars,
 				chorusStartBar,
 				formLength,
 				balance,
+				motive,
+				chorus === chorusCount - 1 ? "reprise" : "plain",
 			);
 		} else {
 			writeSoloChorus(
@@ -253,42 +286,143 @@ function writeTrumpet(
 	}
 }
 
+// The head states one motive in the first phrase, sequences and
+// rhythmic-varies it across A sections (alternate statements drop the tail),
+// contrasts it on the bridge and turnaround (sparser mirrored shape with a
+// held arrival), and reprises it varied on the head-out: same rhythm with a
+// new ending in the closing phrase. Phrase shapes are deterministic given
+// the motive, so head-in and head-out share DNA by construction.
 function writeHeadChorus(
-	rng: RandomSource,
 	events: MusicEvent[],
 	allBars: ChordSymbol[],
 	chorusStartBar: number,
 	formLength: number,
 	balance: JazzBalance,
+	motive: HeadMotive,
+	closing: "plain" | "reprise",
 ): void {
-	const rhythmShapes: number[][] = [
-		[0, 0.5, 1, 2, 3],
-		[0, 1, 1.5, 2.5, 3],
-		[0.5, 1, 2, 2.5, 3.5],
-	];
-	let shape = pickFrom(rng, rhythmShapes);
 	for (let group = 0; group < formLength; group += 2) {
-		if (group > 0 && rng() < 0.4) {
-			shape = pickFrom(rng, rhythmShapes);
-		}
-		for (const offset of shape) {
-			const beat = (chorusStartBar + group) * 4 + offset;
-			const barIndex = Math.floor(beat / 4);
-			const chord = allBars[barIndex];
-			if (chord === undefined) {
-				continue;
-			}
-			const midi = pickChordTone(rng, chord, HEAD_CENTER);
-			events.push({
-				duration: offset % 1 === 0 ? 0.9 : 0.45,
-				kind: "tone",
-				midi,
-				time: swingTime(beat),
-				velocity: clampVelocity(0.62 * balance.trumpet),
-				voice: "trumpet",
+		const bar = chorusStartBar + group;
+		const isLast = group === formLength - 2;
+		const isBridge = formLength === 32 && group >= 16 && group < 24;
+		if (closing === "reprise" && isLast) {
+			emitMotivePhrase(events, allBars, bar, balance, {
+				center: HEAD_CENTER,
+				degrees: repriseEnding(motive.degrees),
+				holdLast: false,
+				offsets: motive.offsets,
+			});
+		} else if (isBridge || isLast) {
+			const keep = Math.max(2, Math.floor(motive.offsets.length / 2));
+			emitMotivePhrase(events, allBars, bar, balance, {
+				center: HEAD_CENTER,
+				degrees: motive.degrees.slice(0, keep).map((degree) => 3 - degree),
+				holdLast: true,
+				offsets: motive.offsets.slice(0, keep),
+			});
+		} else if ((group / 2) % 2 === 1) {
+			emitMotivePhrase(events, allBars, bar, balance, {
+				center: HEAD_CENTER,
+				degrees: motive.degrees.slice(0, -1),
+				holdLast: false,
+				offsets: motive.offsets.slice(0, -1),
+			});
+		} else {
+			emitMotivePhrase(events, allBars, bar, balance, {
+				center: HEAD_CENTER,
+				degrees: motive.degrees,
+				holdLast: false,
+				offsets: motive.offsets,
 			});
 		}
 	}
+}
+
+// Same rhythm, new ending: keep the motive's drive, resolve differently.
+// Both replaced degrees differ by construction, so the reprise never
+// lands note-identical to the head-in turnaround.
+function repriseEnding(degrees: number[]): number[] {
+	const third = degrees[degrees.length - 2];
+	const last = degrees[degrees.length - 1];
+	if (third === undefined || last === undefined) {
+		throw new Error("Head motive has no closing degrees");
+	}
+	return [...degrees.slice(0, -2), (third + 1) % 4, last === 0 ? 1 : 0];
+}
+
+function emitMotivePhrase(
+	events: MusicEvent[],
+	allBars: ChordSymbol[],
+	bar: number,
+	balance: JazzBalance,
+	phrase: {
+		center: number;
+		degrees: number[];
+		holdLast: boolean;
+		offsets: number[];
+	},
+): void {
+	const last = phrase.offsets.length - 1;
+	for (let index = 0; index <= last; index += 1) {
+		const offset = phrase.offsets[index];
+		const degree = phrase.degrees[index];
+		if (offset === undefined || degree === undefined) {
+			throw new Error("Head motive offsets and degrees diverge");
+		}
+		const chord = allBars[bar];
+		if (chord === undefined) {
+			continue;
+		}
+		events.push({
+			duration:
+				phrase.holdLast && index === last ? 1.8 : offset % 1 === 0 ? 0.9 : 0.45,
+			kind: "tone",
+			midi: realizeMotiveNote(chord, degree, phrase.center),
+			time: swingTime(bar * 4 + offset),
+			velocity: clampVelocity(0.62 * balance.trumpet),
+			voice: "trumpet",
+		});
+	}
+}
+
+function realizeMotiveNote(
+	chord: ChordSymbol,
+	degree: number,
+	center: number,
+): number {
+	const intervals = chordToneSemitones(chord.quality);
+	const interval = intervals[degree % intervals.length];
+	if (interval === undefined) {
+		throw new Error("Chord has no tone at degree");
+	}
+	return nearestMidiWithPc(
+		(chord.root + interval) % 12,
+		center,
+		TRUMPET_LOW,
+		TRUMPET_HIGH,
+	);
+}
+
+// One rhythm cell per piece from the swung-eighth grid, always opening on
+// the downbeat; degrees index the opening chord tones so the line sits in
+// the changes from its first statement.
+function composeHeadMotive(rng: RandomSource): HeadMotive {
+	const count = intBetween(rng, 4, 6);
+	const pool = [0.5, 1, 1.5, 2, 2.5, 3, 3.5];
+	const offsets = [0];
+	while (offsets.length < count) {
+		const picked = pool.splice(Math.floor(rng() * pool.length), 1)[0];
+		if (picked === undefined) {
+			throw new Error("Motive rhythm pool ran dry");
+		}
+		offsets.push(picked);
+	}
+	offsets.sort((a, b) => a - b);
+	const degrees = [0];
+	for (let index = 1; index < count; index += 1) {
+		degrees.push(intBetween(rng, 0, 3));
+	}
+	return { degrees, offsets };
 }
 
 function writeSoloChorus(
