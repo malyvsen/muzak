@@ -1,5 +1,10 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import type { CSSProperties, MouseEvent as ReactMouseEvent } from "react";
+import type {
+	CSSProperties,
+	KeyboardEvent as ReactKeyboardEvent,
+	MouseEvent as ReactMouseEvent,
+	PointerEvent as ReactPointerEvent,
+} from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Engine } from "./audio/engine";
 import { type GenreId, genreById, genres, neighborGenre } from "./audio/genres";
@@ -9,6 +14,15 @@ import {
 	updateVisuals,
 	type VisualState,
 } from "./visualizer";
+import {
+	clampVolume,
+	litDotCount,
+	VOLUME_COLS,
+	VOLUME_DOTS,
+	VOLUME_ROWS,
+	volumeFromFractions,
+	volumeStep,
+} from "./volume";
 
 export function App() {
 	const engine = useMemo(() => new Engine(), []);
@@ -120,7 +134,7 @@ export function App() {
 	const dragWindow = (event: ReactMouseEvent<HTMLDivElement>) => {
 		if (
 			event.target instanceof HTMLElement &&
-			event.target.closest("button, input") !== null
+			event.target.closest("button, input, [role='slider']") !== null
 		) {
 			return;
 		}
@@ -177,18 +191,8 @@ export function App() {
 						</button>
 					</div>
 					<div className="master-wrap">
-						<input
-							aria-label="Master volume"
-							aria-orientation="vertical"
-							className="master"
-							max={100}
-							min={0}
-							onChange={(event) => changeVolume(Number(event.target.value))}
-							type="range"
-							value={volume}
-						/>
+						<VolumeMatrix onChange={changeVolume} volume={volume} />
 					</div>
-					<div className="master-readout">{toSuzhou(volume)}</div>
 					<button
 						className="play"
 						disabled={loading}
@@ -218,18 +222,98 @@ export function App() {
 	);
 }
 
-// Suzhou numerals for the volume readout.
-const SUZHOU = ["〇", "〡", "〢", "〣", "〤", "〥", "〦", "〧", "〨", "〩"];
+type VolumeMatrixProps = {
+	volume: number;
+	onChange: (value: number) => void;
+};
+
+function VolumeMatrix({ volume, onChange }: VolumeMatrixProps) {
+	const dragging = useRef(false);
+	const lit = litDotCount(volume);
+	const step = volumeStep();
+	const dots = Array.from({ length: VOLUME_DOTS }, (_, index) => {
+		const row = VOLUME_ROWS - 1 - Math.floor(index / VOLUME_COLS);
+		const col = index % VOLUME_COLS;
+		const pos = row * VOLUME_COLS + col;
+		return (
+			<i
+				aria-hidden="true"
+				className={pos < lit ? "lit" : undefined}
+				data-pos={pos}
+				key={pos}
+			/>
+		);
+	});
+
+	const setFromClient = (
+		element: HTMLDivElement,
+		clientX: number,
+		clientY: number,
+	) => {
+		const rect = element.getBoundingClientRect();
+		if (rect.width <= 0 || rect.height <= 0) {
+			return;
+		}
+		onChange(
+			volumeFromFractions(
+				(clientX - rect.left) / rect.width,
+				(clientY - rect.top) / rect.height,
+			),
+		);
+	};
+
+	const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+		if (event.key === "ArrowUp" || event.key === "ArrowRight") {
+			event.preventDefault();
+			onChange(clampVolume(volume + step));
+		} else if (event.key === "ArrowDown" || event.key === "ArrowLeft") {
+			event.preventDefault();
+			onChange(clampVolume(volume - step));
+		} else if (event.key === "Home") {
+			event.preventDefault();
+			onChange(0);
+		} else if (event.key === "End") {
+			event.preventDefault();
+			onChange(100);
+		}
+	};
+
+	return (
+		<div
+			aria-label="Master volume"
+			aria-orientation="vertical"
+			aria-valuemax={100}
+			aria-valuemin={0}
+			aria-valuenow={volume}
+			className="matrix"
+			onKeyDown={handleKeyDown}
+			onPointerCancel={() => {
+				dragging.current = false;
+			}}
+			onPointerDown={(event: ReactPointerEvent<HTMLDivElement>) => {
+				dragging.current = true;
+				event.currentTarget.setPointerCapture(event.pointerId);
+				setFromClient(event.currentTarget, event.clientX, event.clientY);
+			}}
+			onPointerMove={(event: ReactPointerEvent<HTMLDivElement>) => {
+				if (!dragging.current) {
+					return;
+				}
+				setFromClient(event.currentTarget, event.clientX, event.clientY);
+			}}
+			onPointerUp={() => {
+				dragging.current = false;
+			}}
+			role="slider"
+			tabIndex={0}
+		>
+			{dots}
+		</div>
+	);
+}
 
 function warnWindow(action: string, error: unknown): void {
 	console.warn(`Failed to ${action}:`, error);
-}
-
-function toSuzhou(value: number): string {
-	return String(value)
-		.split("")
-		.map((digit) => SUZHOU[Number(digit)])
-		.join("");
 }
 
 function formatClock(totalSeconds: number): string {

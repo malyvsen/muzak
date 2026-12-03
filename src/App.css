@@ -249,27 +249,45 @@ body {
 
 .master-wrap {
 	width: 64px;
-	height: 84px;
 	display: flex;
 	align-items: center;
 	justify-content: center;
+	background: transparent;
+	padding: 4px 0;
 }
 
-/* Horizontal slider rotated so the max end lands at the top: up = louder. */
-.master {
-	width: 84px;
-	margin: 0;
-	transform: rotate(-90deg);
-	accent-color: var(--accent);
+.matrix {
+	display: grid;
+	grid-template-columns: repeat(4, auto);
+	gap: 7px;
+	touch-action: none;
+	cursor: pointer;
 }
 
-.master-readout {
-	font-size: 13px;
-	letter-spacing: 0.3em;
-	text-indent: 0.3em;
-	color: #55534e;
-	min-height: 18px;
-	font-variant-numeric: tabular-nums;
-	text-align: center;
-	white-space: pre;
+.matrix i {
+	width: 6px;
+	height: 6px;
+	display: block;
+	border-radius: 50%;
+	background: #7f7d77;
+	box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
+	transition:
+		background 0.15s ease,
+		box-shadow 0.15s ease;
+}
+
+.matrix i.lit {
+	background: #2fffc4;
+	box-shadow:
+		0 0 10px #2fffc4,
+		0 0 3px #2fffc4;
+}
+
+.matrix:focus {
+	outline: none;
+}
+
+.matrix:focus-visible {
+	outline: 2px solid #2fffc4;
+	outline-offset: 4px;
 }
