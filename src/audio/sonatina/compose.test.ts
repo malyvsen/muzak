@@ -179,3 +179,57 @@ describe("sonatina phrasing", () => {
 		expect(Math.max(...gaps) - Math.min(...gaps)).toBeGreaterThan(0.2);
 	});
 });
+
+describe("sonatina dynamics arch", () => {
+	function average(values: readonly number[]): number {
+		return values.reduce((sum, value) => sum + value, 0) / values.length;
+	}
+
+	function leadVelocitiesIn(
+		events: ReturnType<typeof composeSonatina>["events"],
+		from: number,
+		to: number,
+	): number[] {
+		return events.flatMap((event) =>
+			event.kind === "tone" &&
+			event.voice === "lead" &&
+			event.time >= from &&
+			event.time < to
+				? [event.velocity]
+				: [],
+		);
+	}
+
+	test.each([0, 1, 2, 3, 4, 5, 6, 7])(
+		"seed %i peaks the retransition above the opening quartile",
+		(seed) => {
+			const { events } = composeSonatina(seed);
+			// Opening exposition quartile: first 5.5 bars of the fixed 22-bar
+			// exposition. Peak window covers the retransition plus early
+			// recap for every development length.
+			const opening = leadVelocitiesIn(events, 0, 22);
+			const peak = leadVelocitiesIn(events, 112, 152);
+			expect(opening.length).toBeGreaterThan(0);
+			expect(peak.length).toBeGreaterThan(0);
+			expect(average(peak)).toBeGreaterThan(average(opening));
+		},
+	);
+
+	test.each([0, 1, 2, 3, 4, 5, 6, 7])(
+		"seed %i quiets the final hold below the piece maximum",
+		(seed) => {
+			const { events } = composeSonatina(seed);
+			const lead = events.flatMap((event) =>
+				event.kind === "tone" && event.voice === "lead"
+					? [{ time: event.time, velocity: event.velocity }]
+					: [],
+			);
+			const hold = lead.reduce((latest, note) =>
+				note.time > latest.time ? note : latest,
+			);
+			expect(hold.velocity).toBeLessThan(
+				Math.max(...lead.map((note) => note.velocity)),
+			);
+		},
+	);
+});
