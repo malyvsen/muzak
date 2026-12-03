@@ -10,14 +10,16 @@ import {
 import {
 	chordIntervals,
 	composeProgression,
-	degreeFunction,
+	composeVintageLoop,
 	degreeRootOffset,
 	diatonicStepsBetween,
+	liftedTonicPc,
 	nearestScaleTone,
 	type PopKey,
 	pickKey,
 	pickTempo,
 	spellChord,
+	spellVintageChord,
 	transposeDiatonic,
 	voicePianoChord,
 } from "./theory";
@@ -42,8 +44,10 @@ export interface PopPiece extends Composition {
 }
 
 interface ChordSlot {
+	ache?: boolean;
 	degree: number;
 	length: number;
+	lift?: boolean;
 	start: number;
 }
 
@@ -117,69 +121,85 @@ function composeHarmony(
 	sections: PopSection[],
 ): ChordSlot[] {
 	const slots: ChordSlot[] = [];
-	let chorusLead: number[] | null = null;
+	let refrainLoop: { acheIndex: number; degrees: number[] } | null = null;
 	for (const section of sections) {
 		if (section.name === "outro") {
-			const cadence =
-				key.mode === "major" ? [5, 1] : rng() < 0.6 ? [5, 1] : [7, 1];
+			const cadence = [5, 1];
 			const each = section.beats / cadence.length;
 			cadence.forEach((degree, index) => {
 				slots.push({
 					degree,
 					length: each,
+					lift: true,
 					start: section.startBeat + index * each,
 				});
 			});
 			continue;
 		}
-		if (
-			section.name === "intro" ||
-			section.name === "verse" ||
-			section.name === "prechorus" ||
-			section.name === "bridge"
-		) {
+		if (section.name === "intro" || section.name === "verse") {
 			const progression = composeProgression(rng, key.mode, section.bars);
 			progression.forEach((degree, index) => {
 				slots.push({ degree, length: 4, start: section.startBeat + index * 4 });
 			});
 			continue;
 		}
-		const length = section.bars * 2;
-		if (chorusLead === null) {
-			chorusLead = composeProgression(rng, key.mode, length);
-		} else {
-			chorusLead = varyProgression(rng, key, chorusLead);
+		if (section.name === "prechorus") {
+			const head = composeProgression(rng, key.mode, 3);
+			const progression = [...head, 5];
+			progression.forEach((degree, index) => {
+				slots.push({ degree, length: 4, start: section.startBeat + index * 4 });
+			});
+			continue;
 		}
-		chorusLead.forEach((degree, index) => {
-			slots.push({ degree, length: 2, start: section.startBeat + index * 2 });
+		if (section.name === "bridge") {
+			const middle = pickFrom(
+				rng,
+				key.mode === "major" ? [4, 6, 2] : [6, 3, 4],
+			);
+			[1, middle, 5, 6].forEach((degree, index) => {
+				slots.push({ degree, length: 4, start: section.startBeat + index * 4 });
+			});
+			continue;
+		}
+		if (refrainLoop === null) {
+			refrainLoop = composeVintageLoop(rng, key.mode, section.bars * 2);
+		}
+		const loop = refrainLoop;
+		loop.degrees.forEach((degree, index) => {
+			slots.push({
+				ache: index === loop.acheIndex,
+				degree,
+				length: 2,
+				lift: section.name === "final",
+				start: section.startBeat + index * 2,
+			});
 		});
 	}
 	return slots;
 }
 
-function varyProgression(
-	rng: RandomSource,
-	key: PopKey,
-	base: number[],
-): number[] {
-	return base.map((degree) => {
-		if (rng() > 0.25) {
-			return degree;
+function bassRootForSlot(key: PopKey, slot: ChordSlot): number {
+	const tonicPc = slot.lift === true ? liftedTonicPc(key.tonicPc) : key.tonicPc;
+	if (slot.ache === true) {
+		if (key.mode === "major") {
+			return 36 + ((tonicPc + 10) % 12);
 		}
-		const fn = degreeFunction(key.mode, degree);
-		const alternatives = [1, 2, 3, 4, 5, 6, 7].filter(
-			(candidate) =>
-				candidate !== degree && degreeFunction(key.mode, candidate) === fn,
-		);
-		if (alternatives.length === 0) {
-			return degree;
-		}
-		return pickFrom(rng, alternatives);
-	});
+		return 36 + ((tonicPc + 5) % 12);
+	}
+	if (key.mode === "minor" && slot.degree === 7) {
+		return 36 + ((tonicPc + 10) % 12);
+	}
+	return 36 + ((tonicPc + degreeRootOffset(key.mode, slot.degree)) % 12);
 }
 
-function bassRoot(key: PopKey, degree: number): number {
-	return 36 + ((key.tonicPc + degreeRootOffset(key.mode, degree)) % 12);
+function bassFifth(key: PopKey, slot: ChordSlot, root: number): number {
+	if (slot.ache === true) {
+		return root + 7;
+	}
+	if (key.mode === "minor" && slot.degree === 7) {
+		return root + 7;
+	}
+	return root + (chordIntervals(key.mode, slot.degree)[2] as number);
 }
 
 function sectionGain(name: PopSection["name"]): number {
@@ -220,19 +240,24 @@ function pushBass(
 		return sections[sections.length - 1] as PopSection;
 	};
 	slots.forEach((slot, slotIndex) => {
-		const root = bassRoot(key, slot.degree);
+		const root = bassRootForSlot(key, slot);
 		// The fifth follows the chord quality so diminished chords keep
-		// their flat fifth instead of a chromatic perfect one.
-		const fifth = root + (chordIntervals(key.mode, slot.degree)[2] as number);
+		// their flat fifth instead of a chromatic perfect one; borrowed
+		// ache and natural minor VII are major with a perfect fifth.
+		const fifth = bassFifth(key, slot, root);
 		const isLast = slotIndex === slots.length - 1;
 		const section = sectionOf(slot.start);
 		const kind = section.name;
 		const gain = sectionGain(kind);
 		if (isLast) {
+			const tonic =
+				slot.lift === true
+					? 36 + (liftedTonicPc(key.tonicPc) % 12)
+					: tonicBass(key);
 			events.push({
 				duration: Math.max(1, slot.length),
 				kind: "tone",
-				midi: tonicBass(key),
+				midi: tonic,
 				time: slot.start,
 				velocity: clampVelocity(0.58 * balance.bass * gain),
 				voice: "bass",
@@ -256,7 +281,7 @@ function pushBass(
 					midi: Math.min(midi, 60),
 					time: slot.start + offset,
 					velocity: clampVelocity(
-						(step === 0 ? 0.55 : 0.42) * balance.bass * gain,
+						(step === 0 ? 0.46 : 0.36) * balance.bass * gain,
 					),
 					voice: "bass",
 				});
@@ -288,7 +313,7 @@ function pushBass(
 					midi: Math.min(midi, 60),
 					time: slot.start + offset,
 					velocity: clampVelocity(
-						(step % 4 === 0 ? 0.6 : 0.46) * balance.bass * gain,
+						(step % 4 === 0 ? 0.48 : 0.38) * balance.bass * gain,
 					),
 					voice: "bass",
 				});
@@ -299,12 +324,12 @@ function pushBass(
 			const barIndex = Math.round((slot.start - section.startBeat) / 4);
 			const base =
 				barIndex === 0
-					? 0.48
+					? 0.42
 					: barIndex === 1
-						? 0.52
+						? 0.46
 						: barIndex === 2
-							? 0.56
-							: 0.6;
+							? 0.5
+							: 0.54;
 			if (barIndex === 0) {
 				events.push({
 					duration: 3.6,
@@ -372,7 +397,7 @@ function pushBass(
 					kind: "tone",
 					midi: root,
 					time: slot.start,
-					velocity: clampVelocity(0.45 * balance.bass * gain),
+					velocity: clampVelocity(0.42 * balance.bass * gain),
 					voice: "bass",
 				});
 				return;
@@ -384,7 +409,7 @@ function pushBass(
 					kind: "tone",
 					midi: Math.min(midi, 60),
 					time: slot.start + index,
-					velocity: clampVelocity((0.5 + index * 0.04) * balance.bass * gain),
+					velocity: clampVelocity((0.46 + index * 0.04) * balance.bass * gain),
 					voice: "bass",
 				});
 			});
@@ -441,9 +466,11 @@ function pushPad(
 	for (const slot of slots) {
 		const section = sectionOf(slot.start);
 		const gain = sectionGain(section.name);
+		const tonic = slot.lift === true ? tonicMid + 2 : tonicMid;
 		const isRefrain = section.name === "chorus" || section.name === "final";
 		if (isRefrain) {
-			const tones = spellChord(tonicMid, key.mode, slot.degree, {
+			const tones = spellVintageChord(tonic, key.mode, slot.degree, {
+				ache: slot.ache === true,
 				seventh: true,
 			});
 			const voiced = voicePianoChord(tones);
@@ -480,7 +507,7 @@ function pushPad(
 			continue;
 		}
 		if (section.name === "verse") {
-			const tones = spellChord(tonicMid, key.mode, slot.degree);
+			const tones = spellVintageChord(tonic, key.mode, slot.degree);
 			const voiced = voicePianoChord(tones);
 			for (const offset of [0, 2]) {
 				for (const [index, midi] of voiced.entries()) {
@@ -501,7 +528,7 @@ function pushPad(
 		if (section.name === "prechorus") {
 			const bar = slotSectionBar(section, slot.start);
 			const isLastBar = bar === section.bars - 1;
-			const tones = spellChord(tonicMid, key.mode, slot.degree, {
+			const tones = spellVintageChord(tonic, key.mode, slot.degree, {
 				seventh: isLastBar,
 			});
 			const voiced = voicePianoChord(tones);
@@ -527,7 +554,7 @@ function pushPad(
 		if (section.name === "bridge") {
 			const bar = slotSectionBar(section, slot.start);
 			const isLastBar = bar === section.bars - 1;
-			const tones = spellChord(tonicMid, key.mode, slot.degree);
+			const tones = spellVintageChord(tonic, key.mode, slot.degree);
 			const voiced = voicePianoChord(tones);
 			const duration = isLastBar ? 2.7 : Math.max(0.5, slot.length - 0.3);
 			for (const [index, midi] of voiced.entries()) {
@@ -544,7 +571,7 @@ function pushPad(
 			}
 			continue;
 		}
-		const tones = spellChord(tonicMid, key.mode, slot.degree);
+		const tones = spellVintageChord(tonic, key.mode, slot.degree);
 		const voiced = voicePianoChord(tones);
 		events.push({
 			duration: Math.max(0.5, slot.length - 0.3),
@@ -634,6 +661,8 @@ function pushMelody(
 	balance: PopBalance,
 ): void {
 	const tonicRef = 60 + (key.tonicPc % 12);
+	const liftedRef = tonicRef + 2;
+	const liftedPc = liftedTonicPc(key.tonicPc);
 	const low = 72;
 	const high = 84;
 	const verse = sections.find((section) => section.name === "verse");
@@ -641,16 +670,20 @@ function pushMelody(
 		(section) => section.name === "chorus" || section.name === "final",
 	);
 	const outro = sections[sections.length - 1] as PopSection;
-	const degreeAt = (time: number): number => {
+	const slotAt = (time: number): ChordSlot | undefined => {
 		for (const slot of slots) {
 			if (time >= slot.start && time < slot.start + slot.length) {
-				return slot.degree;
+				return slot;
 			}
 		}
-		return 1;
+		return undefined;
 	};
 	const chordToneNear = (time: number, near: number): number => {
-		const tones = spellChord(tonicRef, key.mode, degreeAt(time));
+		const slot = slotAt(time);
+		const tonic = slot?.lift === true ? liftedRef : tonicRef;
+		const degree = slot?.degree ?? 1;
+		const ache = slot?.ache === true;
+		const tones = spellVintageChord(tonic, key.mode, degree, { ache });
 		let best = near;
 		let bestDistance = Infinity;
 		for (const tone of tones) {
@@ -802,24 +835,31 @@ function pushMelody(
 			high,
 			(time, near) => chordToneNear(time, near),
 		);
+		const isLiftedFinal = chorus.name === "final";
 		for (const note of fitted) {
 			const climax = note.duration >= 1.5;
+			const midi = isLiftedFinal
+				? nearestScaleTone(liftedRef, key.mode, note.midi + 2, low, high)
+				: note.midi;
 			events.push({
 				duration: note.duration,
 				kind: "tone",
-				midi: note.midi,
+				midi,
 				time: note.time,
 				velocity: clampVelocity((climax ? 0.66 : 0.6) * balance.lead),
 				voice: "lead",
 			});
 		}
 		if (fitted.length > 0) {
-			previousEnd = (fitted[fitted.length - 1] as { midi: number }).midi;
+			const last = fitted[fitted.length - 1] as { midi: number };
+			previousEnd = isLiftedFinal
+				? nearestScaleTone(liftedRef, key.mode, last.midi + 2, low, high)
+				: last.midi;
 		}
 	});
-	const finalTonic = tonicInWindow(key.tonicPc, low, high);
+	const finalTonic = tonicInWindow(liftedPc, low, high);
 	const dominantTone = voiceLeadingTone(
-		tonicRef,
+		liftedRef,
 		key,
 		slots,
 		outro.startBeat,

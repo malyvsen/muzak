@@ -58,7 +58,7 @@ describe("pop composer form", () => {
 });
 
 describe("pop composer contract", () => {
-	test("ends with an authentic cadence on the tonic", () => {
+	test("ends with an authentic cadence on the lifted tonic", () => {
 		for (let seed = 1; seed <= 10; seed += 1) {
 			const piece = composePopPiece(seed);
 			const bass = piece.events.filter(
@@ -72,8 +72,15 @@ describe("pop composer contract", () => {
 			if (lastBass?.kind !== "tone" || lastLead?.kind !== "tone") {
 				throw new Error("Missing bass or lead line");
 			}
-			expect(lastBass.midi % 12).toBe(piece.key.tonicPc % 12);
-			expect(lastLead.midi % 12).toBe(piece.key.tonicPc % 12);
+			const lifted = (piece.key.tonicPc + 2) % 12;
+			expect(lastBass.midi % 12).toBe(lifted);
+			expect(lastLead.midi % 12).toBe(lifted);
+			const penultimate = bass[bass.length - 2];
+			if (penultimate?.kind === "tone") {
+				const dominant = (lifted + 7) % 12;
+				const leading = (lifted + 11) % 12;
+				expect([dominant, leading, lifted]).toContain(penultimate.midi % 12);
+			}
 		}
 	});
 
@@ -169,6 +176,96 @@ describe("pop composer contract", () => {
 		expect(
 			density(chorus.startBeat, chorus.startBeat + chorus.beats),
 		).toBeGreaterThan(density(verse.startBeat, verse.startBeat + verse.beats));
+	});
+
+	test("colors refrain with vintage families, ache, and whole-step lift", () => {
+		for (let seed = 1; seed <= 8; seed += 1) {
+			const piece = composePopPiece(seed);
+			const tonic = piece.key.tonicPc % 12;
+			const lifted = (tonic + 2) % 12;
+			const bassAt = (time: number): number[] =>
+				piece.events
+					.filter(
+						(event) =>
+							event.kind === "tone" &&
+							event.voice === "bass" &&
+							event.time >= time &&
+							event.time < time + 4,
+					)
+					.map((event) => (event.kind === "tone" ? event.midi % 12 : -1));
+			const chorus = piece.sections.find(
+				(section) => section.name === "chorus",
+			) as { startBeat: number; beats: number };
+			const final = piece.sections.find(
+				(section) => section.name === "final",
+			) as { startBeat: number; beats: number };
+			const prechorus = piece.sections.find(
+				(section) => section.name === "prechorus",
+			) as { startBeat: number; beats: number };
+			const bridge = piece.sections.find(
+				(section) => section.name === "bridge",
+			) as { startBeat: number; beats: number };
+			// Pre-chorus ends on dominant tension.
+			const preLast = bassAt(prechorus.startBeat + prechorus.beats - 4);
+			expect(preLast).toContain((tonic + 7) % 12);
+			// Bridge feints deceptive once: penultimate dominant into submediant.
+			const bridgePen = bassAt(bridge.startBeat + bridge.beats - 8);
+			const bridgeLast = bassAt(bridge.startBeat + bridge.beats - 4);
+			expect(bridgePen).toContain((tonic + 7) % 12);
+			const submediant = piece.key.mode === "major" ? 9 : 8;
+			expect(bridgeLast).toContain((tonic + submediant) % 12);
+			// Refrain carries one borrowed ache per loop.
+			const chorusPcs = new Set(
+				piece.events
+					.filter(
+						(event) =>
+							event.kind === "tone" &&
+							event.voice === "bass" &&
+							event.time >= chorus.startBeat &&
+							event.time < chorus.startBeat + chorus.beats,
+					)
+					.map((event) => (event.kind === "tone" ? event.midi % 12 : -1)),
+			);
+			const borrowed = piece.key.mode === "major" ? 10 : 5;
+			expect(chorusPcs.has((tonic + borrowed) % 12)).toBe(true);
+			// Final lifts the same loop a whole step with matched shift.
+			const chorusRoots = piece.events
+				.filter(
+					(event) =>
+						event.kind === "tone" &&
+						event.voice === "bass" &&
+						event.time >= chorus.startBeat &&
+						event.time < chorus.startBeat + chorus.beats &&
+						event.time % 2 === chorus.startBeat % 2,
+				)
+				.map((event) => (event.kind === "tone" ? event.midi % 12 : -1));
+			const finalRoots = piece.events
+				.filter(
+					(event) =>
+						event.kind === "tone" &&
+						event.voice === "bass" &&
+						event.time >= final.startBeat &&
+						event.time < final.startBeat + final.beats,
+				)
+				.map((event) => (event.kind === "tone" ? event.midi % 12 : -1));
+			expect(finalRoots.length).toBeGreaterThan(0);
+			expect(chorusRoots.length).toBeGreaterThan(0);
+			for (const pc of finalRoots.slice(0, 4)) {
+				expect(chorusRoots.some((root) => (root + 2) % 12 === pc)).toBe(true);
+			}
+			expect(
+				bassAt(final.startBeat).some(
+					(pc) =>
+						pc === lifted ||
+						pc === (lifted + 7) % 12 ||
+						pc === (lifted + 5) % 12 ||
+						pc === (lifted + 9) % 12 ||
+						pc === (lifted + 8) % 12 ||
+						pc === (lifted + 3) % 12 ||
+						pc === (lifted + 10) % 12,
+				),
+			).toBe(true);
+		}
 	});
 
 	test("builds stanza density into pre-chorus lift and refrain drive", () => {

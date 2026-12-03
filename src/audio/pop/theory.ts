@@ -135,6 +135,100 @@ export interface ProgressionOptions {
 	endWithCadence?: boolean;
 }
 
+// Mid-century song turns kept diatonic to the key: major leans on
+// I–vi–IV–V, natural minor on i–VI–III–VII (natural flat seventh).
+export const VINTAGE_MAJOR_FAMILY: readonly number[] = [1, 6, 4, 5];
+export const VINTAGE_MINOR_FAMILY: readonly number[] = [1, 6, 3, 7];
+
+export type ModalAche = "dorianFour" | "flatSeven";
+
+export function acheForMode(mode: PopMode): ModalAche {
+	return mode === "major" ? "flatSeven" : "dorianFour";
+}
+
+export interface VintageLoop {
+	acheIndex: number;
+	degrees: number[];
+}
+
+// One 8-bar refrain loop from the vintage families: starts on tonic, ends on
+// dominant so the next tonic arrives as an authentic cadence, and carries a
+// single modal ache (flat VII major in major, Dorian IV major in minor) at a
+// varying middle position. Varies per seed via the middle-turn order.
+export function composeVintageLoop(
+	rng: RandomSource,
+	mode: PopMode,
+	length: number,
+): VintageLoop {
+	if (!Number.isInteger(length) || length < 4) {
+		throw new Error(`Vintage loop length must be an integer >= 4: ${length}`);
+	}
+	const family = mode === "major" ? VINTAGE_MAJOR_FAMILY : VINTAGE_MINOR_FAMILY;
+	const degrees: number[] = [1];
+	while (degrees.length < length - 1) {
+		const candidates = family.filter(
+			(degree) => degree !== degrees[degrees.length - 1],
+		);
+		degrees.push(pickFrom(rng, candidates.length > 0 ? candidates : family));
+	}
+	degrees.push(5);
+	const acheIndex = intBetween(rng, 2, length - 3);
+	const acheDegree = mode === "major" ? 7 : 4;
+	degrees[acheIndex] = acheDegree;
+	return { acheIndex, degrees };
+}
+
+// Spells a vintage slot: natural VII (flat-seventh major) in minor stays
+// diatonic, while the ache borrows one color — flat VII major in major,
+// Dorian IV major in minor — plus an optional seventh for dominant tension.
+export function spellVintageChord(
+	tonicMidi: number,
+	mode: PopMode,
+	degree: number,
+	options: { ache?: boolean; seventh?: boolean } = {},
+): number[] {
+	if (options.ache === true) {
+		if (mode === "major") {
+			const root = tonicMidi + 10;
+			const tones = [root, root + 4, root + 7];
+			if (options.seventh === true) {
+				tones.push(root + 10);
+			}
+			return tones;
+		}
+		const root = tonicMidi + degreeRootOffset(mode, 4);
+		const tones = [root, root + 4, root + 7];
+		if (options.seventh === true) {
+			tones.push(root + 10);
+		}
+		return tones;
+	}
+	if (mode === "minor" && degree === 7) {
+		const root = tonicMidi + 10;
+		const tones = [root, root + 4, root + 7];
+		if (options.seventh === true) {
+			tones.push(root + 10);
+		}
+		return tones;
+	}
+	return spellChord(
+		tonicMidi,
+		mode,
+		degree,
+		options.seventh === true ? { seventh: true } : {},
+	);
+}
+
+// Whole-step lift for the final refrain: chromatic +2 (major stays major,
+// natural minor stays natural minor) so bass, piano, and violin shift together.
+export function liftWholeStep(midi: number): number {
+	return midi + 2;
+}
+
+export function liftedTonicPc(tonicPc: number): number {
+	return (((tonicPc + 2) % 12) + 12) % 12;
+}
+
 // One original progression per section from generic function rules: start on
 // tonic, wander tonic <-> subdominant, visit dominant, resolve. The final two
 // slots form an authentic cadence (V–I or VII–i) when endWithCadence is set.

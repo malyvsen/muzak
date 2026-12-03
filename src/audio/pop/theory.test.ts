@@ -2,13 +2,17 @@ import { describe, expect, test } from "vitest";
 import { createRandomSource } from "../rng";
 import { coverageGaps, SAMPLE_MAPS, SAMPLE_RANGES } from "../samples";
 import {
+	acheForMode,
 	chordIntervals,
 	composeProgression,
+	composeVintageLoop,
 	degreeFunction,
 	degreeMidi,
 	degreeOffset,
 	diatonicStepsBetween,
 	fitVoicingInRange,
+	liftedTonicPc,
+	liftWholeStep,
 	nearestScaleTone,
 	POP_KEYS,
 	POP_TEMPO_MAX,
@@ -18,7 +22,10 @@ import {
 	popBeatsRange,
 	scaleSteps,
 	spellChord,
+	spellVintageChord,
 	transposeDiatonic,
+	VINTAGE_MAJOR_FAMILY,
+	VINTAGE_MINOR_FAMILY,
 	voicePianoChord,
 } from "./theory";
 
@@ -128,6 +135,75 @@ describe("functional harmony", () => {
 		expect(() =>
 			composeProgression(createRandomSource(1), "major", 0),
 		).toThrow();
+	});
+
+	test("loops vintage families with one modal ache and cadence close", () => {
+		const seen = new Set<string>();
+		for (let seed = 1; seed <= 20; seed += 1) {
+			const major = composeVintageLoop(createRandomSource(seed), "major", 16);
+			expect(major.degrees).toHaveLength(16);
+			expect(major.degrees[0]).toBe(1);
+			expect(major.degrees[major.degrees.length - 1]).toBe(5);
+			for (let index = 0; index < major.degrees.length - 1; index += 1) {
+				const degree = major.degrees[index] as number;
+				if (index === major.acheIndex) {
+					expect(degree).toBe(7);
+					continue;
+				}
+				expect(VINTAGE_MAJOR_FAMILY).toContain(degree);
+			}
+			expect(major.degrees[major.acheIndex]).toBe(7);
+			expect(major.acheIndex).toBeGreaterThanOrEqual(2);
+			expect(major.acheIndex).toBeLessThanOrEqual(13);
+			seen.add(major.degrees.join("-"));
+			const minor = composeVintageLoop(
+				createRandomSource(seed + 100),
+				"minor",
+				8,
+			);
+			expect(minor.degrees).toHaveLength(8);
+			expect(minor.degrees[0]).toBe(1);
+			expect(minor.degrees[minor.degrees.length - 1]).toBe(5);
+			for (let index = 0; index < minor.degrees.length - 1; index += 1) {
+				const degree = minor.degrees[index] as number;
+				if (index === minor.acheIndex) {
+					expect(degree).toBe(4);
+					continue;
+				}
+				expect(VINTAGE_MINOR_FAMILY).toContain(degree);
+			}
+			expect(minor.degrees[minor.acheIndex]).toBe(4);
+			seen.add(minor.degrees.join("-"));
+		}
+		expect(seen.size).toBeGreaterThan(1);
+		expect(() =>
+			composeVintageLoop(createRandomSource(1), "major", 3),
+		).toThrow();
+	});
+
+	test("spells modal ache and natural minor VII without stray borrowing", () => {
+		expect(acheForMode("major")).toBe("flatSeven");
+		expect(acheForMode("minor")).toBe("dorianFour");
+		expect(spellVintageChord(60, "major", 7, { ache: true })).toEqual([
+			70, 74, 77,
+		]);
+		expect(spellVintageChord(57, "minor", 4, { ache: true })).toEqual([
+			62, 66, 69,
+		]);
+		expect(spellVintageChord(57, "minor", 7)).toEqual([67, 71, 74]);
+		expect(spellVintageChord(60, "major", 1)).toEqual([60, 64, 67]);
+		expect(
+			spellVintageChord(60, "major", 7, { ache: true, seventh: true })[3],
+		).toBe(80);
+	});
+
+	test("lifts the final a whole step with matched pitch classes", () => {
+		expect(liftWholeStep(60)).toBe(62);
+		expect(liftedTonicPc(0)).toBe(2);
+		expect(liftedTonicPc(11)).toBe(1);
+		for (const tonic of [0, 2, 4, 5, 7, 9, 10, 11]) {
+			expect(liftedTonicPc(tonic)).toBe((tonic + 2) % 12);
+		}
 	});
 });
 
