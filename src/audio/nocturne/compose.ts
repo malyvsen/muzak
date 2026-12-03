@@ -1,7 +1,9 @@
 import { clampVelocity, subtleLift } from "../balance";
-import type { Composition, MusicEvent } from "../compositions";
+import type { Composition, MusicEvent, TempoPoint } from "../compositions";
 import {
 	createRandomSource,
+	createRng,
+	nextFloat,
 	pickFrom,
 	type RandomSource,
 	randomSeed,
@@ -90,6 +92,7 @@ export function composeNocturne(seed: number = randomSeed()): NocturneResult {
 		tagBars,
 		totalBars,
 	});
+	const tempoMap = nocturneTempoMap(seed, tempo, { aBars, bBars, tagBars });
 	return {
 		beats,
 		events,
@@ -97,7 +100,43 @@ export function composeNocturne(seed: number = randomSeed()): NocturneResult {
 		progression,
 		sections: { aBars, aPrimeBars, bBars, tagBars },
 		tempo,
+		tempoMap,
 	};
+}
+
+// Tempo arch forked from the seed so note pitches and rhythms stay stable:
+// mid-phrase push through A into a contrasting B, breath-bar ease back to
+// nominal at the tag, final tag downbeat beaten at a seeded 0.7–0.8x with a
+// 38 BPM floor.
+function nocturneTempoMap(
+	seed: number,
+	tempo: number,
+	sections: { aBars: number; bBars: number; tagBars: number },
+): TempoPoint[] {
+	const totalBars = sections.aBars * 2 + sections.bBars + sections.tagBars;
+	const fork = createRng((seed ^ 0x9e3779b9) >>> 0);
+	const pushAStep = nextFloat(fork);
+	const pushA = 0.02 + pushAStep.value * 0.03;
+	const pushBStep = nextFloat(pushAStep.rng);
+	const pushB = 0.01 + pushBStep.value * 0.02;
+	const rallStep = nextFloat(pushBStep.rng);
+	const ratio = 0.7 + rallStep.value * 0.1;
+	return [
+		{ beat: 0, tempo },
+		{
+			beat: sections.aBars * 4,
+			tempo: Math.min(tempo * (1 + pushA), NOCTURNE_TEMPO_MAX + 4),
+		},
+		{
+			beat: (sections.aBars + sections.bBars) * 4,
+			tempo: Math.min(tempo * (1 + pushB), NOCTURNE_TEMPO_MAX + 4),
+		},
+		{ beat: (totalBars - sections.tagBars) * 4, tempo },
+		{
+			beat: (totalBars - 1) * 4,
+			tempo: Math.max(38, tempo * ratio),
+		},
+	];
 }
 
 function renderLeftHand(

@@ -439,3 +439,58 @@ describe("nocturne composer", () => {
 		expect(Math.max(...gaps) - Math.min(...gaps)).toBeGreaterThan(0.2);
 	});
 });
+
+describe("nocturne tempo arch", () => {
+	test.each([1, 2, 3, 4, 5, 6, 7, 8])(
+		"seed %i pushes mid-phrase and eases the closing tag",
+		(seed) => {
+			const result = composeNocturne(seed);
+			const { sections, tempo, tempoMap } = result;
+			expect(tempoMap).toBeDefined();
+			expect(tempoMap).toHaveLength(5);
+			const map = tempoMap ?? [];
+			for (let index = 1; index < map.length; index += 1) {
+				expect(map[index]?.beat).toBeGreaterThan(map[index - 1]?.beat ?? 0);
+			}
+			expect(map[0]?.beat).toBe(0);
+			expect(map[0]?.tempo).toBe(tempo);
+			const totalBars =
+				sections.aBars +
+				sections.bBars +
+				sections.aPrimeBars +
+				sections.tagBars;
+			// End of A pushed +2–5% over nominal.
+			expect(map[1]?.beat).toBe(sections.aBars * 4);
+			expect((map[1]?.tempo ?? 0) / tempo).toBeGreaterThanOrEqual(1.02);
+			expect((map[1]?.tempo ?? 0) / tempo).toBeLessThanOrEqual(1.05 + 1e-9);
+			// End of B pushed +1–3%: contrast without matching A.
+			expect(map[2]?.beat).toBe((sections.aBars + sections.bBars) * 4);
+			expect((map[2]?.tempo ?? 0) / tempo).toBeGreaterThanOrEqual(1.01);
+			expect((map[2]?.tempo ?? 0) / tempo).toBeLessThanOrEqual(1.03 + 1e-9);
+			// Peaks stay within the cap.
+			expect(map[1]?.tempo).toBeLessThanOrEqual(NOCTURNE_TEMPO_MAX + 4);
+			expect(map[2]?.tempo).toBeLessThanOrEqual(NOCTURNE_TEMPO_MAX + 4);
+			// Tag opens back at nominal.
+			expect(map[3]?.beat).toBe((totalBars - sections.tagBars) * 4);
+			expect(map[3]?.tempo).toBe(tempo);
+			// Final tag downbeat beaten below nominal with a 38 BPM floor.
+			const last = map[map.length - 1];
+			expect(last?.beat).toBe((totalBars - 1) * 4);
+			expect(last?.tempo).toBeLessThan(tempo);
+			expect(last?.tempo).toBeGreaterThanOrEqual(38);
+			expect((last?.tempo ?? 0) / tempo).toBeLessThanOrEqual(0.8 + 1e-9);
+			expect(tempo).toBeGreaterThanOrEqual(NOCTURNE_TEMPO_MIN);
+			expect(tempo).toBeLessThanOrEqual(NOCTURNE_TEMPO_MAX);
+		},
+	);
+
+	test("is deterministic per seed and varies the arch across seeds", () => {
+		expect(composeNocturne(11).tempoMap).toEqual(composeNocturne(11).tempoMap);
+		const maps = new Set(
+			[1, 2, 3, 4, 5, 6, 7, 8].map((seed) =>
+				JSON.stringify(composeNocturne(seed).tempoMap),
+			),
+		);
+		expect(maps.size).toBeGreaterThan(1);
+	});
+});
