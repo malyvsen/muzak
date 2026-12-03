@@ -86,18 +86,20 @@ describe("volume gestures", () => {
 describe("layout isolation", () => {
 	test("locks the device row so rail content cannot stretch the display", () => {
 		expect(cssRule(".device")).toMatch(
-			/grid-template-rows\s*:\s*minmax\(\s*0\s*,/,
+			/grid-template-rows\s*:\s*minmax\(\s*0\s*,\s*1fr\s*\)/,
 		);
 	});
 
 	test("lets both cells shrink below intrinsic size", () => {
 		expect(cssRule(".display")).toMatch(/min-height\s*:\s*0/);
+		expect(cssRule(".display")).toMatch(/min-width\s*:\s*0/);
 		expect(cssRule(".rail")).toMatch(/min-height\s*:\s*0/);
+		expect(cssRule(".rail")).toMatch(/min-width\s*:\s*0/);
 	});
 
 	test("contains rail overflow inside its own cell", () => {
 		const rail = cssRule(".rail");
-		expect(rail).toMatch(/overflow\s*:\s*(hidden|auto|clip)/);
+		expect(rail).toMatch(/overflow\s*:\s*(hidden|clip)/);
 		expect(rail).toMatch(/max-height\s*:\s*100%/);
 	});
 });
