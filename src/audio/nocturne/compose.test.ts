@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { compositionForGenre } from "../compositions";
 import { expectDispatchedInOrder, recordDispatch } from "../fakeTone";
 import { nearestSampleMidi, SAMPLE_MAPS } from "../samples";
-import { composeNocturne, type NocturneResult, rubatoOffset } from "./compose";
+import { composeNocturne, type NocturneResult } from "./compose";
 import {
 	leadingMelody,
 	NOCTURNE_A_BARS_MAX,
@@ -35,7 +35,7 @@ function structuralLeads(
 	const total = progression.length;
 	const found: { bar: number; midi: number }[] = [];
 	for (let bar = 0; bar < total; bar += 1) {
-		const expected = bar * 4 + rubatoOffset(bar, total);
+		const expected = bar * 4;
 		let best: { midi: number; time: number } | null = null;
 		for (const event of events) {
 			if (event.kind !== "tone" || event.voice !== "lead") {

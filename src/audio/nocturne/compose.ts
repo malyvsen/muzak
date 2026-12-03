@@ -52,10 +52,6 @@ export interface NocturneResult extends Composition {
 	};
 }
 
-export function rubatoOffset(bar: number, totalBars: number): number {
-	return 0.05 * Math.sin((2 * Math.PI * bar) / totalBars);
-}
-
 export function composeNocturne(seed: number = randomSeed()): NocturneResult {
 	const random = createRandomSource(seed);
 	const key = pickFrom(random, KEYS);
@@ -84,13 +80,12 @@ export function composeNocturne(seed: number = randomSeed()): NocturneResult {
 	const totalBars = aBars + bBars + aPrimeBars + tagBars;
 	const beats = totalBars * 4;
 	const events: MusicEvent[] = [];
-	renderLeftHand(events, progression, totalBars, bassLift);
+	renderLeftHand(events, progression, bassLift);
 	renderCantabile(events, key, progression, random, {
 		aBars,
 		bBars,
 		leadLift,
 		tagBars,
-		totalBars,
 	});
 	const tempoMap = nocturneTempoMap(seed, tempo, { aBars, bBars, tagBars });
 	return {
@@ -142,15 +137,13 @@ function nocturneTempoMap(
 function renderLeftHand(
 	events: MusicEvent[],
 	progression: readonly NocturneChord[],
-	totalBars: number,
 	bassLift: number,
 ): void {
 	for (const [bar, chord] of progression.entries()) {
-		const offset = rubatoOffset(bar, totalBars);
 		const upper = upperTones(chord.triadPcs);
 		const pattern = [upper[0], upper[1], upper[2], upper[1]] as const;
 		for (let slot = 0; slot < 12; slot += 1) {
-			const time = bar * 4 + slot / 3 + offset;
+			const time = bar * 4 + slot / 3;
 			const downbeat = slot === 0;
 			const beatStart = slot % 3 === 0;
 			if (downbeat) {
@@ -187,7 +180,6 @@ function renderCantabile(
 		bBars: number;
 		leadLift: number;
 		tagBars: number;
-		totalBars: number;
 	},
 ): void {
 	const total = progression.length;
@@ -259,14 +251,13 @@ function renderCantabile(
 		return base + span * Math.sin(Math.PI * position);
 	};
 	for (let bar = 0; bar < total; bar += 1) {
-		const offset = rubatoOffset(bar, sections.totalBars);
 		const midi = structural.get(bar) as number;
 		const breath = breathBars.has(bar);
 		events.push({
 			duration: breath ? 2 : 3,
 			kind: "tone",
 			midi,
-			time: bar * 4 + offset,
+			time: bar * 4,
 			velocity: clampVelocity(
 				(bar === tagEnd ? 0.64 : archVelocity(bar, 0.62, 0.07)) *
 					sections.leadLift,
@@ -280,7 +271,7 @@ function renderCantabile(
 				duration: 1.5,
 				kind: "tone",
 				midi: passing,
-				time: bar * 4 + 2 + offset,
+				time: bar * 4 + 2,
 				velocity: clampVelocity(
 					archVelocity(bar, 0.56, 0.05) * sections.leadLift,
 				),
@@ -292,20 +283,17 @@ function renderCantabile(
 		aBars: sections.aBars,
 		bBars: sections.bBars,
 		leadLift: sections.leadLift,
-		totalBars: sections.totalBars,
 	});
 	decorateReprise(events, key, structural, breathBars, random, {
 		aPrimeEnd,
 		aPrimeStart,
 		leadLift: sections.leadLift,
-		totalBars: sections.totalBars,
 	});
 	decorateTag(events, key, structural, random, {
 		leadLift: sections.leadLift,
 		tagBars: sections.tagBars,
 		tagDominant,
 		tagEnd,
-		totalBars: sections.totalBars,
 	});
 }
 
@@ -321,7 +309,6 @@ function decorateSkeleton(
 		aBars: number;
 		bBars: number;
 		leadLift: number;
-		totalBars: number;
 	},
 ): void {
 	const rate = (bar: number): number => {
@@ -343,7 +330,7 @@ function decorateSkeleton(
 		}
 		const midi = structural.get(bar) as number;
 		const next = structural.get(bar + 1) as number;
-		const base = bar * 4 + rubatoOffset(bar, sections.totalBars);
+		const base = bar * 4;
 		const choice = random();
 		if (choice < 1 / 3) {
 			emitGraceNotes(
@@ -386,7 +373,6 @@ function decorateReprise(
 		aPrimeEnd: number;
 		aPrimeStart: number;
 		leadLift: number;
-		totalBars: number;
 	},
 ): void {
 	for (let bar = sections.aPrimeStart + 1; bar < sections.aPrimeEnd; bar += 1) {
@@ -395,8 +381,7 @@ function decorateReprise(
 		}
 		const midi = structural.get(bar) as number;
 		const next = structural.get(bar + 1) as number;
-		const offset = rubatoOffset(bar, sections.totalBars);
-		const base = bar * 4 + offset;
+		const base = bar * 4;
 		const choice = random();
 		if (choice < 0.2) {
 			emitGraceNotes(
@@ -421,7 +406,7 @@ function decorateReprise(
 			emitGraceNotes(
 				events,
 				run,
-				bar * 4 + 2 + offset,
+				bar * 4 + 2,
 				run.map((_, index) => 0.15 * (index + 1)),
 				0.12,
 				sections.leadLift,
@@ -456,7 +441,7 @@ function decorateReprise(
 				emitRun(
 					events,
 					buildChromaticApproach(key, midi, next, random() < 0.5 ? 1 : 2),
-					bar * 4 + 2 + offset,
+					bar * 4 + 2,
 					sections.leadLift,
 				);
 			}
@@ -472,7 +457,7 @@ function decorateReprise(
 			emitRun(
 				events,
 				buildFiorituraRun(key, midi, next, noteCount),
-				bar * 4 + 2 + offset,
+				bar * 4 + 2,
 				sections.leadLift,
 			);
 		}
@@ -492,12 +477,10 @@ function decorateTag(
 		tagBars: number;
 		tagDominant: number;
 		tagEnd: number;
-		totalBars: number;
 	},
 ): void {
 	const from = structural.get(sections.tagDominant) as number;
 	const toward = structural.get(sections.tagEnd) as number;
-	const offset = rubatoOffset(sections.tagDominant, sections.totalBars);
 	const noteCount =
 		sections.tagBars <= 2
 			? 4 + Math.floor(random() * 2)
@@ -505,18 +488,13 @@ function decorateTag(
 	const notes = buildFiorituraRun(key, from, toward, noteCount);
 	const first = notes.slice(0, Math.ceil(notes.length / 2));
 	// Split across beats 3 and 4 so neither group crosses an integer
-	// boundary whatever the rubato offset is; the beat-4 group still ends
-	// strictly before the final tonic downbeat.
-	emitRun(
-		events,
-		first,
-		sections.tagDominant * 4 + 2 + offset,
-		sections.leadLift,
-	);
+	// boundary; the beat-4 group still ends strictly before the final
+	// tonic downbeat.
+	emitRun(events, first, sections.tagDominant * 4 + 2, sections.leadLift);
 	emitRun(
 		events,
 		notes.slice(first.length),
-		sections.tagDominant * 4 + 3 + offset,
+		sections.tagDominant * 4 + 3,
 		sections.leadLift,
 	);
 }
@@ -542,8 +520,7 @@ function emitGraceNotes(
 }
 
 // Long runs share one subdivision: the whole run spans 0.75 of a beat,
-// so even 11 notes stay clear of the next integer boundary whatever the
-// rubato offset (±0.05) is.
+// so even 11 notes stay clear of the next integer boundary.
 function emitRun(
 	events: MusicEvent[],
 	notes: readonly number[],
@@ -571,8 +548,8 @@ function emitPreDownbeat(
 	leadLift: number,
 ): void {
 	// Anchored to the integer downbeat so the grace never crosses into the
-	// next beat even when rubato pushes the resolution late. The lead is
-	// polyphonic, so a double-third sounds both tones together.
+	// next beat. The lead is polyphonic, so a double-third sounds both
+	// tones together.
 	const time = (bar + 1) * 4 - 0.25;
 	for (const midi of notes) {
 		events.push({

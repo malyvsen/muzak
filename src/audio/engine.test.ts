@@ -1161,21 +1161,14 @@ describe("ordered scheduling", () => {
 			await engine.setGenre(genre.id);
 			await engine.start();
 			const tick = loopCallback();
-			// Chained genres run at their own per-piece tempo; tick with the
-			// slowest step so artificial test time never falls behind the
-			// fastest-scheduled piece across a concatenation boundary.
-			const rate =
-				genre.id === "techno"
-					? 60 / 124
-					: genre.id === "pop"
-						? 60 / 88
-						: 60 / engine.getTempo();
-			// Tick enough slices to cover several loops of any piece length;
-			// mono order must hold regardless of where the wrap lands.
+			// Musical intervals run at the live transport tempo, so advance
+			// fake time by whatever the tick just retuned to; a fixed nominal
+			// step would drift against in-piece tempo curves and fake an order
+			// violation the real transport never schedules.
 			let time = 100;
 			for (let slice = 0; slice < 200 * 6; slice += 1) {
 				tick(time);
-				time += rate / 6;
+				time += 60 / toneFakes.transport.bpm.value / 6;
 			}
 			for (const kind of MONO_KINDS) {
 				for (const times of scheduledTimes(toneFakes.nodes, kind)) {

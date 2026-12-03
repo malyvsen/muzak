@@ -341,11 +341,14 @@ export class Engine {
 				retune(tempo);
 				// Slice-relative offsets through the single choke point below:
 				// baseTime + event.time * spb == time + (event.time - sliceStart) * spb.
+				// Slice membership in integer sixth units: float
+				// [sliceStart, sliceStart + SLICE_BEATS) edges can round to
+				// different sides of a boundary-exact event time (triplet
+				// slots, eighth offbeats) and dispatch it twice or drop it.
 				dispatchEvents(
 					voices,
 					current.events.filter(
-						(event) =>
-							event.time >= sliceStart && event.time < sliceStart + SLICE_BEATS,
+						(event) => Math.floor(event.time / SLICE_BEATS + 1e-9) === slice,
 					),
 					time - sliceStart * spb,
 					spb,
