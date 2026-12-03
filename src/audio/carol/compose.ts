@@ -168,78 +168,6 @@ export function composeCarol(
 	};
 }
 
-// Outer churn intervals come from the protagonist's own steps: stepwise
-// lullabies churn chromatically, leapy dances arpeggiate a broken chord.
-function deriveChurnBase(character: CarolCharacter): readonly number[] {
-	if (character.stepwiseFraction >= 0.65) {
-		return [0, 1, 0, 1, 2, 1, 0, 1];
-	}
-	if (character.maxLeap >= 7) {
-		return [0, 7, 12, 7, 4, 7, 12, 7];
-	}
-	return [0, 4, 7, 4, 3, 4, 7, 4];
-}
-
-// Run contours sample their stride from meanStep so stepwise tunes run by
-// seconds and leapy tunes by thirds/fourths, staying inside the octave.
-function deriveRuns(character: CarolCharacter): {
-	descent: readonly number[];
-	rebound: readonly number[];
-} {
-	const stride = Math.min(4, Math.max(1, Math.round(character.meanStep)));
-	const descent: number[] = [];
-	for (let index = 0; index < 8; index += 1) {
-		descent.push(Math.max(0, 12 - index * stride));
-	}
-	const rebound: number[] = [];
-	for (let index = 0; index < 4; index += 1) {
-		rebound.push(Math.max(0, 12 - index * stride));
-	}
-	const pivot = rebound[3] as number;
-	for (let index = 1; index <= 4; index += 1) {
-		rebound.push(Math.min(12, pivot + index * stride));
-	}
-	return { descent, rebound };
-}
-
-// Root motion favors dominant drive when drive is high and the
-// i-VI-iv-v nostalgia when calm is high; the opening root stays on the
-// tonic so the loop still closes.
-function deriveRootCycle(character: CarolCharacter): readonly number[] {
-	if (character.drive > 0.6) {
-		return [0, 7, 5, 7];
-	}
-	if (character.calm > 0.6) {
-		return [0, 8, 5, 7];
-	}
-	return [0, 5, 3, 7];
-}
-
-function deriveOuterVelocities(character: CarolCharacter): {
-	bass: number;
-	downbeat: number;
-	lead: number;
-	quote: number;
-} {
-	const bass = 0.45 + 0.1 * character.drive;
-	return {
-		bass,
-		downbeat: bass + 0.05,
-		lead: 0.5 + 0.1 * character.drive,
-		quote: 0.55 + 0.05 * character.grandeur,
-	};
-}
-
-function deriveMiddleVelocities(character: CarolCharacter): {
-	bass: number;
-	lead: number;
-} {
-	return {
-		bass: 0.36 - 0.08 * character.calm,
-		lead: 0.55 + 0.1 * character.calm,
-	};
-}
-
 function renderOuterBass(
 	events: MusicEvent[],
 	startBar: number,
@@ -254,22 +182,24 @@ function renderOuterBass(
 		velocity: number;
 	},
 ): void {
-	const churnFull: number[] = [];
-	for (const tone of opts.churnBase) {
-		churnFull.push(tone, 12);
-	}
+	const churnFull = expandChurnFull(opts.churnBase);
 	const steps = OUTER_STEPS[opts.archetype];
 	for (let bar = 0; bar < bars; bar += 1) {
-		const root =
-			tonic + (opts.rootCycle[bar % opts.rootCycle.length] as number);
+		const root = outerBassRootAt(tonic, opts.rootCycle, bar);
 		for (let step = 0; step < steps; step += 1) {
 			const time = (startBar + bar) * 4 + step * (4 / steps);
+			const offset = outerBassOffsetAt(
+				opts.archetype,
+				opts.churnBase,
+				churnFull,
+				step,
+			);
 			if (opts.archetype === "stormFrame") {
 				const downbeat = step === 0;
 				events.push({
 					duration: downbeat ? 0.3 : 0.22,
 					kind: "tone",
-					midi: root + (churnFull[step % churnFull.length] as number),
+					midi: root + offset,
 					time,
 					velocity: clampVelocity(
 						(downbeat ? opts.downbeatVelocity : opts.velocity) * lift,
@@ -280,17 +210,16 @@ function renderOuterBass(
 				events.push({
 					duration: 0.4,
 					kind: "tone",
-					midi: root + (opts.churnBase[step % opts.churnBase.length] as number),
+					midi: root + offset,
 					time,
 					velocity: clampVelocity(opts.velocity * lift),
 					voice: "bass",
 				});
 			} else {
-				const indices = [0, 2, 4, 6];
 				events.push({
 					duration: 0.9,
 					kind: "tone",
-					midi: root + (opts.churnBase[indices[step] as number] as number),
+					midi: root + offset,
 					time,
 					velocity: clampVelocity(opts.velocity * lift),
 					voice: "bass",
@@ -394,17 +323,9 @@ function layOuterRun(
 	opts: { archetype: CarolArchetype; velocity: number },
 ): void {
 	const steps = OUTER_STEPS[opts.archetype];
-	const duration =
-		opts.archetype === "stormFrame"
-			? 0.2
-			: opts.archetype === "danceFrame"
-				? 0.4
-				: 0.9;
+	const duration = outerStepDurationFor(opts.archetype);
 	for (let step = 0; step < steps; step += 1) {
-		const offset =
-			opts.archetype === "cradleFrame"
-				? (run[(step * 2) % run.length] as number)
-				: (run[step % run.length] as number);
+		const offset = outerRunOffsetAt(opts.archetype, run, step);
 		events.push({
 			duration,
 			kind: "tone",
@@ -657,6 +578,135 @@ function leadForTagBar(bar: number, bars: number, outerLead: number): number {
 		return outerLead + 11;
 	}
 	return outerLead;
+}
+
+// Outer churn intervals come from the protagonist's own steps: stepwise
+// lullabies churn chromatically, leapy dances arpeggiate a broken chord.
+function deriveChurnBase(character: CarolCharacter): readonly number[] {
+	if (character.stepwiseFraction >= 0.65) {
+		return [0, 1, 0, 1, 2, 1, 0, 1];
+	}
+	if (character.maxLeap >= 7) {
+		return [0, 7, 12, 7, 4, 7, 12, 7];
+	}
+	return [0, 4, 7, 4, 3, 4, 7, 4];
+}
+
+// Run contours sample their stride from meanStep so stepwise tunes run by
+// seconds and leapy tunes by thirds/fourths, staying inside the octave.
+function deriveRuns(character: CarolCharacter): {
+	descent: readonly number[];
+	rebound: readonly number[];
+} {
+	const stride = Math.min(4, Math.max(1, Math.round(character.meanStep)));
+	const descent: number[] = [];
+	for (let index = 0; index < 8; index += 1) {
+		descent.push(Math.max(0, 12 - index * stride));
+	}
+	const rebound: number[] = [];
+	for (let index = 0; index < 4; index += 1) {
+		rebound.push(Math.max(0, 12 - index * stride));
+	}
+	const pivot = rebound[3] as number;
+	for (let index = 1; index <= 4; index += 1) {
+		rebound.push(Math.min(12, pivot + index * stride));
+	}
+	return { descent, rebound };
+}
+
+// Root motion favors dominant drive when drive is high and the
+// i-VI-iv-v nostalgia when calm is high; the opening root stays on the
+// tonic so the loop still closes.
+function deriveRootCycle(character: CarolCharacter): readonly number[] {
+	if (character.drive > 0.6) {
+		return [0, 7, 5, 7];
+	}
+	if (character.calm > 0.6) {
+		return [0, 8, 5, 7];
+	}
+	return [0, 5, 3, 7];
+}
+
+function deriveOuterVelocities(character: CarolCharacter): {
+	bass: number;
+	downbeat: number;
+	lead: number;
+	quote: number;
+} {
+	const bass = 0.45 + 0.1 * character.drive;
+	return {
+		bass,
+		downbeat: bass + 0.05,
+		lead: 0.5 + 0.1 * character.drive,
+		quote: 0.55 + 0.05 * character.grandeur,
+	};
+}
+
+function deriveMiddleVelocities(character: CarolCharacter): {
+	bass: number;
+	lead: number;
+} {
+	return {
+		bass: 0.36 - 0.08 * character.calm,
+		lead: 0.55 + 0.1 * character.calm,
+	};
+}
+
+// Pitch builders for the outer rhythm scaffolding: pure offsets above the
+// bar root or section tonic so later commits swap sources without touching
+// loops, durations, or event shapes.
+function expandChurnFull(churnBase: readonly number[]): number[] {
+	const full: number[] = [];
+	for (const tone of churnBase) {
+		full.push(tone, 12);
+	}
+	return full;
+}
+
+function outerBassRootAt(
+	tonic: number,
+	rootCycle: readonly number[],
+	bar: number,
+): number {
+	return tonic + (rootCycle[bar % rootCycle.length] as number);
+}
+
+const OUTER_BASS_CRADLE_INDICES: readonly number[] = [0, 2, 4, 6];
+
+function outerBassOffsetAt(
+	archetype: CarolArchetype,
+	churnBase: readonly number[],
+	churnFull: readonly number[],
+	step: number,
+): number {
+	if (archetype === "stormFrame") {
+		return churnFull[step % churnFull.length] as number;
+	}
+	if (archetype === "danceFrame") {
+		return churnBase[step % churnBase.length] as number;
+	}
+	return churnBase[OUTER_BASS_CRADLE_INDICES[step] as number] as number;
+}
+
+function outerRunOffsetAt(
+	archetype: CarolArchetype,
+	run: readonly number[],
+	step: number,
+): number {
+	if (archetype === "cradleFrame") {
+		return run[(step * 2) % run.length] as number;
+	}
+	return run[step % run.length] as number;
+}
+
+function outerStepDurationFor(archetype: CarolArchetype): number {
+	if (archetype === "stormFrame") {
+		return 0.2;
+	}
+	if (archetype === "danceFrame") {
+		return 0.4;
+	}
+	return 0.9;
 }
 
 function midiForPc(pc: number, low: number): number {
