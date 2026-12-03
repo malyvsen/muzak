@@ -278,3 +278,61 @@ describe("jazz rhythm section", () => {
 		expect(tags.size).toBeGreaterThanOrEqual(2);
 	});
 });
+
+describe("jazz steady time", () => {
+	test("keeps notes bit-stable with a deterministic map", () => {
+		expect(composeJazz(11)).toEqual(composeJazz(11));
+		const maps = new Set(
+			[1, 2, 3, 4, 5, 6, 7, 8].map((seed) =>
+				JSON.stringify(composeJazz(seed).tempoMap),
+			),
+		);
+		expect(maps.size).toBeGreaterThan(1);
+	});
+
+	test("pushes barely behind the final solo and holds the tag", () => {
+		const pushes: number[] = [];
+		for (const seed of SEEDS) {
+			const piece = composeJazz(seed);
+			const { sections, tempo } = piece;
+			const map = piece.tempoMap ?? [];
+			expect(map).toHaveLength(6);
+			for (let index = 1; index < map.length; index += 1) {
+				expect(map[index]?.beat).toBeGreaterThan(
+					map[index - 1]?.beat as number,
+				);
+				expect(map[index]?.tempo).toBeGreaterThan(0);
+				expect(Number.isFinite(map[index]?.tempo)).toBe(true);
+			}
+			const finalSoloStart =
+				(sections.introBars +
+					(sections.chorusCount - 2) * sections.formLength) *
+				4;
+			const headOutStart =
+				(sections.introBars +
+					(sections.chorusCount - 1) * sections.formLength) *
+				4;
+			const tagStart =
+				(sections.introBars + sections.chorusCount * sections.formLength) * 4;
+			expect(map[0]).toEqual({ beat: 0, tempo });
+			// Nominal time through the head-in and early solos.
+			expect(map[1]).toEqual({ beat: finalSoloStart, tempo });
+			// Barely-there excitement push behind the final solo only.
+			expect(map[2]?.beat).toBe(finalSoloStart + sections.formLength * 2);
+			const push = (map[2]?.tempo as number) / tempo;
+			expect(push).toBeGreaterThanOrEqual(1);
+			expect(push).toBeLessThanOrEqual(1.021);
+			pushes.push(push);
+			// Straight back to nominal on the head-out downbeat.
+			expect(map[3]).toEqual({ beat: headOutStart, tempo });
+			expect(map[4]).toEqual({ beat: tagStart, tempo });
+			// Held tag downbeat resolving into the trailing silence.
+			expect(map[5]?.beat).toBe(tagStart + 4);
+			const hold = (map[5]?.tempo as number) / tempo;
+			expect(hold).toBeLessThan(1);
+			expect(hold).toBeGreaterThanOrEqual(0.79);
+		}
+		const mean = pushes.reduce((sum, value) => sum + value, 0) / pushes.length;
+		expect(mean).toBeGreaterThan(1.005);
+	});
+});

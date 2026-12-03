@@ -1,8 +1,10 @@
 import { clampVelocity, wideLift } from "../balance";
-import type { Composition, MusicEvent } from "../compositions";
+import type { Composition, MusicEvent, TempoPoint } from "../compositions";
 import {
 	createRandomSource,
+	createRng,
 	intBetween,
+	nextFloat,
 	pickFrom,
 	type RandomSource,
 	randomSeed,
@@ -11,6 +13,7 @@ import {
 	buildArrangement,
 	type ChordSymbol,
 	chordToneSemitones,
+	JAZZ_TEMPO_MAX,
 	type JazzArrangement,
 	nearestMidiWithPc,
 	pickTempo,
@@ -96,6 +99,7 @@ export function composeJazz(seed: number = randomSeed()): JazzResult {
 	);
 	writeDrums(rng, events, bars, balance, score);
 	writeFinalHit(events, bars, tonic, balance);
+	const tempoMap = jazzTempoMap(seed, tempo, arrangement);
 	return {
 		beats,
 		events,
@@ -109,7 +113,42 @@ export function composeJazz(seed: number = randomSeed()): JazzResult {
 			tagKind: score.tagKind,
 		},
 		tempo,
+		tempoMap,
 	};
+}
+
+// Steady swing time first, feel second: nominal through the head-in and
+// early solos, a barely-there excitement push behind the final solo only,
+// straight back to nominal on the head-out downbeat, and a held tag
+// downbeat resolving into the trailing silence. No development lift, no
+// recap release, no whole-tag rallentando.
+function jazzTempoMap(
+	seed: number,
+	tempo: number,
+	arrangement: JazzArrangement,
+): TempoPoint[] {
+	const { introBars, formLength, chorusCount } = arrangement;
+	const finalSoloStart = (introBars + (chorusCount - 2) * formLength) * 4;
+	const headOutStart = (introBars + (chorusCount - 1) * formLength) * 4;
+	const tagStart = (introBars + chorusCount * formLength) * 4;
+	const finalBar = tagStart + 4;
+	// Forked from the seed so note pitches and rhythms stay bit-stable.
+	const fork = createRng((seed ^ 0x9e3779b9) >>> 0);
+	const pushStep = nextFloat(fork);
+	const push = 0.01 + pushStep.value * 0.01;
+	const holdStep = nextFloat(pushStep.rng);
+	const holdRatio = 0.8 + holdStep.value * 0.1;
+	return [
+		{ beat: 0, tempo },
+		{ beat: finalSoloStart, tempo },
+		{
+			beat: finalSoloStart + (headOutStart - finalSoloStart) / 2,
+			tempo: Math.min(tempo * (1 + push), JAZZ_TEMPO_MAX),
+		},
+		{ beat: headOutStart, tempo },
+		{ beat: tagStart, tempo },
+		{ beat: finalBar, tempo: tempo * holdRatio },
+	];
 }
 
 function planBassRoots(rng: RandomSource, bars: ChordSymbol[]): number[] {
