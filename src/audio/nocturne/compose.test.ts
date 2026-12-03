@@ -4,6 +4,7 @@ import { expectDispatchedInOrder, recordDispatch } from "../fakeTone";
 import { nearestSampleMidi, SAMPLE_MAPS } from "../samples";
 import { composeNocturne, type NocturneResult, rubatoOffset } from "./compose";
 import {
+	leadingMelody,
 	NOCTURNE_A_BARS_MAX,
 	NOCTURNE_A_BARS_MIN,
 	NOCTURNE_B_BARS,
@@ -12,6 +13,7 @@ import {
 	NOCTURNE_TEMPO_MAX,
 	NOCTURNE_TEMPO_MIN,
 	nocturneBeatsRange,
+	tonicMelody,
 } from "./theory";
 
 const SEEDS = Array.from({ length: 50 }, (_, index) => index + 1);
@@ -349,6 +351,45 @@ describe("nocturne composer", () => {
 		}
 		expect(signatures.size).toBeGreaterThanOrEqual(4);
 		expect(longRunSeeds / SEEDS.length).toBeGreaterThanOrEqual(0.3);
+	});
+
+	test("tag closes with a cadenza flourish into the final tonic", () => {
+		for (const seed of SEEDS) {
+			const result = composeNocturne(seed);
+			const { events, key, sections } = result;
+			const total = result.progression.length;
+			const tagDominant = total - 2;
+			const tagEnd = total - 1;
+			const tagStart = total - sections.tagBars;
+			const leads = events.filter(
+				(event) => event.kind === "tone" && event.voice === "lead",
+			);
+			const tagLeads = leads.filter(
+				(event) =>
+					event.kind === "tone" &&
+					event.time >= tagStart * 4 - 0.2 &&
+					event.time < total * 4,
+			);
+			// Structural downbeats only: the flourish adds runs on top.
+			expect(tagLeads.length).toBeGreaterThan(sections.tagBars);
+			const flourish = leads.filter(
+				(event) =>
+					event.kind === "tone" &&
+					event.duration < 0.3 &&
+					event.time >= tagDominant * 4 + 1.8 &&
+					event.time < tagEnd * 4,
+			);
+			expect(flourish.length).toBeGreaterThanOrEqual(4);
+			const last = [...flourish].sort((a, b) => a.time - b.time)[
+				flourish.length - 1
+			];
+			expect(last?.kind === "tone" ? last.midi : null).toBe(leadingMelody(key));
+			const structural = structuralLeads(result);
+			expect(structural[tagDominant]?.midi).toBe(leadingMelody(key));
+			expect(structural[tagEnd]?.midi).toBe(tonicMelody(key));
+			const maxTime = Math.max(...events.map((event) => event.time));
+			expect(maxTime).toBeLessThan(result.beats);
+		}
 	});
 
 	test("compositionForGenre returns a fresh nocturne each call", () => {

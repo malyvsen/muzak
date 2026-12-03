@@ -341,6 +341,28 @@ function renderCantabile(
 			);
 		}
 	}
+	// Closing cadenza flourish: one run across beats 3–4 of the tag
+	// dominant, resolving stepwise into the final tonic downbeat. Short
+	// tags only have room for a compact run; longer tags allow a full one.
+	{
+		const from = structural.get(tagDominant) as number;
+		const toward = structural.get(tagEnd) as number;
+		const offset = rubatoOffset(tagDominant, sections.totalBars);
+		const noteCount =
+			sections.tagBars <= 2
+				? 4 + Math.floor(random() * 2)
+				: 5 + Math.floor(random() * 7);
+		ornamentTagCadenza(
+			events,
+			key,
+			tagDominant,
+			offset,
+			from,
+			toward,
+			noteCount,
+			sections.leadLift,
+		);
+	}
 }
 
 function ornamentTurn(
@@ -563,6 +585,50 @@ function ornamentDoubleThird(
 			midi,
 			time,
 			velocity: clampVelocity(0.56 * leadLift),
+			voice: "lead",
+		});
+	}
+}
+
+// The closing flourish splits its run across beats 3 and 4 so neither
+// group crosses an integer boundary whatever the rubato offset is; the
+// beat-4 group still ends strictly before the final tonic downbeat.
+function ornamentTagCadenza(
+	events: MusicEvent[],
+	key: NocturneKey,
+	bar: number,
+	offset: number,
+	from: number,
+	toward: number,
+	noteCount: number,
+	leadLift: number,
+): void {
+	const notes = buildFiorituraRun(key, from, toward, noteCount);
+	const first = notes.slice(0, Math.ceil(notes.length / 2));
+	emitRunGroup(events, first, bar * 4 + 2 + offset, leadLift);
+	emitRunGroup(
+		events,
+		notes.slice(first.length),
+		bar * 4 + 3 + offset,
+		leadLift,
+	);
+}
+
+function emitRunGroup(
+	events: MusicEvent[],
+	notes: number[],
+	base: number,
+	leadLift: number,
+): void {
+	const spacing = 0.75 / notes.length;
+	const duration = Math.min(0.09, spacing * 0.75);
+	for (const [index, midi] of notes.entries()) {
+		events.push({
+			duration,
+			kind: "tone",
+			midi,
+			time: base + spacing * (index + 1),
+			velocity: clampVelocity(0.54 * leadLift),
 			voice: "lead",
 		});
 	}
