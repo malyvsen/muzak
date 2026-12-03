@@ -49,14 +49,14 @@ describe("keys and scales", () => {
 		}
 	});
 
-	test("pickTempo stays in the classical-pop pocket", () => {
+	test("pickTempo stays in the driving refrain pocket", () => {
 		const rng = createRandomSource(9);
 		for (let index = 0; index < 20; index += 1) {
 			const tempo = pickTempo(rng);
 			expect(tempo).toBeGreaterThanOrEqual(POP_TEMPO_MIN);
 			expect(tempo).toBeLessThanOrEqual(POP_TEMPO_MAX);
 		}
-		expect(popBeatsRange()).toEqual({ max: 128, min: 64 });
+		expect(popBeatsRange()).toEqual({ max: 140, min: 128 });
 	});
 
 	test("degrees follow the diatonic scales", () => {

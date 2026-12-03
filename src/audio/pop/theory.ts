@@ -1,11 +1,13 @@
 import { intBetween, pickFrom, type RandomSource } from "../rng";
 
-// Soft verse into lifted chorus: pizz stays articulate, violin releases ring.
-export const POP_TEMPO_MIN = 88;
-export const POP_TEMPO_MAX = 112;
+// Short intro into a literary stanza, lifted pre-chorus, singable refrain,
+// stripped bridge, lifted final refrain, stinger outro. Single BPM per piece;
+// the faster refrain feel comes from double-time subdivision, not meter change.
+export const POP_TEMPO_MIN = 100;
+export const POP_TEMPO_MAX = 120;
 
-const POP_BEATS_MIN = 64;
-const POP_BEATS_MAX = 128;
+const POP_BEATS_MIN = 128;
+const POP_BEATS_MAX = 140;
 
 export function popBeatsRange(): { max: number; min: number } {
 	return { max: POP_BEATS_MAX, min: POP_BEATS_MIN };

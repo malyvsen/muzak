@@ -31,15 +31,25 @@ describe("pop composer form", () => {
 		expect(new Set(beats).size).toBeGreaterThan(1);
 	});
 
-	test("follows intro-verse-chorus-outro with sections covering the piece", () => {
+	test("follows intro-stanza-prechorus-refrain-bridge-final-outro with tiling", () => {
 		const piece = composePopPiece(3);
 		const names = piece.sections.map((section) => section.name);
-		expect(names[0]).toBe("intro");
-		expect(names[names.length - 1]).toBe("outro");
-		expect(names).toContain("verse");
-		expect(names).toContain("chorus");
+		expect(names).toEqual([
+			"intro",
+			"verse",
+			"prechorus",
+			"chorus",
+			"bridge",
+			"final",
+			"outro",
+		]);
+		const prechorus = piece.sections.find(
+			(section) => section.name === "prechorus",
+		);
+		expect(prechorus?.bars).toBe(4);
 		let cursor = 0;
 		for (const section of piece.sections) {
+			expect(section.beats).toBe(section.bars * 4);
 			expect(section.startBeat).toBe(cursor);
 			cursor += section.beats;
 		}
@@ -114,8 +124,9 @@ describe("pop composer contract", () => {
 		const piece = composePopPiece(5);
 		const verse = piece.sections.find((section) => section.name === "verse");
 		const chorus = piece.sections.find((section) => section.name === "chorus");
-		if (verse === undefined || chorus === undefined) {
-			throw new Error("Missing verse or chorus");
+		const final = piece.sections.find((section) => section.name === "final");
+		if (verse === undefined || chorus === undefined || final === undefined) {
+			throw new Error("Missing verse, chorus, or final");
 		}
 		const avg = (start: number, end: number): number => {
 			const notes = piece.events.filter(
@@ -135,6 +146,9 @@ describe("pop composer contract", () => {
 		expect(
 			avg(chorus.startBeat, chorus.startBeat + chorus.beats),
 		).toBeGreaterThan(
+			avg(verse.startBeat, verse.startBeat + verse.beats) - 1.0,
+		);
+		expect(avg(final.startBeat, final.startBeat + final.beats)).toBeGreaterThan(
 			avg(verse.startBeat, verse.startBeat + verse.beats) - 0.5,
 		);
 	});

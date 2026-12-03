@@ -25,7 +25,14 @@ import {
 interface PopSection {
 	bars: number;
 	beats: number;
-	name: "chorus" | "intro" | "outro" | "verse";
+	name:
+		| "bridge"
+		| "chorus"
+		| "final"
+		| "intro"
+		| "outro"
+		| "prechorus"
+		| "verse";
 	startBeat: number;
 }
 
@@ -75,25 +82,22 @@ export function composePopPiece(seed: number = randomSeed()): PopPiece {
 }
 
 function composeForm(rng: RandomSource): PopSection[] {
-	const introBars = intBetween(rng, 2, 4);
-	let verseBars = intBetween(rng, 4, 8);
-	const chorusBars = intBetween(rng, 4, 8);
-	const chorusRepeat = rng() < 0.5;
-	const outroBars = intBetween(rng, 1, 2);
-	const initialTotal =
-		introBars + verseBars + chorusBars * (chorusRepeat ? 2 : 1) + outroBars;
-	if (initialTotal < 16) {
-		verseBars += 16 - initialTotal;
-	}
+	const introBars = intBetween(rng, 1, 2);
+	const verseBars = intBetween(rng, 6, 8);
+	const prechorusBars = 4;
+	const chorusBars = 8;
+	const bridgeBars = 4;
+	const finalBars = 8;
+	const outroBars = 1;
 	const specs: { bars: number; name: PopSection["name"] }[] = [
 		{ bars: introBars, name: "intro" },
 		{ bars: verseBars, name: "verse" },
+		{ bars: prechorusBars, name: "prechorus" },
 		{ bars: chorusBars, name: "chorus" },
+		{ bars: bridgeBars, name: "bridge" },
+		{ bars: finalBars, name: "final" },
+		{ bars: outroBars, name: "outro" },
 	];
-	if (chorusRepeat) {
-		specs.push({ bars: chorusBars, name: "chorus" });
-	}
-	specs.push({ bars: outroBars, name: "outro" });
 	let startBeat = 0;
 	return specs.map((spec) => {
 		const section: PopSection = {
@@ -128,7 +132,12 @@ function composeHarmony(
 			});
 			continue;
 		}
-		if (section.name === "intro" || section.name === "verse") {
+		if (
+			section.name === "intro" ||
+			section.name === "verse" ||
+			section.name === "prechorus" ||
+			section.name === "bridge"
+		) {
 			const progression = composeProgression(rng, key.mode, section.bars);
 			progression.forEach((degree, index) => {
 				slots.push({ degree, length: 4, start: section.startBeat + index * 4 });
@@ -209,7 +218,7 @@ function pushBass(
 			});
 			return;
 		}
-		if (kind === "chorus") {
+		if (kind === "chorus" || kind === "final") {
 			for (let offset = 0; offset < slot.length; offset += 0.5) {
 				const step = Math.round(offset * 2) % 4;
 				const midi =
@@ -277,7 +286,7 @@ function pushPad(
 	};
 	for (const slot of slots) {
 		const section = sectionOf(slot.start);
-		const isChorus = section.name === "chorus";
+		const isChorus = section.name === "chorus" || section.name === "final";
 		const tones = spellChord(tonicMid, key.mode, slot.degree, {
 			seventh: isChorus,
 		});
@@ -335,7 +344,12 @@ function pushPad(
 		}
 	}
 	for (const section of sections) {
-		if (section.name !== "intro" && section.name !== "verse") {
+		if (
+			section.name !== "intro" &&
+			section.name !== "verse" &&
+			section.name !== "prechorus" &&
+			section.name !== "bridge"
+		) {
 			continue;
 		}
 		const end = section.startBeat + section.beats;
@@ -406,7 +420,9 @@ function pushMelody(
 	const low = 72;
 	const high = 84;
 	const verse = sections.find((section) => section.name === "verse");
-	const choruses = sections.filter((section) => section.name === "chorus");
+	const choruses = sections.filter(
+		(section) => section.name === "chorus" || section.name === "final",
+	);
 	const outro = sections[sections.length - 1] as PopSection;
 	const degreeAt = (time: number): number => {
 		for (const slot of slots) {
@@ -789,7 +805,11 @@ function pushGroove(
 				}
 				continue;
 			}
-			if (section.name === "verse") {
+			if (
+				section.name === "verse" ||
+				section.name === "prechorus" ||
+				section.name === "bridge"
+			) {
 				for (const offset of [0, 2]) {
 					events.push({
 						kind: "kick",
@@ -813,7 +833,7 @@ function pushGroove(
 				}
 				continue;
 			}
-			if (section.name === "chorus") {
+			if (section.name === "chorus" || section.name === "final") {
 				for (const offset of [0, 1, 2, 3]) {
 					events.push({
 						kind: "kick",
