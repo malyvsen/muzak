@@ -74,6 +74,24 @@ const CONTRACT: Record<
 		tempoMin: number;
 	}
 > = {
+	sonatina: {
+		barAligned: false,
+		beatsRange: sonatinaBeatsRange,
+		tempoMax: SONATINA_TEMPO_MAX,
+		tempoMin: SONATINA_TEMPO_MIN,
+	},
+	nocturne: {
+		barAligned: true,
+		beatsRange: nocturneBeatsRange,
+		tempoMax: NOCTURNE_TEMPO_MAX,
+		tempoMin: NOCTURNE_TEMPO_MIN,
+	},
+	carol: {
+		barAligned: true,
+		beatsRange: carolBeatsRange,
+		tempoMax: CAROL_TEMPO_MAX,
+		tempoMin: CAROL_TEMPO_MIN,
+	},
 	ambient: {
 		barAligned: false,
 		beatsRange: ambientBeatsRange,
@@ -86,29 +104,11 @@ const CONTRACT: Record<
 		tempoMax: JAZZ_TEMPO_MAX,
 		tempoMin: JAZZ_TEMPO_MIN,
 	},
-	carol: {
-		barAligned: true,
-		beatsRange: carolBeatsRange,
-		tempoMax: CAROL_TEMPO_MAX,
-		tempoMin: CAROL_TEMPO_MIN,
-	},
-	nocturne: {
-		barAligned: true,
-		beatsRange: nocturneBeatsRange,
-		tempoMax: NOCTURNE_TEMPO_MAX,
-		tempoMin: NOCTURNE_TEMPO_MIN,
-	},
 	pop: {
 		barAligned: true,
 		beatsRange: popBeatsRange,
 		tempoMax: POP_TEMPO_MAX,
 		tempoMin: POP_TEMPO_MIN,
-	},
-	sonatina: {
-		barAligned: false,
-		beatsRange: sonatinaBeatsRange,
-		tempoMax: SONATINA_TEMPO_MAX,
-		tempoMin: SONATINA_TEMPO_MIN,
 	},
 	techno: {
 		barAligned: true,

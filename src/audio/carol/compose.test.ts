@@ -2,12 +2,7 @@ import { describe, expect, test } from "vitest";
 import { compositionForGenre, orderEventsByTime } from "../compositions";
 import { expectDispatchedInOrder, recordDispatch } from "../fakeTone";
 import { nearestSampleMidi, SAMPLE_MAPS } from "../samples";
-import {
-	type CarolResult,
-	type CarolSections,
-	type CarolTonics,
-	composeCarol,
-} from "./compose";
+import { type CarolResult, composeCarol } from "./compose";
 import {
 	CAROL_A_BARS_MAX,
 	CAROL_A_BARS_MIN,
@@ -18,7 +13,8 @@ import {
 	CAROL_TEMPO_MIN,
 	CAROLS,
 	carolBeatsRange,
-	OJ_MALUSKI_SHARP_VARIANT,
+	motifTail,
+	resolveMotif,
 	transpose,
 } from "./theory";
 
@@ -46,32 +42,22 @@ function leadMidisIn(
 }
 
 function trioMotifMidis(result: CarolResult): number[] {
-	const tonics: CarolTonics = result.tonics;
-	return transpose(CAROLS[result.selection.trio].offsets, tonics.trioLead);
+	return transpose(
+		CAROLS[result.selection.trio].offsets,
+		result.tonics.trioLead,
+	);
 }
 
-function tailQuoteMidis(result: CarolResult): number[] {
+// Either Podhale dialect variant quotes the same carol tail.
+function tailQuoteCandidates(result: CarolResult): number[][] {
 	const base =
 		result.selection.podhale === null
 			? CAROLS[result.selection.trio]
 			: CAROLS[result.selection.podhale];
-	const offsets =
-		base.id === "ojMaluski" && result.seed % 4 === 0
-			? OJ_MALUSKI_SHARP_VARIANT
-			: base.offsets;
-	const beatsPerNote = base.beatsPerNote;
-	const tonic = result.tonics.stormLead;
-	let beats = 0;
-	let first = offsets.length;
-	for (let index = offsets.length - 1; index >= 0; index -= 1) {
-		const noteBeats = beatsPerNote[index] as number;
-		if (beats + noteBeats > 8 + 1e-9) {
-			break;
-		}
-		beats += noteBeats;
-		first = index;
-	}
-	return offsets.slice(first).map((offset) => tonic + offset);
+	return [false, true].map((sharp) => {
+		const tail = motifTail(resolveMotif(base.id, sharp), 8);
+		return transpose(tail.offsets, result.tonics.stormLead);
+	});
 }
 
 function hasConsecutiveRun(haystack: number[], needle: number[]): boolean {
@@ -176,7 +162,7 @@ describe("carol composer", () => {
 
 	test("lays out storm, carol, varied reprise, and tag", () => {
 		for (const seed of SEEDS.slice(0, 10)) {
-			const sections: CarolSections = composeCarol(seed).sections;
+			const sections: CarolResult["sections"] = composeCarol(seed).sections;
 			expect(sections.bBars).toBe(8);
 			expect(sections.aPrimeBars).toBe(sections.aBars);
 		}
@@ -202,7 +188,11 @@ describe("carol composer", () => {
 			const tailStart = (sections.aBars * 2 + sections.bBars - 2) * 4;
 			const tailEnd = (sections.aBars * 2 + sections.bBars) * 4;
 			const tailLeads = leadMidisIn(result, tailStart, tailEnd);
-			expect(hasConsecutiveRun(tailLeads, tailQuoteMidis(result))).toBe(true);
+			expect(
+				tailQuoteCandidates(result).some((candidate) =>
+					hasConsecutiveRun(tailLeads, candidate),
+				),
+			).toBe(true);
 		}
 	});
 

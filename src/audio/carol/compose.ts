@@ -4,7 +4,13 @@ import {
 	type MusicEvent,
 	orderEventsByTime,
 } from "../compositions";
-import { createRandomSource, intBetween, pickFrom, randomSeed } from "../rng";
+import {
+	createRandomSource,
+	intBetween,
+	pickFrom,
+	type RandomSource,
+	randomSeed,
+} from "../rng";
 import {
 	CAROL_A_BARS_MAX,
 	CAROL_A_BARS_MIN,
@@ -15,35 +21,32 @@ import {
 	CAROL_TEMPO_MAX,
 	CAROL_TEMPO_MIN,
 	CAROLS,
-	type CarolId,
 	type CarolKey,
 	type CarolMotif,
 	type CarolSelection,
-	OJ_MALUSKI_SHARP_VARIANT,
+	motifHead,
+	motifTail,
 	pickCarols,
+	resolveMotif,
 	transpose,
 } from "./theory";
 
-export interface CarolSections {
-	aBars: number;
-	aPrimeBars: number;
-	bBars: number;
-	tagBars: number;
-}
-
-export interface CarolTonics {
-	stormBass: number;
-	stormLead: number;
-	trioBass: number;
-	trioLead: number;
-}
-
 export interface CarolResult extends Composition {
 	key: CarolKey;
-	sections: CarolSections;
+	sections: {
+		aBars: number;
+		aPrimeBars: number;
+		bBars: number;
+		tagBars: number;
+	};
 	seed: number;
 	selection: CarolSelection;
-	tonics: CarolTonics;
+	tonics: {
+		stormBass: number;
+		stormLead: number;
+		trioBass: number;
+		trioLead: number;
+	};
 }
 
 // Storm churn sits near velocity 0.5; the Trio drops the bass to a rocking
@@ -59,29 +62,37 @@ const QUOTE_LEAD_VELOCITY = 0.58;
 // Natural-minor storm roots cycling i - VI - iv - v under the churn.
 const STORM_ROOT_CYCLE = [0, 8, 5, 7];
 
-// Natural-minor scale run an octave above the storm tonic, up then down.
-const STORM_RUN_UP = [12, 10, 8, 7, 5, 3, 2, 0];
-const STORM_RUN_DOWN = [12, 10, 8, 7, 5, 7, 8, 10];
+// Low octave hammer on the downbeat, then octave-up broken-chord churn:
+// the second sixteenth already jumps an octave, so the mono line hammers
+// the octave without ever doubling a start time.
+const STORM_CHURN = [0, 12, 7, 12, 3, 12, 7, 12, 0, 12, 7, 12, 10, 12, 7, 12];
+
+// Natural-minor scale runs an octave above the storm tonic: the descent
+// falls to the tonic, the rebound sinks then climbs back. A and its
+// reprise alternate them in opposite phase for variety.
+const STORM_DESCENT = [12, 10, 8, 7, 5, 3, 2, 0];
+const STORM_REBOUND = [12, 10, 8, 7, 5, 7, 8, 10];
 
 const MAJOR_SCALE_PCS = [0, 2, 4, 5, 7, 9, 11];
 
 export function composeCarol(seed: number = randomSeed()): CarolResult {
 	const random = createRandomSource(seed);
 	const key = pickFrom(random, CAROL_KEYS);
-	const selection = pickCarols(random, seed);
+	const selection = pickCarols(random);
+	const sharpPodhale = random() < 0.5;
 	const tempo = intBetween(random, CAROL_TEMPO_MIN, CAROL_TEMPO_MAX);
 	const aBars = intBetween(random, CAROL_A_BARS_MIN, CAROL_A_BARS_MAX);
 	const bBars = CAROL_B_BARS;
 	const tagBars = intBetween(random, CAROL_TAG_BARS_MIN, CAROL_TAG_BARS_MAX);
 	const bassLift = subtleLift(random);
 	const leadLift = subtleLift(random);
-	const tonics: CarolTonics = {
+	const tonics: CarolResult["tonics"] = {
 		stormBass: midiForPc(key.stormMinorPc, 33),
 		stormLead: midiForPc(key.stormMinorPc, 60),
 		trioBass: midiForPc(key.relativeMajorPc, 41),
 		trioLead: midiForPc(key.relativeMajorPc, 62),
 	};
-	const sections: CarolSections = {
+	const sections: CarolResult["sections"] = {
 		aBars,
 		aPrimeBars: aBars,
 		bBars,
@@ -93,6 +104,10 @@ export function composeCarol(seed: number = randomSeed()): CarolResult {
 	const totalBars = tagStart + tagBars;
 	const events: MusicEvent[] = [];
 	const outerMotif = CAROLS[selection.outer];
+	const tailMotif =
+		selection.podhale === null
+			? CAROLS[selection.trio]
+			: resolveMotif(selection.podhale, sharpPodhale);
 	renderStormBass(events, 0, aBars, tonics.stormBass, bassLift);
 	renderStormLead(
 		events,
@@ -100,7 +115,6 @@ export function composeCarol(seed: number = randomSeed()): CarolResult {
 		aBars,
 		tonics.stormLead,
 		leadLift,
-		false,
 		outerMotif,
 		Math.floor(aBars / 2),
 	);
@@ -113,11 +127,7 @@ export function composeCarol(seed: number = randomSeed()): CarolResult {
 		random,
 	);
 	renderStormBass(events, aPrimeStart, aBars, tonics.stormBass, bassLift);
-	const tailMotif =
-		selection.podhale === null
-			? CAROLS[selection.trio]
-			: podhaleMotif(selection.podhale, seed % 4 === 0);
-	renderStormLeadTail(
+	renderStormReprise(
 		events,
 		aPrimeStart,
 		aBars,
@@ -138,14 +148,6 @@ export function composeCarol(seed: number = randomSeed()): CarolResult {
 	};
 }
 
-function podhaleMotif(id: CarolId, sharp: boolean): CarolMotif {
-	const motif = CAROLS[id];
-	if (motif.id === "ojMaluski" && sharp) {
-		return { ...motif, offsets: OJ_MALUSKI_SHARP_VARIANT };
-	}
-	return motif;
-}
-
 function renderStormBass(
 	events: MusicEvent[],
 	startBar: number,
@@ -161,7 +163,7 @@ function renderStormBass(
 			events.push({
 				duration: downbeat ? 0.3 : 0.22,
 				kind: "tone",
-				midi: root + churnOffset(step),
+				midi: root + (STORM_CHURN[step % STORM_CHURN.length] as number),
 				time: (startBar + bar) * 4 + step * 0.25,
 				velocity: clampVelocity(
 					(downbeat ? STORM_BASS_DOWNBEAT_VELOCITY : STORM_BASS_VELOCITY) *
@@ -173,55 +175,45 @@ function renderStormBass(
 	}
 }
 
-// Low octave hammer on the downbeat, then octave-up broken-chord churn:
-// the second sixteenth already jumps an octave, so the mono line hammers
-// the octave without ever doubling a start time.
-function churnOffset(step: number): number {
-	const pattern = [0, 12, 7, 12, 3, 12, 7, 12, 0, 12, 7, 12, 10, 12, 7, 12];
-	return pattern[step % pattern.length] as number;
-}
-
+// The storm names the outer tune without stating it: a one-bar head quote
+// mid-section, scale runs everywhere else.
 function renderStormLead(
 	events: MusicEvent[],
 	startBar: number,
 	bars: number,
 	tonic: number,
 	lift: number,
-	invert: boolean,
 	quote: CarolMotif,
 	quoteBar: number,
-	quoteBeats = 4,
 ): void {
+	const head = motifHead(quote, 4);
+	const headMidis = transpose(head.offsets, tonic);
 	for (let bar = 0; bar < bars; bar += 1) {
+		const time = (startBar + bar) * 4;
 		if (bar === quoteBar) {
-			layMotifHead(
+			layMotif(
 				events,
-				quote,
-				tonic,
-				(startBar + bar) * 4,
-				quoteBeats,
+				headMidis,
+				head.beatsPerNote,
+				time,
+				QUOTE_LEAD_VELOCITY,
 				lift,
 			);
 			continue;
 		}
-		const run =
-			(bar + (invert ? 1 : 0)) % 2 === 0 ? STORM_RUN_UP : STORM_RUN_DOWN;
-		for (let step = 0; step < 16; step += 1) {
-			events.push({
-				duration: 0.2,
-				kind: "tone",
-				midi: tonic + (run[step % run.length] as number),
-				time: (startBar + bar) * 4 + step * 0.25,
-				velocity: clampVelocity(STORM_LEAD_VELOCITY * lift),
-				voice: "lead",
-			});
-		}
+		layStormRun(
+			events,
+			time,
+			tonic,
+			bar % 2 === 0 ? STORM_DESCENT : STORM_REBOUND,
+			lift,
+		);
 	}
 }
 
-// Reprise keeps the storm figuration inverted for variety, then quotes
-// the carol tail across its final two bars over the continuing churn.
-function renderStormLeadTail(
+// Reprise keeps the storm figuration in opposite phase, then quotes the
+// carol tail across its final two bars so the close lands familiar.
+function renderStormReprise(
 	events: MusicEvent[],
 	startBar: number,
 	bars: number,
@@ -229,91 +221,79 @@ function renderStormLeadTail(
 	lift: number,
 	quote: CarolMotif,
 ): void {
+	const tail = motifTail(quote, 8);
+	const tailMidis = transpose(tail.offsets, tonic);
 	for (let bar = 0; bar < bars - 2; bar += 1) {
-		const run = bar % 2 === 0 ? STORM_RUN_DOWN : STORM_RUN_UP;
-		for (let step = 0; step < 16; step += 1) {
-			events.push({
-				duration: 0.2,
-				kind: "tone",
-				midi: tonic + (run[step % run.length] as number),
-				time: (startBar + bar) * 4 + step * 0.25,
-				velocity: clampVelocity(STORM_LEAD_VELOCITY * lift),
-				voice: "lead",
-			});
-		}
+		layStormRun(
+			events,
+			(startBar + bar) * 4,
+			tonic,
+			bar % 2 === 0 ? STORM_REBOUND : STORM_DESCENT,
+			lift,
+		);
 	}
-	layMotifTail(events, quote, tonic, (startBar + bars - 2) * 4, lift);
+	layMotif(
+		events,
+		tailMidis,
+		tail.beatsPerNote,
+		(startBar + bars - 2) * 4,
+		QUOTE_LEAD_VELOCITY,
+		lift,
+	);
 }
 
-// Tail quote: the last notes of a carol fitting inside two bars, so the
-// reprise lands on a familiar cadence before the tag affirms the tonic.
-function layMotifTail(
+function layStormRun(
 	events: MusicEvent[],
-	motif: CarolMotif,
-	tonic: number,
 	startTime: number,
+	tonic: number,
+	run: readonly number[],
 	lift: number,
 ): void {
-	let beats = 0;
-	let first = motif.offsets.length;
-	for (let index = motif.offsets.length - 1; index >= 0; index -= 1) {
-		const noteBeats = motif.beatsPerNote[index] as number;
-		if (beats + noteBeats > 8 + 1e-9) {
-			break;
-		}
-		beats += noteBeats;
-		first = index;
-	}
-	let time = startTime;
-	for (let index = first; index < motif.offsets.length; index += 1) {
-		const noteBeats = motif.beatsPerNote[index] as number;
+	for (let step = 0; step < 16; step += 1) {
 		events.push({
-			duration: Math.min(noteBeats * 0.92, 3),
+			duration: 0.2,
 			kind: "tone",
-			midi: tonic + (motif.offsets[index] as number),
-			time,
-			velocity: clampVelocity(QUOTE_LEAD_VELOCITY * lift),
+			midi: tonic + (run[step % run.length] as number),
+			time: startTime + step * 0.25,
+			velocity: clampVelocity(STORM_LEAD_VELOCITY * lift),
 			voice: "lead",
 		});
-		time += noteBeats;
 	}
 }
 
-// Foreshadow head: the first notes of a carol fitting inside quoteBeats,
-// so the storm bars name the tune without stating it in full.
-function layMotifHead(
+// One loop for every lead quote: storm foreshadows, reprise tails, and
+// Trio statements all lay consecutive midis over their beat grid.
+function layMotif(
 	events: MusicEvent[],
-	motif: CarolMotif,
-	tonic: number,
+	midis: readonly number[],
+	beatsPerNote: readonly number[],
 	startTime: number,
-	quoteBeats: number,
+	velocity: number,
 	lift: number,
-): void {
+): number {
 	let time = startTime;
-	for (const [index, offset] of motif.offsets.entries()) {
-		const beats = motif.beatsPerNote[index] as number;
-		if (time + beats - startTime > quoteBeats + 1e-9) {
-			break;
-		}
+	for (const [index, midi] of midis.entries()) {
+		const beats = beatsPerNote[index] as number;
 		events.push({
 			duration: Math.min(beats * 0.92, 3),
 			kind: "tone",
-			midi: tonic + offset,
+			midi,
 			time,
-			velocity: clampVelocity(QUOTE_LEAD_VELOCITY * lift),
+			velocity: clampVelocity(velocity * lift),
 			voice: "lead",
 		});
 		time += beats;
 	}
+	return time;
 }
 
 function renderTrio(
 	events: MusicEvent[],
 	startBar: number,
 	motif: CarolMotif,
-	tonics: CarolTonics,
+	tonics: CarolResult["tonics"],
 	lifts: { bassLift: number; leadLift: number },
-	random: () => number,
+	random: RandomSource,
 ): void {
 	const start = startBar * 4;
 	const end = start + CAROL_B_BARS * 4;
@@ -334,15 +314,23 @@ function renderTrio(
 	const total = motif.beatsPerNote.reduce((sum, beats) => sum + beats, 0);
 	// The first statement is always complete and consecutive, so every
 	// piece carries the Trio carol verbatim in order.
-	let time = laySequence(
+	let time = layMotif(
 		events,
 		midis,
 		motif.beatsPerNote,
 		start,
+		TRIO_LEAD_VELOCITY,
 		lifts.leadLift,
 	);
 	while (time + total <= breathStart + 1e-9) {
-		time = laySequence(events, midis, motif.beatsPerNote, time, lifts.leadLift);
+		time = layMotif(
+			events,
+			midis,
+			motif.beatsPerNote,
+			time,
+			TRIO_LEAD_VELOCITY,
+			lifts.leadLift,
+		);
 	}
 	if (breathStart - time >= 1) {
 		layFioritura(
@@ -355,7 +343,7 @@ function renderTrio(
 		events.push({
 			duration: 0.15,
 			kind: "tone",
-			midi: diatonicUpperNeighbor(tonics.trioLead, tonics.trioLead),
+			midi: diatonicUpperNeighbor(tonics.trioLead),
 			time: breathStart - 0.25,
 			velocity: clampVelocity(0.56 * lifts.leadLift),
 			voice: "lead",
@@ -371,29 +359,6 @@ function renderTrio(
 			voice: "lead",
 		});
 	}
-}
-
-function laySequence(
-	events: MusicEvent[],
-	midis: readonly number[],
-	beatsPerNote: readonly number[],
-	startTime: number,
-	lift: number,
-): number {
-	let time = startTime;
-	for (const [index, midi] of midis.entries()) {
-		const beats = beatsPerNote[index] as number;
-		events.push({
-			duration: Math.min(beats * 0.92, 3),
-			kind: "tone",
-			midi,
-			time,
-			velocity: clampVelocity(TRIO_LEAD_VELOCITY * lift),
-			voice: "lead",
-		});
-		time += beats;
-	}
-	return time;
 }
 
 // Fioritura pass into the breath bar: five stepwise notes across 0.75 of a
@@ -417,15 +382,15 @@ function layFioritura(
 	}
 }
 
-function diatonicUpperNeighbor(tonicRef: number, midi: number): number {
-	const tonicPc = ((tonicRef % 12) + 12) % 12;
+function diatonicUpperNeighbor(tonic: number): number {
+	const tonicPc = ((tonic % 12) + 12) % 12;
 	for (const step of [1, 2]) {
-		const pc = (((midi + step) % 12) + 12) % 12;
+		const pc = (((tonic + step) % 12) + 12) % 12;
 		if (MAJOR_SCALE_PCS.includes((pc - tonicPc + 12) % 12)) {
-			return midi + step;
+			return tonic + step;
 		}
 	}
-	return midi + 2;
+	return tonic + 2;
 }
 
 function hasLeadAt(events: MusicEvent[], time: number): boolean {
@@ -439,7 +404,7 @@ function renderTag(
 	events: MusicEvent[],
 	startBar: number,
 	tagBars: number,
-	tonics: CarolTonics,
+	tonics: CarolResult["tonics"],
 	lifts: { bassLift: number; leadLift: number },
 ): void {
 	const roots = tagRoots(tagBars);

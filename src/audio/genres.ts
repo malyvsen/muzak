@@ -22,10 +22,9 @@ interface GenreSpec {
 	palette: { orbA: string; orbB: string; orbC: string };
 }
 
-// Catalog order follows closeness to classical music: bowed-string/piano
-// acoustic art music first (sonatina and nocturne, then carol piano art
-// music), then jazz acoustic trio, pop song idiom, and electronic club
-// techno last.
+// Catalog order follows closeness to classical music: piano/string art
+// music first (sonatina, nocturne, carol), then jazz acoustic trio, pop
+// song idiom, and electronic club techno last.
 const SPECS: GenreSpec[] = [
 	{
 		bpm: 116,

@@ -11,13 +11,14 @@ import {
 	CAROL_TEMPO_MIN,
 	CAROLS,
 	carolBeatsRange,
-	MAJOR_PASTORALS,
-	MINOR_LULLABIES,
 	modeOf,
-	OJ_MALUSKI_SHARP_VARIANT,
-	PODHALE_TUNES,
+	motifHead,
+	motifTail,
+	OUTER_CHOICES,
+	PODHALE_CHOICES,
 	pickCarols,
-	TRIO_LULLABY_CHOICES,
+	resolveMotif,
+	TRIO_CHOICES,
 	transpose,
 } from "./theory";
 
@@ -51,6 +52,21 @@ describe("carol theory", () => {
 		}
 	});
 
+	test("keeps the probed rhythms", () => {
+		expect(CAROLS.jezusMalusienki.beatsPerNote).toEqual(
+			Array.from({ length: 31 }, () => 1),
+		);
+		expect(CAROLS.cichaNoc.beatsPerNote).toEqual(
+			Array.from({ length: 9 }, () => [1.5, 1, 0.5]).flat(),
+		);
+		// Four phrases; only the phrase ends stretch to one beat.
+		expect(
+			CAROLS.przybiezeli.beatsPerNote.filter((beats) => beats === 1),
+		).toHaveLength(4);
+		expect(CAROLS.przybiezeli.beatsPerNote).toHaveLength(43);
+		expect(CAROLS.ojMaluski.beatsPerNote).toEqual([2, 1, 2, 1, 2, 1]);
+	});
+
 	test("transpose adds a constant to every offset", () => {
 		expect(transpose([7, 12, 14], 60)).toEqual([67, 72, 74]);
 		expect(transpose(CAROLS.lulajze.offsets, 50)).toEqual(
@@ -58,45 +74,76 @@ describe("carol theory", () => {
 		);
 	});
 
-	test("splits minor lullabies from major pastorals", () => {
+	test("marks only Jezus malusieńki minor", () => {
 		expect(modeOf("jezusMalusienki")).toBe("minor");
-		expect(modeOf("lulajze")).toBe("major");
-		expect(modeOf("bogSieRodzi")).toBe("major");
-		expect(modeOf(CAROLS.cichaNoc)).toBe("major");
+		for (const id of Object.keys(CAROLS)) {
+			if (id === "jezusMalusienki") {
+				continue;
+			}
+			expect(modeOf(id as keyof typeof CAROLS)).toBe("major");
+		}
+	});
+
+	test("resolves the Podhale dialect variant", () => {
+		expect(resolveMotif("ojMaluski", false).offsets).toEqual([
+			9, 12, 9, 5, 4, 7,
+		]);
+		expect(resolveMotif("ojMaluski", true).offsets).toEqual([
+			9, 12, 9, 6, 4, 7,
+		]);
+		expect(resolveMotif("hejWDzien", true).offsets).toEqual(
+			CAROLS.hejWDzien.offsets,
+		);
+	});
+
+	test("slices motif heads and tails by beat budget", () => {
+		// Dotted fanfare: the first beat holds two notes.
+		expect(motifHead(CAROLS.bogSieRodzi, 1)).toEqual({
+			beatsPerNote: [0.75, 0.25],
+			offsets: [7, 12],
+		});
+		expect(motifHead(CAROLS.bogSieRodzi, 8).offsets).toEqual(
+			CAROLS.bogSieRodzi.offsets,
+		);
+		expect(motifTail(CAROLS.lulajze, 3)).toEqual({
+			beatsPerNote: [1, 1, 1],
+			offsets: [11, 9, 7],
+		});
+		expect(motifTail(CAROLS.lulajze, 8).offsets).toEqual(
+			CAROLS.lulajze.offsets,
+		);
 	});
 
 	test("pickCarols pairs a lullaby Trio with a contrasting major outer", () => {
-		for (let seed = 0; seed < 20; seed += 1) {
-			const selection = pickCarols(createRandomSource(seed), seed);
-			expect(["lulajze", "jezusMalusienki"]).toContain(selection.trio);
+		const seenTrio = new Set<string>();
+		const seenPodhale = new Set<string | null>();
+		for (let seed = 0; seed < 50; seed += 1) {
+			const selection = pickCarols(createRandomSource(seed));
+			expect(TRIO_CHOICES).toContain(selection.trio);
+			expect(OUTER_CHOICES).toContain(selection.outer);
 			expect(modeOf(selection.outer)).toBe("major");
 			expect(selection.outer).not.toBe(selection.trio);
+			if (selection.podhale !== null) {
+				expect(PODHALE_CHOICES).toContain(selection.podhale);
+			}
+			seenTrio.add(selection.trio);
+			seenPodhale.add(selection.podhale);
 		}
+		expect(seenTrio).toEqual(new Set(TRIO_CHOICES));
+		expect(seenPodhale.has(null)).toBe(true);
+		expect(seenPodhale.size).toBeGreaterThan(1);
 	});
 
-	test("odd seeds lean minor for the Trio, even seeds add a Podhale tune", () => {
-		for (let seed = 1; seed < 20; seed += 2) {
-			expect(pickCarols(createRandomSource(seed), seed).trio).toBe(
-				"jezusMalusienki",
-			);
-		}
-		for (let seed = 0; seed < 20; seed += 2) {
-			expect(pickCarols(createRandomSource(seed), seed).podhale).not.toBeNull();
-		}
+	test("is deterministic for the same seed", () => {
+		expect(pickCarols(createRandomSource(7))).toEqual(
+			pickCarols(createRandomSource(7)),
+		);
 	});
 
-	test("groups lullabies, pastorals, and Podhale tunes by mode", () => {
-		expect(MINOR_LULLABIES).toEqual(["jezusMalusienki"]);
-		expect(MAJOR_PASTORALS).toEqual(["bogSieRodzi", "przybiezeli", "cichaNoc"]);
-		expect(PODHALE_TUNES).toEqual(["ojMaluski", "hejWDzien"]);
-		expect(TRIO_LULLABY_CHOICES).toEqual(["lulajze", "jezusMalusienki"]);
-		for (const id of MINOR_LULLABIES) {
-			expect(modeOf(id)).toBe("minor");
-		}
-		for (const id of [...MAJOR_PASTORALS, ...PODHALE_TUNES]) {
-			expect(modeOf(id)).toBe("major");
-		}
-		expect(OJ_MALUSKI_SHARP_VARIANT).toEqual([9, 12, 9, 6, 4, 7]);
+	test("pools cover every carol exactly once", () => {
+		expect(
+			[...TRIO_CHOICES, ...OUTER_CHOICES, ...PODHALE_CHOICES].sort(),
+		).toEqual(Object.keys(CAROLS).sort());
 	});
 
 	test("storm tonics resolve to their relative majors", () => {

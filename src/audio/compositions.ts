@@ -9,9 +9,9 @@ import { composeSonatina } from "./sonatina/compose";
 import { composeTechno } from "./techno/compose";
 
 // Shared voice vocabulary: bass is the low line, trumpet the jazz lead.
-// Lead is melody in sonatina/nocturne/pop/ambient, comp in jazz, synth stab
-// in techno; pad is sustained comp in ambient/pop but sampled bass in techno.
-// Piano/cello/violin voices are techno sampled colours only.
+// Lead is melody in sonatina/nocturne/carol/pop/ambient, comp in jazz,
+// synth stab in techno; pad is sustained comp in ambient/pop but sampled
+// bass in techno. Piano/cello/violin voices are techno sampled colours only.
 export type Voice =
 	| "bass"
 	| "lead"

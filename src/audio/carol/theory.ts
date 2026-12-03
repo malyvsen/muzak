@@ -2,6 +2,8 @@
 // is semitone offsets from its own local tonic so a piece can re-tonicize
 // per seed. Sources normalized from spiewnik prints and letter-string
 // transcriptions; transpose by adding a constant to every offset.
+import { pickFrom, type RandomSource } from "../rng";
+
 export type CarolId =
 	| "bogSieRodzi"
 	| "cichaNoc"
@@ -43,12 +45,11 @@ const bogSieRodzi: CarolMotif = {
 
 // Przybieżeli do Betlejem: major 2/4 (Siedlecki 1878 / Mioduszewski 1843).
 // Four phrases ending on C8, C8, E, C; phrase ends stretch to one beat.
+const PRZYBIEZELI_PHRASE_ENDS: readonly number[] = [11, 22, 29, 42];
 const przybiezeli: CarolMotif = {
-	beatsPerNote: [
-		0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 1, 0.5, 0.5, 0.5,
-		0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 1, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 1, 0.5,
-		0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 1,
-	],
+	beatsPerNote: Array.from({ length: 43 }, (_, index) =>
+		PRZYBIEZELI_PHRASE_ENDS.includes(index) ? 1 : 0.5,
+	),
 	id: "przybiezeli",
 	mode: "major",
 	offsets: [
@@ -61,10 +62,7 @@ const przybiezeli: CarolMotif = {
 // Cicha noc: major 6/8 (Gruber/Mohr 1818, Polish Maszynski ~1930).
 // Siciliano 9/8 lilt grouped 1.5 + 1 + 0.5, normalized to beats.
 const cichaNoc: CarolMotif = {
-	beatsPerNote: [
-		1.5, 1, 0.5, 1.5, 1, 0.5, 1.5, 1, 0.5, 1.5, 1, 0.5, 1.5, 1, 0.5, 1.5, 1,
-		0.5, 1.5, 1, 0.5, 1.5, 1, 0.5, 1.5, 1, 0.5,
-	],
+	beatsPerNote: Array.from({ length: 9 }, () => [1.5, 1, 0.5]).flat(),
 	id: "cichaNoc",
 	mode: "major",
 	offsets: [
@@ -78,10 +76,7 @@ const cichaNoc: CarolMotif = {
 // per syllable; the mazurka lengthening on beat 2 is a render nuance, so
 // the stored grid stays uniform and bar math stays trivial.
 const jezusMalusienki: CarolMotif = {
-	beatsPerNote: [
-		1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
-		1, 1, 1, 1, 1, 1,
-	],
+	beatsPerNote: Array.from({ length: 31 }, () => 1),
 	id: "jezusMalusienki",
 	mode: "minor",
 	offsets: [
@@ -92,7 +87,7 @@ const jezusMalusienki: CarolMotif = {
 };
 
 // Oj Maluśki: Podhale pastoral, major with raised-4th góralski colour.
-// Lilting 2 + 1 beats; the sharp variant marks the dialect per seed.
+// Lilting 2 + 1 beats; the sharp variant marks the dialect per piece.
 const ojMaluski: CarolMotif = {
 	beatsPerNote: [2, 1, 2, 1, 2, 1],
 	id: "ojMaluski",
@@ -101,7 +96,7 @@ const ojMaluski: CarolMotif = {
 	source: "Oj Maluski Maluski, Podhale pastoraka, major with Lydian colour",
 };
 
-export const OJ_MALUSKI_SHARP_VARIANT: readonly number[] = [9, 12, 9, 6, 4, 7];
+const OJ_MALUSKI_LYDIAN_OFFSETS: readonly number[] = [9, 12, 9, 6, 4, 7];
 
 // Hej w dzień narodzenia: góralska/krakowiak major 2/4 on degrees
 // 1-3-5-6-5-3-2-1; off-beat accents are a render nuance.
@@ -123,20 +118,19 @@ export const CAROLS: Record<CarolId, CarolMotif> = {
 	przybiezeli,
 };
 
-export const MINOR_LULLABIES: readonly CarolId[] = ["jezusMalusienki"];
+// The pools are disjoint by construction: lullabies for the cantabile
+// middle, major pastorals for the turbulent outer, Podhale tunes for the
+// reprise tail. Contrast needs no filter because a Trio tune is never an
+// outer tune.
+export const TRIO_CHOICES: readonly CarolId[] = ["lulajze", "jezusMalusienki"];
 
-export const MAJOR_PASTORALS: readonly CarolId[] = [
+export const OUTER_CHOICES: readonly CarolId[] = [
 	"bogSieRodzi",
 	"przybiezeli",
 	"cichaNoc",
 ];
 
-export const PODHALE_TUNES: readonly CarolId[] = ["ojMaluski", "hejWDzien"];
-
-export const TRIO_LULLABY_CHOICES: readonly CarolId[] = [
-	"lulajze",
-	"jezusMalusienki",
-];
+export const PODHALE_CHOICES: readonly CarolId[] = ["ojMaluski", "hejWDzien"];
 
 export function transpose(
 	offsets: readonly number[],
@@ -145,16 +139,67 @@ export function transpose(
 	return offsets.map((offset) => tonicMidi + offset);
 }
 
-export function modeOf(carol: CarolId | CarolMotif): CarolMode {
-	const motif = typeof carol === "string" ? CAROLS[carol] : carol;
+export function modeOf(id: CarolId): CarolMode {
+	const motif = CAROLS[id];
 	if (motif === undefined) {
-		throw new Error(`Unknown carol: ${String(carol)}`);
+		throw new Error(`Unknown carol: ${String(id)}`);
 	}
 	return motif.mode;
 }
 
+// Only Oj Maluśki has a dialect variant; every other tune ignores sharp.
+export function resolveMotif(id: CarolId, sharp: boolean): CarolMotif {
+	const motif = CAROLS[id];
+	if (id === "ojMaluski" && sharp) {
+		return { ...motif, offsets: OJ_MALUSKI_LYDIAN_OFFSETS };
+	}
+	return motif;
+}
+
+export interface MotifSlice {
+	beatsPerNote: readonly number[];
+	offsets: readonly number[];
+}
+
+// Leading notes fitting inside maxBeats: the storm foreshadow that names
+// the tune without stating it in full.
+export function motifHead(motif: CarolMotif, maxBeats: number): MotifSlice {
+	const offsets: number[] = [];
+	const beatsPerNote: number[] = [];
+	let used = 0;
+	for (const [index, offset] of motif.offsets.entries()) {
+		const beats = motif.beatsPerNote[index] as number;
+		if (used + beats > maxBeats + 1e-9) {
+			break;
+		}
+		offsets.push(offset);
+		beatsPerNote.push(beats);
+		used += beats;
+	}
+	return { beatsPerNote, offsets };
+}
+
+// Trailing notes fitting inside maxBeats: the reprise tail that lands on a
+// familiar cadence before the tag affirms the tonic.
+export function motifTail(motif: CarolMotif, maxBeats: number): MotifSlice {
+	const offsets: number[] = [];
+	const beatsPerNote: number[] = [];
+	let used = 0;
+	for (let index = motif.offsets.length - 1; index >= 0; index -= 1) {
+		const beats = motif.beatsPerNote[index] as number;
+		if (used + beats > maxBeats + 1e-9) {
+			break;
+		}
+		offsets.unshift(motif.offsets[index] as number);
+		beatsPerNote.unshift(beats);
+		used += beats;
+	}
+	return { beatsPerNote, offsets };
+}
+
 // Storm tonics with their relative-major Trio resolution, mirroring the
-// B-minor -> B-major/D-major nostalgia move at concert pitch.
+// B-minor -> B-major/D-major nostalgia move at concert pitch via
+// transposition.
 export interface CarolKey {
 	relativeMajorPc: number;
 	stormMinorPc: number;
@@ -172,25 +217,10 @@ export interface CarolSelection {
 	trio: CarolId;
 }
 
-export function pickCarols(
-	random: () => number,
-	seed?: number,
-): CarolSelection {
-	const trioPool: readonly CarolId[] =
-		seed !== undefined && seed % 2 === 1
-			? ["jezusMalusienki"]
-			: TRIO_LULLABY_CHOICES;
-	const trioIndex = Math.floor(random() * trioPool.length);
-	const trio = trioPool[trioIndex] as CarolId;
-	const outerPool = MAJOR_PASTORALS.filter((id) => id !== trio);
-	const outerIndex = Math.floor(random() * outerPool.length);
-	const outer = (outerPool[outerIndex] ?? MAJOR_PASTORALS[0]) as CarolId;
-	const usePodhale = seed !== undefined ? seed % 2 === 0 : random() < 0.5;
-	if (!usePodhale) {
-		return { outer, podhale: null, trio };
-	}
-	const podhaleIndex = Math.floor(random() * PODHALE_TUNES.length);
-	const podhale = PODHALE_TUNES[podhaleIndex] as CarolId;
+export function pickCarols(random: RandomSource): CarolSelection {
+	const trio = pickFrom(random, TRIO_CHOICES);
+	const outer = pickFrom(random, OUTER_CHOICES);
+	const podhale = random() < 0.5 ? pickFrom(random, PODHALE_CHOICES) : null;
 	return { outer, podhale, trio };
 }
 
