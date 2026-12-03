@@ -128,7 +128,7 @@ export class Engine {
 		waveform: Tone.Analyser;
 	} | null = null;
 	private generation = 0;
-	private genreId: GenreId = "ambient";
+	private genreId: GenreId = "nocturne";
 	private installedTempo: number | null = null;
 	private live: Generation | null = null;
 	private loop: Tone.Loop | null = null;

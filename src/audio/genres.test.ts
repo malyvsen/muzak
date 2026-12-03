@@ -6,10 +6,10 @@ describe("genre catalog", () => {
 		expect(genres.map((genre) => genre.id)).toEqual([
 			"sonatina",
 			"nocturne",
-			"jazz",
 			"ambient",
-			"techno",
+			"jazz",
 			"pop",
+			"techno",
 		]);
 		for (const genre of genres) {
 			expect(genre.name.length).toBeGreaterThan(0);
@@ -40,7 +40,8 @@ describe("genre catalog", () => {
 
 	test("neighborGenre steps relative to an id", () => {
 		expect(neighborGenre("sonatina", 1)?.id).toBe("nocturne");
-		expect(neighborGenre("sonatina", -1)?.id).toBe("pop");
-		expect(neighborGenre("pop", 1)?.id).toBe("sonatina");
+		expect(neighborGenre("nocturne", 1)?.id).toBe("ambient");
+		expect(neighborGenre("sonatina", -1)?.id).toBe("techno");
+		expect(neighborGenre("techno", 1)?.id).toBe("sonatina");
 	});
 });
