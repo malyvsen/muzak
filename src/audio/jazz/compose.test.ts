@@ -181,3 +181,100 @@ describe("jazz solo arc", () => {
 		expect(checked).toBeGreaterThanOrEqual(3);
 	});
 });
+
+function compOnsets(
+	events: readonly MusicEvent[],
+	fromBeat: number,
+	toBeat: number,
+): number[] {
+	return [
+		...new Set(
+			events.flatMap((event) =>
+				event.kind === "tone" &&
+				event.voice === "lead" &&
+				event.time >= fromBeat &&
+				event.time < toBeat
+					? [event.time]
+					: [],
+			),
+		),
+	].sort((a, b) => a - b);
+}
+
+describe("jazz rhythm section", () => {
+	test("comping thickens toward the final solo", () => {
+		const counts: { first: number; final: number }[] = [];
+		for (const seed of ARC_SEEDS) {
+			const piece = composeJazz(seed);
+			const { events, sections } = piece;
+			if (sections.chorusCount !== 4) {
+				continue;
+			}
+			const chorusBeats = sections.formLength * 4;
+			const first = compOnsets(
+				events,
+				(sections.introBars + sections.formLength) * 4,
+				(sections.introBars + sections.formLength) * 4 + chorusBeats,
+			);
+			const final = compOnsets(
+				events,
+				(sections.introBars + 2 * sections.formLength) * 4,
+				(sections.introBars + 2 * sections.formLength) * 4 + chorusBeats,
+			);
+			counts.push({
+				final: final.length / sections.formLength,
+				first: first.length / sections.formLength,
+			});
+		}
+		expect(counts.length).toBeGreaterThanOrEqual(3);
+		const mean = (values: number[]): number =>
+			values.reduce((sum, value) => sum + value, 0) / values.length;
+		expect(mean(counts.map((entry) => entry.final))).toBeGreaterThan(
+			mean(counts.map((entry) => entry.first)) * 1.3,
+		);
+	});
+
+	test("scores one break bar per piece with the drums filling", () => {
+		for (const seed of SEEDS) {
+			const piece = composeJazz(seed);
+			const { events, sections } = piece;
+			const { breakBar } = sections;
+			const relative = breakBar - sections.introBars;
+			// Inside a solo chorus, never on a head, tag, or turnaround bar.
+			expect(relative).toBeGreaterThanOrEqual(sections.formLength);
+			expect(relative).toBeLessThan(
+				(sections.chorusCount - 1) * sections.formLength,
+			);
+			expect(relative % sections.formLength).not.toBe(sections.formLength - 1);
+			const bass = events.filter(
+				(event) =>
+					event.kind === "tone" &&
+					event.voice === "bass" &&
+					event.time >= breakBar * 4 &&
+					event.time < breakBar * 4 + 4,
+			);
+			const comp = compOnsets(events, breakBar * 4, breakBar * 4 + 4);
+			const claps = events.filter(
+				(event) =>
+					event.kind === "clap" &&
+					event.time >= breakBar * 4 &&
+					event.time < breakBar * 4 + 4,
+			);
+			expect(bass.length).toBeLessThanOrEqual(1);
+			expect(comp.length).toBeLessThanOrEqual(1);
+			expect(claps.length).toBeGreaterThanOrEqual(3);
+		}
+	});
+
+	test("varies intro and tag shapes across pieces", () => {
+		const intros = new Set<string>();
+		const tags = new Set<string>();
+		for (const seed of SEEDS) {
+			const { sections } = composeJazz(seed);
+			intros.add(sections.introBars === 0 ? "none" : sections.introKind);
+			tags.add(sections.tagKind);
+		}
+		expect(intros.size).toBeGreaterThanOrEqual(2);
+		expect(tags.size).toBeGreaterThanOrEqual(2);
+	});
+});

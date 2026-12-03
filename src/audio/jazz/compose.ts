@@ -11,6 +11,7 @@ import {
 	buildArrangement,
 	type ChordSymbol,
 	chordToneSemitones,
+	type JazzArrangement,
 	nearestMidiWithPc,
 	pickTempo,
 	pickTonic,
@@ -41,9 +42,12 @@ interface JazzBalance {
 }
 
 interface JazzSections {
+	breakBar: number;
 	chorusCount: number;
 	formLength: number;
 	introBars: number;
+	introKind: "pickup" | "trio" | "walkin";
+	tagKind: "hit" | "pedal" | "turnaround";
 }
 
 // One short motive per piece: a rhythm cell plus chord-tone degree indices
@@ -76,9 +80,10 @@ export function composeJazz(seed: number = randomSeed()): JazzResult {
 	};
 	const bassRoots = planBassRoots(rng, bars);
 	const motive = composeHeadMotive(rng);
+	const score = planScore(rng, arrangement);
 	const events: MusicEvent[] = [];
-	writeBass(rng, events, bars, bassRoots, balance);
-	writeComp(rng, events, bars, balance);
+	writeBass(rng, events, bars, bassRoots, balance, score);
+	writeComp(rng, events, bars, balance, score);
 	writeTrumpet(
 		rng,
 		events,
@@ -89,16 +94,19 @@ export function composeJazz(seed: number = randomSeed()): JazzResult {
 		balance,
 		motive,
 	);
-	writeDrums(rng, events, bars, arrangement.formLength, balance);
+	writeDrums(rng, events, bars, balance, score);
 	writeFinalHit(events, bars, tonic, balance);
 	return {
 		beats,
 		events,
 		headMotive: motive,
 		sections: {
+			breakBar: score.breakBar,
 			chorusCount: arrangement.chorusCount,
 			formLength: arrangement.formLength,
 			introBars: arrangement.introBars,
+			introKind: score.introKind,
+			tagKind: score.tagKind,
 		},
 		tempo,
 	};
@@ -115,12 +123,91 @@ function planBassRoots(rng: RandomSource, bars: ChordSymbol[]): number[] {
 	return roots;
 }
 
+// The rhythm-section arrangement: one intro character, one break slot, one
+// turnaround figure, and one tag shape per piece, drawn before any note so
+// every writer scores the same plan.
+interface Score {
+	breakBar: number;
+	breakKind: "drop" | "stop";
+	chorusCount: number;
+	formLength: number;
+	introBars: number;
+	introKind: "pickup" | "trio" | "walkin";
+	tagKind: "hit" | "pedal" | "turnaround";
+	turnaroundKind: number;
+}
+
+const INTRO_KINDS = ["trio", "walkin", "pickup"] as const;
+const TAG_KINDS = ["hit", "turnaround", "pedal"] as const;
+
+function planScore(rng: RandomSource, arrangement: JazzArrangement): Score {
+	const { introBars, formLength, chorusCount } = arrangement;
+	const soloChorus = intBetween(rng, 1, chorusCount - 2);
+	const breakBar =
+		introBars + soloChorus * formLength + intBetween(rng, 2, formLength - 3);
+	return {
+		breakBar,
+		breakKind: rng() < 0.5 ? "drop" : "stop",
+		chorusCount,
+		formLength,
+		introBars,
+		introKind: pickFrom(rng, INTRO_KINDS),
+		tagKind: pickFrom(rng, TAG_KINDS),
+		turnaroundKind: intBetween(rng, 0, 2),
+	};
+}
+
+type SectionRole =
+	| "intro"
+	| "headIn"
+	| "headOut"
+	| "firstSolo"
+	| "middleSolo"
+	| "finalSolo"
+	| "tagLead"
+	| "tagHit";
+
+function sectionRole(bar: number, score: Score, barCount: number): SectionRole {
+	if (bar === barCount - 1) {
+		return "tagHit";
+	}
+	if (bar === barCount - 2) {
+		return "tagLead";
+	}
+	if (bar < score.introBars) {
+		return "intro";
+	}
+	const chorus = Math.floor((bar - score.introBars) / score.formLength);
+	if (chorus === 0) {
+		return "headIn";
+	}
+	if (chorus === score.chorusCount - 1) {
+		return "headOut";
+	}
+	const solo = soloRole(chorus, score.chorusCount);
+	if (solo === "first") {
+		return "firstSolo";
+	}
+	return solo === "final" ? "finalSolo" : "middleSolo";
+}
+
+// The consistent turnaround slot: the last bar of every chorus, where the
+// rhythm section plays its per-piece figure into the next section.
+function isTurnaroundBar(bar: number, score: Score, barCount: number): boolean {
+	return (
+		bar >= score.introBars &&
+		bar < barCount - 2 &&
+		(bar - score.introBars) % score.formLength === score.formLength - 1
+	);
+}
+
 function writeBass(
 	rng: RandomSource,
 	events: MusicEvent[],
 	bars: ChordSymbol[],
 	roots: number[],
 	balance: JazzBalance,
+	score: Score,
 ): void {
 	const lastBar = bars.length - 1;
 	for (let bar = 0; bar < bars.length; bar += 1) {
@@ -133,31 +220,213 @@ function writeBass(
 		if (chord === undefined || root === undefined || nextRoot === undefined) {
 			throw new Error(`Missing bass bar ${bar}`);
 		}
-		const thirdInterval = chord.quality === "min7" ? 3 : 4;
-		const fifth = clampMidi(root + 7);
-		const third = clampMidi(root + thirdInterval);
-		const beatThree = rng() < 0.5 ? third : fifth;
-		const second =
-			beatThree > root
-				? clampMidi(root + intBetween(rng, 1, 2))
-				: clampMidi(root - intBetween(rng, 1, 2));
-		const approaches = [nextRoot + 1, nextRoot - 1, nextRoot + 2, nextRoot - 2];
-		const viable = approaches.filter(
+		if (bar === score.breakBar) {
+			if (score.breakKind === "stop") {
+				events.push({
+					duration: 0.9,
+					kind: "tone",
+					midi: root,
+					time: bar * 4,
+					velocity: clampVelocity(0.42 * balance.bass),
+					voice: "bass",
+				});
+			}
+			continue;
+		}
+		const role = sectionRole(bar, score, bars.length);
+		if (role === "intro") {
+			if (score.introKind === "pickup" && bar < score.introBars - 2) {
+				continue;
+			}
+			if (score.introKind === "pickup") {
+				emitBassPedal(events, bar, root, balance);
+			} else {
+				emitBassWalk(rng, events, bar, chord, root, nextRoot, balance);
+			}
+			continue;
+		}
+		if (role === "tagLead") {
+			if (score.tagKind === "pedal") {
+				emitBassPedal(events, bar, root, balance);
+			} else if (score.tagKind === "turnaround") {
+				emitBassHits(events, bar, root, balance);
+			} else {
+				emitBassWalk(rng, events, bar, chord, root, nextRoot, balance);
+			}
+			continue;
+		}
+		if (role === "headIn" || role === "headOut") {
+			emitBassTwoFeel(events, bar, root, balance);
+			continue;
+		}
+		if (isTurnaroundBar(bar, score, bars.length)) {
+			emitBassTurnaround(
+				rng,
+				events,
+				bar,
+				chord,
+				root,
+				nextRoot,
+				balance,
+				score.turnaroundKind,
+			);
+			continue;
+		}
+		emitBassWalk(rng, events, bar, chord, root, nextRoot, balance);
+	}
+}
+
+function emitBassWalk(
+	rng: RandomSource,
+	events: MusicEvent[],
+	bar: number,
+	chord: ChordSymbol,
+	root: number,
+	nextRoot: number,
+	balance: JazzBalance,
+): void {
+	const thirdInterval = chord.quality === "min7" ? 3 : 4;
+	const fifth = clampMidi(root + 7);
+	const third = clampMidi(root + thirdInterval);
+	const beatThree = rng() < 0.5 ? third : fifth;
+	const second =
+		beatThree > root
+			? clampMidi(root + intBetween(rng, 1, 2))
+			: clampMidi(root - intBetween(rng, 1, 2));
+	const approaches = [nextRoot + 1, nextRoot - 1, nextRoot + 2, nextRoot - 2];
+	const viable = approaches.filter(
+		(midi) => midi >= BASS_LOW && midi <= BASS_HIGH,
+	);
+	const approach = viable.length === 0 ? nextRoot : pickFrom(rng, viable);
+	const times = [bar * 4, bar * 4 + 1, bar * 4 + 2, bar * 4 + 3];
+	const midis = [root, second, beatThree, approach];
+	for (let q = 0; q < 4; q += 1) {
+		events.push({
+			duration: 0.9,
+			kind: "tone",
+			midi: midis[q] as number,
+			time: times[q] as number,
+			velocity: clampVelocity((q === 0 ? 0.42 : 0.38) * balance.bass),
+			voice: "bass",
+		});
+	}
+}
+
+// Two-feel under head sections: root on one, fifth on three.
+function emitBassTwoFeel(
+	events: MusicEvent[],
+	bar: number,
+	root: number,
+	balance: JazzBalance,
+): void {
+	const hits = [
+		{ midi: root, time: bar * 4, velocity: 0.42 },
+		{ midi: clampMidi(root + 7), time: bar * 4 + 2, velocity: 0.38 },
+	];
+	for (const hit of hits) {
+		events.push({
+			duration: 1.8,
+			kind: "tone",
+			midi: hit.midi,
+			time: hit.time,
+			velocity: clampVelocity(hit.velocity * balance.bass),
+			voice: "bass",
+		});
+	}
+}
+
+function emitBassPedal(
+	events: MusicEvent[],
+	bar: number,
+	root: number,
+	balance: JazzBalance,
+): void {
+	for (let q = 0; q < 4; q += 1) {
+		events.push({
+			duration: 0.9,
+			kind: "tone",
+			midi: root,
+			time: bar * 4 + q,
+			velocity: clampVelocity((q === 0 ? 0.42 : 0.38) * balance.bass),
+			voice: "bass",
+		});
+	}
+}
+
+// Short stabs for the tag turnaround: root and fifth, then out.
+function emitBassHits(
+	events: MusicEvent[],
+	bar: number,
+	root: number,
+	balance: JazzBalance,
+): void {
+	const hits = [
+		{ midi: root, time: bar * 4, velocity: 0.42 },
+		{ midi: clampMidi(root + 7), time: bar * 4 + 2, velocity: 0.38 },
+	];
+	for (const hit of hits) {
+		events.push({
+			duration: 0.9,
+			kind: "tone",
+			midi: hit.midi,
+			time: hit.time,
+			velocity: clampVelocity(hit.velocity * balance.bass),
+			voice: "bass",
+		});
+	}
+}
+
+function emitBassTurnaround(
+	rng: RandomSource,
+	events: MusicEvent[],
+	bar: number,
+	chord: ChordSymbol,
+	root: number,
+	nextRoot: number,
+	balance: JazzBalance,
+	kind: number,
+): void {
+	if (kind === 0) {
+		emitBassWalk(rng, events, bar, chord, root, nextRoot, balance);
+		return;
+	}
+	const approach =
+		[nextRoot - 1, nextRoot + 1, nextRoot - 2, nextRoot + 2].find(
 			(midi) => midi >= BASS_LOW && midi <= BASS_HIGH,
-		);
-		const approach = viable.length === 0 ? nextRoot : pickFrom(rng, viable);
-		const times = [bar * 4, bar * 4 + 1, bar * 4 + 2, bar * 4 + 3];
-		const midis = [root, second, beatThree, approach];
+		) ?? nextRoot;
+	if (kind === 1) {
+		const midis = [root, root, root, approach];
 		for (let q = 0; q < 4; q += 1) {
 			events.push({
 				duration: 0.9,
 				kind: "tone",
 				midi: midis[q] as number,
-				time: times[q] as number,
+				time: bar * 4 + q,
 				velocity: clampVelocity((q === 0 ? 0.42 : 0.38) * balance.bass),
 				voice: "bass",
 			});
 		}
+		return;
+	}
+	const hits = [
+		{ duration: 1.8, midi: root, time: bar * 4, velocity: 0.42 },
+		{
+			duration: 0.9,
+			midi: clampMidi(root + 7),
+			time: bar * 4 + 2,
+			velocity: 0.38,
+		},
+		{ duration: 0.9, midi: approach, time: bar * 4 + 3, velocity: 0.38 },
+	];
+	for (const hit of hits) {
+		events.push({
+			duration: hit.duration,
+			kind: "tone",
+			midi: hit.midi,
+			time: hit.time,
+			velocity: clampVelocity(hit.velocity * balance.bass),
+			voice: "bass",
+		});
 	}
 }
 
@@ -166,6 +435,7 @@ function writeComp(
 	events: MusicEvent[],
 	bars: ChordSymbol[],
 	balance: JazzBalance,
+	score: Score,
 ): void {
 	const lastBar = bars.length - 1;
 	let center = COMP_ANCHOR;
@@ -177,36 +447,173 @@ function writeComp(
 		if (chord === undefined) {
 			throw new Error(`Missing comp bar ${bar}`);
 		}
-		const roll = rng();
-		let offsets: number[];
-		if (roll < 0.2) {
-			continue;
-		} else if (roll < 0.45) {
-			offsets = [pickFrom(rng, [0, 1, 2])];
-		} else {
-			offsets = pickFrom(rng, [
-				[0, 1.5],
-				[0, 2.5],
-				[1, 2.5],
-				[0.5, 2],
-			]);
-		}
-		for (const offset of offsets) {
-			const voicing = buildVoicing(rng, chord, center);
-			center = average(voicing);
-			const time = swingTime(bar * 4 + offset);
-			for (const midi of voicing) {
-				events.push({
-					duration: 0.7,
-					kind: "tone",
-					midi,
-					time,
-					velocity: clampVelocity(0.5 * balance.comp),
-					voice: "lead",
-				});
+		if (bar === score.breakBar) {
+			if (score.breakKind === "stop") {
+				center = emitCompHit(rng, events, bar, chord, balance, center, [0]);
 			}
+			continue;
+		}
+		const role = sectionRole(bar, score, bars.length);
+		if (role === "intro") {
+			if (score.introKind === "trio") {
+				center = emitTrioComp(rng, events, bar, chord, balance, center);
+			} else if (score.introKind === "pickup" && bar >= score.introBars - 2) {
+				center = emitCompHit(rng, events, bar, chord, balance, center, [0]);
+			}
+			continue;
+		}
+		if (role === "tagLead") {
+			if (score.tagKind === "hit") {
+				center = emitTrioComp(rng, events, bar, chord, balance, center);
+			} else if (score.tagKind === "turnaround") {
+				center = emitCompHit(rng, events, bar, chord, balance, center, [0, 2]);
+			}
+			continue;
+		}
+		if (isTurnaroundBar(bar, score, bars.length)) {
+			const figure = TURNAROUND_COMP[score.turnaroundKind];
+			if (figure === undefined) {
+				throw new Error("Turnaround comp figure is missing");
+			}
+			center = emitCompHit(rng, events, bar, chord, balance, center, figure);
+			continue;
+		}
+		if (role === "headIn") {
+			const roll = rng();
+			if (roll < 0.15) {
+				continue;
+			}
+			const offsets =
+				roll < 0.55 ? [pickFrom(rng, [0, 2, 2.5])] : pickFrom(rng, HEAD_HITS);
+			center = emitCompHit(rng, events, bar, chord, balance, center, offsets);
+			continue;
+		}
+		if (role === "headOut") {
+			if (rng() < 0.45) {
+				continue;
+			}
+			center = emitCompHit(rng, events, bar, chord, balance, center, [
+				pickFrom(rng, [0, 1, 2, 2.5, 3]),
+			]);
+			continue;
+		}
+		if (role === "firstSolo") {
+			if (rng() < 0.3) {
+				continue;
+			}
+			center = emitCompHit(
+				rng,
+				events,
+				bar,
+				chord,
+				balance,
+				center,
+				pickFrom(rng, EARLY_COMP),
+			);
+			continue;
+		}
+		if (role === "finalSolo") {
+			if (rng() < 0.08) {
+				continue;
+			}
+			center = emitCompHit(
+				rng,
+				events,
+				bar,
+				chord,
+				balance,
+				center,
+				pickFrom(rng, FINAL_COMP),
+			);
+			continue;
+		}
+		center = emitTrioComp(rng, events, bar, chord, balance, center);
+	}
+}
+
+// Punctuating hits behind the head, sparser behind the head-out reprise.
+const HEAD_HITS = [
+	[0, 1.5],
+	[0, 2.5],
+	[0.5, 2],
+	[1, 2.5],
+] as const;
+
+// Sparser interactive syncopation behind early solos...
+const EARLY_COMP = [
+	[0.5, 2],
+	[1, 2.5],
+	[0.5, 1.5],
+	[1, 2],
+	[0.5, 1.5, 2.5],
+] as const;
+
+// ...busier behind the final solo.
+const FINAL_COMP = [
+	[0, 1.5, 2.5],
+	[0.5, 2, 3],
+	[1, 2, 3.5],
+	[0, 2, 2.5],
+	[0.5, 1.5, 2.5],
+] as const;
+
+// One turnaround figure per piece for the consistent form-end slot.
+const TURNAROUND_COMP = [
+	[0, 2.5],
+	[0.5, 2],
+	[0, 1.5, 2.5],
+] as const;
+
+function emitTrioComp(
+	rng: RandomSource,
+	events: MusicEvent[],
+	bar: number,
+	chord: ChordSymbol,
+	balance: JazzBalance,
+	center: number,
+): number {
+	const roll = rng();
+	if (roll < 0.2) {
+		return center;
+	}
+	const offsets =
+		roll < 0.45
+			? [pickFrom(rng, [0, 1, 2])]
+			: pickFrom(rng, [
+					[0, 1.5],
+					[0, 2.5],
+					[1, 2.5],
+					[0.5, 2],
+				]);
+	return emitCompHit(rng, events, bar, chord, balance, center, offsets);
+}
+
+function emitCompHit(
+	rng: RandomSource,
+	events: MusicEvent[],
+	bar: number,
+	chord: ChordSymbol,
+	balance: JazzBalance,
+	center: number,
+	offsets: readonly number[],
+): number {
+	let next = center;
+	for (const offset of offsets) {
+		const voicing = buildVoicing(rng, chord, next);
+		next = average(voicing);
+		const time = swingTime(bar * 4 + offset);
+		for (const midi of voicing) {
+			events.push({
+				duration: 0.7,
+				kind: "tone",
+				midi,
+				time,
+				velocity: clampVelocity(0.5 * balance.comp),
+				voice: "lead",
+			});
 		}
 	}
+	return next;
 }
 
 function buildVoicing(
@@ -577,8 +984,8 @@ function writeDrums(
 	rng: RandomSource,
 	events: MusicEvent[],
 	allBars: ChordSymbol[],
-	formLength: number,
 	balance: JazzBalance,
+	score: Score,
 ): void {
 	const lastBar = allBars.length - 1;
 	for (let bar = 0; bar < allBars.length; bar += 1) {
@@ -586,12 +993,17 @@ function writeDrums(
 			continue;
 		}
 		const barStart = bar * 4;
-		for (let q = 0; q < 4; q += 1) {
-			events.push({
-				kind: "kick",
-				time: barStart + q,
-				velocity: clampVelocity((q === 0 ? 0.3 : 0.24) * balance.kick),
-			});
+		const role = sectionRole(bar, score, allBars.length);
+		if (bar === score.breakBar) {
+			if (score.breakKind === "stop") {
+				emitKick(events, barStart, 0, balance);
+			}
+		} else if (role === "tagLead" && score.tagKind === "pedal") {
+			// Feathered kick drops out under the pedal.
+		} else {
+			for (let q = 0; q < 4; q += 1) {
+				emitKick(events, barStart, q, balance);
+			}
 		}
 		const rideOffsets = [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5];
 		for (const offset of rideOffsets) {
@@ -606,39 +1018,107 @@ function writeDrums(
 				),
 			});
 		}
-		if (bar % formLength === formLength - 1 && bar < lastBar - 1) {
-			for (const offset of [2, 2.5, 3, 3.5]) {
-				events.push({
-					kind: "clap",
-					time: swingTime(barStart + offset),
-					velocity: clampVelocity(0.44 * balance.clap),
-				});
+		if (bar === score.breakBar) {
+			emitClaps(
+				events,
+				barStart,
+				score.breakKind === "stop" ? [0, 2.5, 3, 3.5] : [1, 2, 2.5, 3, 3.5],
+				balance,
+			);
+			continue;
+		}
+		if (isTurnaroundBar(bar, score, allBars.length)) {
+			const figure = TURNAROUND_FILLS[score.turnaroundKind];
+			if (figure === undefined) {
+				throw new Error("Turnaround drum figure is missing");
+			}
+			emitClaps(events, barStart, figure, balance);
+			continue;
+		}
+		if (role === "intro") {
+			if (score.introKind === "walkin") {
+				emitClaps(events, barStart, [1, 3], balance);
+			} else if (score.introKind === "pickup") {
+				emitClaps(events, barStart, [0, 1, 2, 3], balance);
+			} else {
+				emitNormalClap(rng, events, barStart, balance);
 			}
 			continue;
 		}
-		const roll = rng();
-		if (roll < 0.25) {
+		if (role === "tagLead") {
+			if (score.tagKind === "hit") {
+				emitClaps(events, barStart, [2.5], balance);
+			} else if (score.tagKind === "turnaround") {
+				emitClaps(events, barStart, [0, 2], balance);
+			}
 			continue;
 		}
-		if (roll < 0.75) {
-			events.push({
-				kind: "clap",
-				time: swingTime(barStart + pickFrom(rng, [0.5, 1.5, 2.5, 3.5])),
-				velocity: clampVelocity(0.42 * balance.clap),
-			});
-		} else {
-			const first = pickFrom(rng, [0.5, 1.5, 2.5]);
-			events.push({
-				kind: "clap",
-				time: swingTime(barStart + first),
-				velocity: clampVelocity(0.42 * balance.clap),
-			});
-			events.push({
-				kind: "clap",
-				time: swingTime(barStart + 3.5),
-				velocity: clampVelocity(0.4 * balance.clap),
-			});
-		}
+		emitNormalClap(rng, events, barStart, balance);
+	}
+}
+
+const TURNAROUND_FILLS = [
+	[2, 2.5, 3, 3.5],
+	[1.5, 2.5, 3, 3.5],
+	[2, 3, 3.5],
+] as const;
+
+function emitKick(
+	events: MusicEvent[],
+	barStart: number,
+	beat: number,
+	balance: JazzBalance,
+): void {
+	events.push({
+		kind: "kick",
+		time: barStart + beat,
+		velocity: clampVelocity((beat === 0 ? 0.3 : 0.24) * balance.kick),
+	});
+}
+
+function emitClaps(
+	events: MusicEvent[],
+	barStart: number,
+	offsets: readonly number[],
+	balance: JazzBalance,
+): void {
+	for (const offset of offsets) {
+		events.push({
+			kind: "clap",
+			time: swingTime(barStart + offset),
+			velocity: clampVelocity(0.44 * balance.clap),
+		});
+	}
+}
+
+function emitNormalClap(
+	rng: RandomSource,
+	events: MusicEvent[],
+	barStart: number,
+	balance: JazzBalance,
+): void {
+	const roll = rng();
+	if (roll < 0.25) {
+		return;
+	}
+	if (roll < 0.75) {
+		events.push({
+			kind: "clap",
+			time: swingTime(barStart + pickFrom(rng, [0.5, 1.5, 2.5, 3.5])),
+			velocity: clampVelocity(0.42 * balance.clap),
+		});
+	} else {
+		const first = pickFrom(rng, [0.5, 1.5, 2.5]);
+		events.push({
+			kind: "clap",
+			time: swingTime(barStart + first),
+			velocity: clampVelocity(0.42 * balance.clap),
+		});
+		events.push({
+			kind: "clap",
+			time: swingTime(barStart + 3.5),
+			velocity: clampVelocity(0.4 * balance.clap),
+		});
 	}
 }
 
