@@ -281,12 +281,11 @@ export class Engine {
 			throw new Error("Audio graph not ready");
 		}
 		const first: Composition = compositionForGenre(genre.id);
-		const spb = 60 / tempoAtBeat(first, 0);
 		const out = new Tone.Gain(1);
 		const verb = new Tone.Gain(1);
 		out.connect(master);
 		verb.connect(reverb);
-		const ctx = { out, spb, verb };
+		const ctx = { out, spb: 60 / first.tempo, verb };
 		const setup = GENRE_VOICES[genre.id];
 		const loaded = await Promise.all(
 			setup.samplers.map((name) => ensureSampler(name)),
@@ -325,19 +324,28 @@ export class Engine {
 		let current = first;
 		let next: Composition | null = lookaheadBeats > 0 ? composeNext() : null;
 		let slice = 0;
+		const retune = (tempo: number): void => {
+			ctx.spb = 60 / tempo;
+			Tone.getTransport().bpm.value = tempo;
+		};
+		// Setup only tunes this preparation's context; the transport is
+		// claimed at install and per tick, so stale preparations never leak.
 		ctx.spb = 60 / tempoAtBeat(current, 0);
 		const loop = new Tone.Loop((time) => {
 			if (slice < current.beats) {
 				const tempo = tempoAtBeat(current, slice);
-				const spbSlice = 60 / tempo;
-				ctx.spb = spbSlice;
-				Tone.getTransport().bpm.value = tempo;
-				const sliceEvents = current.events.filter(
-					(event) => event.time >= slice && event.time < slice + 1,
+				const spb = 60 / tempo;
+				retune(tempo);
+				// Slice-relative offsets through the single choke point below:
+				// baseTime + event.time * spb == time + (event.time - slice) * spb.
+				dispatchEvents(
+					voices,
+					current.events.filter(
+						(event) => event.time >= slice && event.time < slice + 1,
+					),
+					time - slice * spb,
+					spb,
 				);
-				for (const event of orderEventsByTime(sliceEvents)) {
-					voices.trigger(event, time + (event.time - slice) * spbSlice);
-				}
 			}
 			const remaining = current.beats - (slice + 1);
 			if (remaining <= lookaheadBeats && next === null) {
@@ -351,9 +359,7 @@ export class Engine {
 				current = next;
 				next = null;
 				slice = 0;
-				const tempo = tempoAtBeat(current, 0);
-				ctx.spb = 60 / tempo;
-				Tone.getTransport().bpm.value = tempo;
+				retune(tempoAtBeat(current, 0));
 			}
 		}, SLICE_INTERVAL);
 		return {

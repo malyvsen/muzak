@@ -77,12 +77,19 @@ interface ChordSpec {
 	tonicPc: number;
 }
 
+type SonatinaSection =
+	| "exposition"
+	| "development"
+	| "recap"
+	| "coda"
+	| "final";
+
 interface BarPlan {
 	chord: ChordSpec;
 	kind: "cadence" | "hold" | "rest" | "walk";
 	motive: boolean;
 	scale: readonly number[];
-	section: "exposition" | "development" | "recap" | "coda" | "final";
+	section: SonatinaSection;
 	// Phrase swell 0–1: 1 on cadence arrivals, 0 at phrase starts.
 	swell: number;
 	// Section gain over the phrase swell: exposition around 1, development
@@ -107,6 +114,25 @@ function pianoVelocity(swell: number, slot: number): number {
 		PIANO_SWELL_GAIN * swell +
 		(slot === 0 ? PIANO_DOWNBEAT_BONUS : 0)
 	);
+}
+
+// Linear blend between arch anchors across a section.
+function mix(from: number, to: number, ratio: number): number {
+	return from + (to - from) * ratio;
+}
+
+function quarterDurationFor(section: SonatinaSection): number {
+	if (section === "development") {
+		return DEVELOPMENT_QUARTER_DURATION;
+	}
+	if (section === "coda") {
+		return CODA_QUARTER_DURATION;
+	}
+	return VIOLIN_QUARTER_DURATION;
+}
+
+function arrivalDurationFor(section: SonatinaSection): number {
+	return section === "coda" ? CODA_ARRIVAL_DURATION : VIOLIN_ARRIVAL_DURATION;
 }
 
 export function composeSonatina(seed: number = randomSeed()): Composition {
@@ -147,6 +173,11 @@ export function composeSonatina(seed: number = randomSeed()): Composition {
 		if (plan.kind === "rest") {
 			continue;
 		}
+		// Section arch over the phrase swell, with per-piece lifts.
+		const lead = (base: number): number =>
+			clampVelocity(base * violinLift * plan.sectionGain);
+		const bass = (base: number): number =>
+			clampVelocity(base * pianoLift * plan.sectionGain);
 		if (plan.kind === "hold") {
 			const hold = nearestChordTone(violinMidi, [tonicPc]);
 			events.push({
@@ -154,9 +185,7 @@ export function composeSonatina(seed: number = randomSeed()): Composition {
 				kind: "tone",
 				midi: hold,
 				time: index * 4,
-				velocity: clampVelocity(
-					VIOLIN_HOLD_VELOCITY * violinLift * plan.sectionGain,
-				),
+				velocity: lead(VIOLIN_HOLD_VELOCITY),
 				voice: "lead",
 			});
 			violinMidi = hold;
@@ -165,14 +194,8 @@ export function composeSonatina(seed: number = randomSeed()): Composition {
 		const chord = resolveChord(plan.chord, pianoLow);
 		pianoLow = chord.voicing[0] as number;
 		const toneSet = [...new Set([...plan.scale, ...chord.tones])];
-		const quarterDuration =
-			plan.section === "development"
-				? DEVELOPMENT_QUARTER_DURATION
-				: plan.section === "coda"
-					? CODA_QUARTER_DURATION
-					: VIOLIN_QUARTER_DURATION;
-		const arrivalDuration =
-			plan.section === "coda" ? CODA_ARRIVAL_DURATION : VIOLIN_ARRIVAL_DURATION;
+		const quarterDuration = quarterDurationFor(plan.section);
+		const arrivalDuration = arrivalDurationFor(plan.section);
 		if (plan.motive) {
 			const start = nearestChordTone(violinMidi, chord.tones);
 			const line = playMotive(start, motiveDeltas, toneSet);
@@ -182,9 +205,7 @@ export function composeSonatina(seed: number = randomSeed()): Composition {
 					kind: "tone",
 					midi,
 					time: index * 4 + slot,
-					velocity: clampVelocity(
-						violinVelocity(plan.swell, slot) * violinLift * plan.sectionGain,
-					),
+					velocity: lead(violinVelocity(plan.swell, slot)),
 					voice: "lead",
 				});
 			}
@@ -199,9 +220,7 @@ export function composeSonatina(seed: number = randomSeed()): Composition {
 					kind: "tone",
 					midi: violinMidi,
 					time: index * 4 + slot,
-					velocity: clampVelocity(
-						violinVelocity(plan.swell, slot) * violinLift * plan.sectionGain,
-					),
+					velocity: lead(violinVelocity(plan.swell, slot)),
 					voice: "lead",
 				});
 			}
@@ -215,9 +234,7 @@ export function composeSonatina(seed: number = randomSeed()): Composition {
 					kind: "tone",
 					midi: violinMidi,
 					time: index * 4 + slot,
-					velocity: clampVelocity(
-						violinVelocity(plan.swell, slot) * violinLift * plan.sectionGain,
-					),
+					velocity: lead(violinVelocity(plan.swell, slot)),
 					voice: "lead",
 				});
 			}
@@ -228,16 +245,17 @@ export function composeSonatina(seed: number = randomSeed()): Composition {
 				kind: "tone",
 				midi: arrival,
 				time: index * 4 + 2,
-				velocity: clampVelocity(
-					VIOLIN_ARRIVAL_VELOCITY * violinLift * plan.sectionGain,
-				),
+				velocity: lead(VIOLIN_ARRIVAL_VELOCITY),
 				voice: "lead",
 			});
 		}
+		// Consume the pattern roll even for the thinned coda so the RNG
+		// stream — and every later pitch — stays exactly where it was.
 		const patternPick = nextFloat(rng);
 		rng = patternPick.rng;
 		if (plan.section === "coda") {
-			// Thinned coda body: downbeat plus beat-3 root touches.
+			// Thinned coda body: downbeat plus beat-3 root touches, keeping
+			// the beat-3 slot index so only the downbeat keeps its bonus.
 			for (const [timeOffset, slot] of [
 				[0, 0],
 				[2, 4],
@@ -247,9 +265,7 @@ export function composeSonatina(seed: number = randomSeed()): Composition {
 					kind: "tone",
 					midi: chord.voicing[0] as number,
 					time: index * 4 + timeOffset,
-					velocity: clampVelocity(
-						pianoVelocity(plan.swell, slot) * pianoLift * plan.sectionGain,
-					),
+					velocity: bass(pianoVelocity(plan.swell, slot)),
 					voice: "bass",
 				});
 			}
@@ -261,22 +277,14 @@ export function composeSonatina(seed: number = randomSeed()): Composition {
 					kind: "tone",
 					midi: chord.voicing[voice] as number,
 					time: index * 4 + slot * 0.5,
-					velocity: clampVelocity(
-						pianoVelocity(plan.swell, slot) * pianoLift * plan.sectionGain,
-					),
+					velocity: bass(pianoVelocity(plan.swell, slot)),
 					voice: "bass",
 				});
 			}
 		}
 	}
 	const beats = plans.length * 4;
-	const tempoMap = sonatinaTempoMap(
-		seed,
-		tempo,
-		developmentBars,
-		codaBars,
-		plans.length,
-	);
+	const tempoMap = sonatinaTempoMap(seed, tempo, developmentBars, codaBars);
 	return { beats, events, tempo, tempoMap };
 }
 
@@ -288,8 +296,9 @@ function sonatinaTempoMap(
 	tempo: number,
 	developmentBars: number,
 	codaBars: number,
-	totalBars: number,
 ): TempoPoint[] {
+	const totalBars =
+		SONATINA_EXPOSITION_BARS + developmentBars + RECAP_BARS + codaBars;
 	const fork = createRng((seed ^ 0x9e3779b9) >>> 0);
 	const pushStep = nextFloat(fork);
 	const push = pushStep.value * 0.04;
@@ -374,13 +383,14 @@ function buildForm(
 	}
 	const fragmentCount = (developmentBars - 2) / 2;
 	const areaDegrees = [6, 3, 4, 2, 6];
-	const developmentGain = (bar: number): number =>
-		developmentBars <= 1
-			? EXPOSITION_GAIN
-			: EXPOSITION_GAIN +
-				(bar / (developmentBars - 1)) *
-					(DEVELOPMENT_PEAK_GAIN - EXPOSITION_GAIN);
-	let developmentBar = 0;
+	// Crescendo across the development toward the retransition peak. The
+	// bar index falls out of the plan length since the exposition is fixed.
+	const developmentGain = (): number =>
+		mix(
+			EXPOSITION_GAIN,
+			DEVELOPMENT_PEAK_GAIN,
+			(plans.length - SONATINA_EXPOSITION_BARS) / (developmentBars - 1),
+		);
 	for (let fragment = 0; fragment < fragmentCount; fragment += 1) {
 		const areaDegree = areaDegrees[fragment] as number;
 		const areaTonic = majorScaleForTonic(tonicPc)[areaDegree - 1] as number;
@@ -395,10 +405,9 @@ function buildForm(
 			motive: true,
 			scale: areaScale,
 			section: "development",
-			sectionGain: developmentGain(developmentBar),
+			sectionGain: developmentGain(),
 			swell: 0,
 		});
-		developmentBar += 1;
 		plans.push({
 			chord: {
 				degree: 5,
@@ -410,10 +419,9 @@ function buildForm(
 			motive: false,
 			scale: areaScale,
 			section: "development",
-			sectionGain: developmentGain(developmentBar),
+			sectionGain: developmentGain(),
 			swell: 1,
 		});
-		developmentBar += 1;
 	}
 	plans.push({
 		chord: { degree: 1, forceInversion: 2, tonicPc },
@@ -421,17 +429,16 @@ function buildForm(
 		motive: false,
 		scale: tonicScale,
 		section: "development",
-		sectionGain: developmentGain(developmentBar),
+		sectionGain: developmentGain(),
 		swell: 0,
 	});
-	developmentBar += 1;
 	plans.push({
 		chord: { degree: 5, forceInversion: 0, tonicPc },
 		kind: "cadence",
 		motive: false,
 		scale: tonicScale,
 		section: "development",
-		sectionGain: developmentGain(developmentBar),
+		sectionGain: developmentGain(),
 		swell: 1,
 	});
 	const recap: ChordSpec[] = [
@@ -445,11 +452,6 @@ function buildForm(
 		const inRecap = index % PRIMARY_BARS === PRIMARY_BARS - 1;
 		const secondaryEnd = index === recap.length - 1;
 		const transitionEnd = index === PRIMARY_BARS + TRANSITION_BARS - 1;
-		const gain =
-			recap.length <= 1
-				? RECAP_START_GAIN
-				: RECAP_START_GAIN +
-					(index / (recap.length - 1)) * (RECAP_END_GAIN - RECAP_START_GAIN);
 		plans.push({
 			chord:
 				secondaryEnd || transitionEnd ? { ...chord, forceInversion: 0 } : chord,
@@ -457,19 +459,17 @@ function buildForm(
 			motive: recapMotive.has(index),
 			scale: tonicScale,
 			section: "recap",
-			sectionGain: gain,
+			sectionGain: mix(
+				RECAP_START_GAIN,
+				RECAP_END_GAIN,
+				index / (recap.length - 1),
+			),
 			swell: (index % 4) / 3,
 		});
 	}
 	const bodyDegrees = codaBody(codaBars - 2);
 	for (const [index, degree] of bodyDegrees.entries()) {
 		const last = index === bodyDegrees.length - 1;
-		const gain =
-			bodyDegrees.length <= 1
-				? CODA_START_GAIN
-				: CODA_START_GAIN +
-					(index / (bodyDegrees.length - 1)) *
-						(CODA_END_GAIN - CODA_START_GAIN);
 		plans.push({
 			chord:
 				last || degree === 5
@@ -479,8 +479,12 @@ function buildForm(
 			motive: index === 0,
 			scale: tonicScale,
 			section: "coda",
-			sectionGain: gain,
-			swell: bodyDegrees.length === 1 ? 1 : index / (bodyDegrees.length - 1),
+			sectionGain: mix(
+				CODA_START_GAIN,
+				CODA_END_GAIN,
+				index / (bodyDegrees.length - 1),
+			),
+			swell: index / (bodyDegrees.length - 1),
 		});
 	}
 	plans.push({

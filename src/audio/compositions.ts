@@ -56,7 +56,7 @@ export interface TempoPoint {
 // Validates the map so malformed curves fail fast instead of mistuning.
 export function tempoAtBeat(composition: Composition, beat: number): number {
 	if (!Number.isFinite(beat)) {
-		throw new Error(`Tempo beat must be finite: ${String(beat)}`);
+		throw new Error(`Tempo beat must be finite: ${beat}`);
 	}
 	const map = composition.tempoMap;
 	if (map === undefined) {
@@ -67,47 +67,39 @@ export function tempoAtBeat(composition: Composition, beat: number): number {
 	}
 	for (const [index, point] of map.entries()) {
 		if (!Number.isFinite(point.beat) || point.beat < 0) {
-			throw new Error(
-				`Tempo map beat must be a finite >= 0: ${String(point.beat)}`,
-			);
+			throw new Error(`Tempo map beat must be finite and >= 0: ${point.beat}`);
 		}
 		if (!Number.isFinite(point.tempo) || point.tempo <= 0) {
-			throw new Error(
-				`Tempo map tempo must be finite > 0: ${String(point.tempo)}`,
-			);
+			throw new Error(`Tempo map tempo must be finite and > 0: ${point.tempo}`);
 		}
-		if (index > 0 && !(point.beat > (map[index - 1] as TempoPoint).beat)) {
+		const prev = map[index - 1];
+		if (prev !== undefined && !(point.beat > prev.beat)) {
 			throw new Error(
-				`Tempo map beats must be strictly increasing: ${String((map[index - 1] as TempoPoint).beat)} >= ${String(point.beat)}`,
+				`Tempo map beats must be strictly increasing: ${prev.beat} >= ${point.beat}`,
 			);
 		}
 	}
 	const first = map[0] as TempoPoint;
 	if (first.beat !== 0) {
-		throw new Error(`Tempo map must start at beat 0: ${String(first.beat)}`);
+		throw new Error(`Tempo map must start at beat 0: ${first.beat}`);
 	}
 	if (first.tempo !== composition.tempo) {
 		throw new Error(
-			`Tempo map must start at the nominal tempo: ${String(first.tempo)} != ${String(composition.tempo)}`,
+			`Tempo map must start at the nominal tempo: ${first.tempo} != ${composition.tempo}`,
 		);
 	}
 	if (beat <= first.beat) {
 		return first.tempo;
 	}
-	const last = map[map.length - 1] as TempoPoint;
-	if (beat >= last.beat) {
-		return last.tempo;
-	}
 	for (let index = 0; index < map.length - 1; index += 1) {
 		const current = map[index] as TempoPoint;
 		const next = map[index + 1] as TempoPoint;
-		if (beat >= current.beat && beat <= next.beat) {
-			const span = next.beat - current.beat;
-			const ratio = (beat - current.beat) / span;
+		if (beat <= next.beat) {
+			const ratio = (beat - current.beat) / (next.beat - current.beat);
 			return current.tempo + ratio * (next.tempo - current.tempo);
 		}
 	}
-	return last.tempo;
+	return (map[map.length - 1] as TempoPoint).tempo;
 }
 
 // compositionForGenre is the seam where long-form generative composers plug
