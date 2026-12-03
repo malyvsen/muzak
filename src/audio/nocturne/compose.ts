@@ -239,6 +239,37 @@ function renderCantabile(
 			});
 		}
 	}
+	// Skeleton bars improvise lightly: A keeps the tune nearly bare, B
+	// invites slightly more chromatic color on its secondary dominants.
+	const skeletonRate = (bar: number): number | null => {
+		if (breathBars.has(bar)) {
+			return null;
+		}
+		if (bar < sections.aBars) {
+			return 0.25;
+		}
+		if (bar < sections.aBars + sections.bBars) {
+			return 1 / 3;
+		}
+		return null;
+	};
+	for (let bar = 0; bar < aPrimeStart; bar += 1) {
+		const rate = skeletonRate(bar);
+		if (rate === null || random() >= rate) {
+			continue;
+		}
+		const midi = structural.get(bar) as number;
+		const next = structural.get(bar + 1) as number;
+		const offset = rubatoOffset(bar, sections.totalBars);
+		const choice = random();
+		if (choice < 1 / 3) {
+			ornamentTurn(events, key, bar, offset, midi, sections.leadLift);
+		} else if (choice < 2 / 3) {
+			ornamentMordent(events, key, bar, offset, midi, sections.leadLift);
+		} else {
+			ornamentAppoggiatura(events, key, bar, next, sections.leadLift);
+		}
+	}
 	for (let bar = aPrimeStart + 1; bar < aPrimeEnd; bar += 1) {
 		if (breathBars.has(bar)) {
 			continue;

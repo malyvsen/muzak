@@ -267,6 +267,37 @@ describe("nocturne composer", () => {
 		}
 	});
 
+	test("skeleton sections carry sparse decoration below reprise density", () => {
+		const shortIn = (
+			result: NocturneResult,
+			start: number,
+			length: number,
+		): number =>
+			result.events.filter(
+				(event) =>
+					event.kind === "tone" &&
+					event.voice === "lead" &&
+					event.duration < 0.3 &&
+					event.time >= start * 4 - 0.2 &&
+					event.time < (start + length) * 4,
+			).length;
+		let aShort = 0;
+		let bShort = 0;
+		let aPrimeShort = 0;
+		for (const seed of SEEDS) {
+			const result = composeNocturne(seed);
+			const { sections } = result;
+			const aPrimeStart = sections.aBars + sections.bBars;
+			aShort += shortIn(result, 0, sections.aBars);
+			bShort += shortIn(result, sections.aBars, sections.bBars);
+			aPrimeShort += shortIn(result, aPrimeStart, sections.aBars);
+		}
+		expect(aShort).toBeGreaterThan(0);
+		expect(bShort).toBeGreaterThan(0);
+		expect(aPrimeShort).toBeGreaterThan(aShort);
+		expect(aPrimeShort).toBeGreaterThan(bShort);
+	});
+
 	test("compositionForGenre returns a fresh nocturne each call", () => {
 		const first = compositionForGenre("nocturne");
 		const second = compositionForGenre("nocturne");
