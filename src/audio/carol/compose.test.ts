@@ -50,11 +50,15 @@ function trioMotifMidis(result: CarolResult): number[] {
 	);
 }
 
-// Either Podhale dialect variant quotes the same carol tail.
+// Either Podhale dialect variant quotes the same carol tail, sized by aBars.
+function tailBeatsFor(result: CarolResult): number {
+	return 4 + Math.round(((result.sections.aBars - 6) * 4) / 6);
+}
+
 function tailQuoteCandidates(result: CarolResult): number[][] {
 	const base = CAROLS[result.selection.repriseTail] as CarolMotif;
 	return [false, true].map((sharp) => {
-		const tail = motifTail(resolveMotif(base.id, sharp), 8);
+		const tail = motifTail(resolveMotif(base.id, sharp), tailBeatsFor(result));
 		return transpose(tail.offsets, result.tonics.stormLead);
 	});
 }
@@ -227,20 +231,33 @@ describe("carol composer", () => {
 		}
 	});
 
-	test("storm bars stay at least twice as dense as Trio bars", () => {
+	test("outer density follows the sampled archetype", () => {
+		const ratiosByArchetype = new Map<string, number[]>();
 		for (const seed of SEEDS) {
 			const result = composeCarol(seed);
 			const { sections } = result;
-			const storm = onsetCount(result, 0, sections.aBars * 4);
-			const trio = onsetCount(
+			const outer = onsetCount(result, 0, sections.aBars * 4);
+			const lyrical = onsetCount(
 				result,
 				sections.aBars * 4,
 				(sections.aBars + sections.bBars) * 4,
 			);
-			expect(storm / sections.aBars).toBeGreaterThanOrEqual(
-				2 * (trio / sections.bBars),
-			);
+			const ratio = outer / sections.aBars / (lyrical / sections.bBars);
+			const list = ratiosByArchetype.get(result.archetype) ?? [];
+			list.push(ratio);
+			ratiosByArchetype.set(result.archetype, list);
 		}
+		expect(ratiosByArchetype.has("stormFrame")).toBe(true);
+		expect(ratiosByArchetype.has("danceFrame")).toBe(true);
+		expect(ratiosByArchetype.has("cradleFrame")).toBe(true);
+		const mean = (values: number[]) =>
+			values.reduce((sum, v) => sum + v, 0) / values.length;
+		const storm = mean(ratiosByArchetype.get("stormFrame") as number[]);
+		const dance = mean(ratiosByArchetype.get("danceFrame") as number[]);
+		const cradle = mean(ratiosByArchetype.get("cradleFrame") as number[]);
+		expect(storm).toBeGreaterThan(dance);
+		expect(dance).toBeGreaterThan(cradle);
+		expect(storm).toBeGreaterThanOrEqual(2);
 	});
 
 	test("closes the loop on the opening tonic", () => {

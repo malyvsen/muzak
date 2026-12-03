@@ -10,7 +10,7 @@ import {
 	type RandomSource,
 	randomSeed,
 } from "../rng";
-import { carolCharacter } from "./character";
+import { type CarolCharacter, carolCharacter } from "./character";
 import {
 	CAROL_KEYS,
 	CAROLS,
@@ -47,30 +47,6 @@ export interface CarolResult extends Composition {
 	};
 }
 
-// Storm churn sits near velocity 0.5; the Trio drops the bass to a rocking
-// 0.32 while the cantabile sings at 0.6. Contrast comes from density at one
-// fixed tempo, since the engine carries a single BPM per piece.
-const STORM_BASS_VELOCITY = 0.5;
-const STORM_BASS_DOWNBEAT_VELOCITY = 0.55;
-const STORM_LEAD_VELOCITY = 0.55;
-const TRIO_BASS_VELOCITY = 0.32;
-const TRIO_LEAD_VELOCITY = 0.6;
-const QUOTE_LEAD_VELOCITY = 0.58;
-
-// Natural-minor storm roots cycling i - VI - iv - v under the churn.
-const STORM_ROOT_CYCLE = [0, 8, 5, 7];
-
-// Low octave hammer on the downbeat, then octave-up broken-chord churn:
-// the second sixteenth already jumps an octave, so the mono line hammers
-// the octave without ever doubling a start time.
-const STORM_CHURN = [0, 12, 7, 12, 3, 12, 7, 12, 0, 12, 7, 12, 10, 12, 7, 12];
-
-// Natural-minor scale runs an octave above the storm tonic: the descent
-// falls to the tonic, the rebound sinks then climbs back. A and its
-// reprise alternate them in opposite phase for variety.
-const STORM_DESCENT = [12, 10, 8, 7, 5, 3, 2, 0];
-const STORM_REBOUND = [12, 10, 8, 7, 5, 7, 8, 10];
-
 const MAJOR_SCALE_PCS = [0, 2, 4, 5, 7, 9, 11];
 
 export function composeCarol(
@@ -82,8 +58,9 @@ export function composeCarol(
 	const selection = selectionOverride ?? pickCarols(random);
 	const sharpPodhale = random() < 0.5;
 	const protagonistMotif = CAROLS[selection.protagonist] as CarolMotif;
-	const design = sampleDesign(random, carolCharacter(protagonistMotif));
-	const { aBars, bBars, tagBars, tempo } = design;
+	const character = carolCharacter(protagonistMotif);
+	const design = sampleDesign(random, character);
+	const { aBars, bBars, tagBars, tempo, archetype } = design;
 	const bassLift = subtleLift(random);
 	const leadLift = subtleLift(random);
 	const tonics: CarolResult["tonics"] = {
@@ -103,37 +80,75 @@ export function composeCarol(
 	const tagStart = aPrimeStart + aBars;
 	const totalBars = tagStart + tagBars;
 	const events: MusicEvent[] = [];
-	const outerMotif = CAROLS[selection.contrast] as CarolMotif;
+	const contrastMotif = CAROLS[selection.contrast] as CarolMotif;
 	const tailMotif = resolveMotif(selection.repriseTail, sharpPodhale);
-	renderStormBass(events, 0, aBars, tonics.stormBass, bassLift);
-	renderStormLead(
-		events,
-		0,
-		aBars,
-		tonics.stormLead,
-		leadLift,
-		outerMotif,
-		Math.floor(aBars / 2),
-	);
-	renderTrio(
+	const churnBase = deriveChurnBase(character);
+	const runs = deriveRuns(character);
+	const rootCycle = deriveRootCycle(character);
+	const outerVel = deriveOuterVelocities(character);
+	const trioVel = deriveTrioVelocities(character);
+	const headBeats = 2 + Math.round(((aBars - 6) * 2) / 6);
+	const tailBeats = 4 + Math.round(((aBars - 6) * 4) / 6);
+	renderOuterBass(events, 0, aBars, tonics.stormBass, bassLift, {
+		archetype,
+		churnBase,
+		downbeatVelocity: outerVel.downbeat,
+		rootCycle,
+		velocity: outerVel.bass,
+	});
+	renderOuterLead(events, 0, aBars, tonics.stormLead, leadLift, contrastMotif, {
+		archetype,
+		headBeats,
+		leadVelocity: outerVel.lead,
+		quoteBar: Math.floor(aBars / 2),
+		quoteVelocity: outerVel.quote,
+		runs,
+	});
+	renderLyrical(
 		events,
 		bStart,
 		bBars,
-		CAROLS[selection.protagonist] as CarolMotif,
+		protagonistMotif,
 		tonics,
 		{ bassLift, leadLift },
 		random,
+		{
+			archetype,
+			bassVelocity: trioVel.bass,
+			character,
+			leadVelocity: trioVel.lead,
+		},
 	);
-	renderStormBass(events, aPrimeStart, aBars, tonics.stormBass, bassLift);
-	renderStormReprise(
+	renderOuterBass(events, aPrimeStart, aBars, tonics.stormBass, bassLift, {
+		archetype,
+		churnBase,
+		downbeatVelocity: outerVel.downbeat,
+		rootCycle,
+		velocity: outerVel.bass,
+	});
+	renderReprise(
 		events,
 		aPrimeStart,
 		aBars,
 		tonics.stormLead,
 		leadLift,
 		tailMotif,
+		{
+			archetype,
+			leadVelocity: outerVel.lead,
+			quoteVelocity: outerVel.quote,
+			runs,
+			tailBeats,
+		},
 	);
-	renderTag(events, tagStart, tagBars, tonics, { bassLift, leadLift });
+	renderTag(
+		events,
+		tagStart,
+		tagBars,
+		tonics,
+		{ bassLift, leadLift },
+		character,
+	);
 	return {
 		archetype: design.archetype,
 		beats: totalBars * 4,
@@ -148,88 +163,214 @@ export function composeCarol(
 	};
 }
 
-function renderStormBass(
+// Outer churn intervals come from the protagonist's own steps: stepwise
+// lullabies churn chromatically, leapy dances arpeggiate a broken chord.
+function deriveChurnBase(character: CarolCharacter): readonly number[] {
+	if (character.stepwiseFraction >= 0.65) {
+		return [0, 1, 0, 1, 2, 1, 0, 1];
+	}
+	if (character.maxLeap >= 7) {
+		return [0, 7, 12, 7, 4, 7, 12, 7];
+	}
+	return [0, 4, 7, 4, 3, 4, 7, 4];
+}
+
+// Run contours sample their stride from meanStep so stepwise tunes run by
+// seconds and leapy tunes by thirds/fourths, staying inside the octave.
+function deriveRuns(character: CarolCharacter): {
+	descent: readonly number[];
+	rebound: readonly number[];
+} {
+	const stride = Math.min(4, Math.max(1, Math.round(character.meanStep)));
+	const descent: number[] = [];
+	for (let index = 0; index < 8; index += 1) {
+		descent.push(Math.max(0, 12 - index * stride));
+	}
+	const rebound: number[] = [];
+	for (let index = 0; index < 4; index += 1) {
+		rebound.push(Math.max(0, 12 - index * stride));
+	}
+	const pivot = rebound[3] as number;
+	for (let index = 1; index <= 4; index += 1) {
+		rebound.push(Math.min(12, pivot + index * stride));
+	}
+	return { descent, rebound };
+}
+
+// Root motion favors dominant drive when drive is high and the
+// i-VI-iv-v nostalgia when calm is high; the opening root stays on the
+// tonic so the loop still closes.
+function deriveRootCycle(character: CarolCharacter): readonly number[] {
+	if (character.drive > 0.6) {
+		return [0, 7, 5, 7];
+	}
+	if (character.calm > 0.6) {
+		return [0, 8, 5, 7];
+	}
+	return [0, 5, 3, 7];
+}
+
+function deriveOuterVelocities(character: CarolCharacter): {
+	bass: number;
+	downbeat: number;
+	lead: number;
+	quote: number;
+} {
+	const bass = 0.45 + 0.1 * character.drive;
+	return {
+		bass,
+		downbeat: bass + 0.05,
+		lead: 0.5 + 0.1 * character.drive,
+		quote: 0.55 + 0.05 * character.grandeur,
+	};
+}
+
+function deriveTrioVelocities(character: CarolCharacter): {
+	bass: number;
+	lead: number;
+} {
+	return {
+		bass: 0.36 - 0.08 * character.calm,
+		lead: 0.55 + 0.1 * character.calm,
+	};
+}
+
+function renderOuterBass(
 	events: MusicEvent[],
 	startBar: number,
 	bars: number,
 	tonic: number,
 	lift: number,
+	opts: {
+		archetype: CarolArchetype;
+		churnBase: readonly number[];
+		downbeatVelocity: number;
+		rootCycle: readonly number[];
+		velocity: number;
+	},
 ): void {
+	const churnFull: number[] = [];
+	for (const tone of opts.churnBase) {
+		churnFull.push(tone, 12);
+	}
 	for (let bar = 0; bar < bars; bar += 1) {
 		const root =
-			tonic + (STORM_ROOT_CYCLE[bar % STORM_ROOT_CYCLE.length] as number);
-		for (let step = 0; step < 16; step += 1) {
-			const downbeat = step === 0;
-			events.push({
-				duration: downbeat ? 0.3 : 0.22,
-				kind: "tone",
-				midi: root + (STORM_CHURN[step % STORM_CHURN.length] as number),
-				time: (startBar + bar) * 4 + step * 0.25,
-				velocity: clampVelocity(
-					(downbeat ? STORM_BASS_DOWNBEAT_VELOCITY : STORM_BASS_VELOCITY) *
-						lift,
-				),
-				voice: "bass",
-			});
+			tonic + (opts.rootCycle[bar % opts.rootCycle.length] as number);
+		if (opts.archetype === "stormFrame") {
+			for (let step = 0; step < 16; step += 1) {
+				const downbeat = step === 0;
+				events.push({
+					duration: downbeat ? 0.3 : 0.22,
+					kind: "tone",
+					midi: root + (churnFull[step % churnFull.length] as number),
+					time: (startBar + bar) * 4 + step * 0.25,
+					velocity: clampVelocity(
+						(downbeat ? opts.downbeatVelocity : opts.velocity) * lift,
+					),
+					voice: "bass",
+				});
+			}
+		} else if (opts.archetype === "danceFrame") {
+			for (let step = 0; step < 8; step += 1) {
+				events.push({
+					duration: 0.4,
+					kind: "tone",
+					midi: root + (opts.churnBase[step % opts.churnBase.length] as number),
+					time: (startBar + bar) * 4 + step * 0.5,
+					velocity: clampVelocity(opts.velocity * lift),
+					voice: "bass",
+				});
+			}
+		} else {
+			for (let step = 0; step < 4; step += 1) {
+				const indices = [0, 2, 4, 6];
+				events.push({
+					duration: 0.9,
+					kind: "tone",
+					midi: root + (opts.churnBase[indices[step] as number] as number),
+					time: (startBar + bar) * 4 + step,
+					velocity: clampVelocity(opts.velocity * lift),
+					voice: "bass",
+				});
+			}
 		}
 	}
 }
 
-// The storm names the outer tune without stating it: a one-bar head quote
-// mid-section, scale runs everywhere else.
-function renderStormLead(
+// The outer names the contrast tune without stating it: a short head quote
+// mid-section sized by aBars, scale runs everywhere else. Short motifs fit
+// whole heads; long motifs fit only an incipit.
+function renderOuterLead(
 	events: MusicEvent[],
 	startBar: number,
 	bars: number,
 	tonic: number,
 	lift: number,
 	quote: CarolMotif,
-	quoteBar: number,
+	opts: {
+		archetype: CarolArchetype;
+		headBeats: number;
+		leadVelocity: number;
+		quoteBar: number;
+		quoteVelocity: number;
+		runs: { descent: readonly number[]; rebound: readonly number[] };
+	},
 ): void {
-	const head = motifHead(quote, 4);
+	const head = motifHead(quote, opts.headBeats);
 	const headMidis = transpose(head.offsets, tonic);
 	for (let bar = 0; bar < bars; bar += 1) {
 		const time = (startBar + bar) * 4;
-		if (bar === quoteBar) {
+		if (bar === opts.quoteBar) {
 			layMotif(
 				events,
 				headMidis,
 				head.beatsPerNote,
 				time,
-				QUOTE_LEAD_VELOCITY,
+				opts.quoteVelocity,
 				lift,
 			);
 			continue;
 		}
-		layStormRun(
+		layOuterRun(
 			events,
 			time,
 			tonic,
-			bar % 2 === 0 ? STORM_DESCENT : STORM_REBOUND,
-			lift,
+			bar % 2 === 0 ? opts.runs.descent : opts.runs.rebound,
+			{
+				archetype: opts.archetype,
+				velocity: opts.leadVelocity * lift,
+			},
 		);
 	}
 }
 
-// Reprise keeps the storm figuration in opposite phase, then quotes the
-// carol tail across its final two bars so the close lands familiar.
-function renderStormReprise(
+// Reprise keeps the outer figuration in opposite phase, then quotes the
+// tail across its final two bars so the close lands familiar. Short tails
+// fit whole; long 23-43-note tunes fit only their cadence.
+function renderReprise(
 	events: MusicEvent[],
 	startBar: number,
 	bars: number,
 	tonic: number,
 	lift: number,
 	quote: CarolMotif,
+	opts: {
+		archetype: CarolArchetype;
+		leadVelocity: number;
+		quoteVelocity: number;
+		runs: { descent: readonly number[]; rebound: readonly number[] };
+		tailBeats: number;
+	},
 ): void {
-	const tail = motifTail(quote, 8);
+	const tail = motifTail(quote, opts.tailBeats);
 	const tailMidis = transpose(tail.offsets, tonic);
 	for (let bar = 0; bar < bars - 2; bar += 1) {
-		layStormRun(
+		layOuterRun(
 			events,
 			(startBar + bar) * 4,
 			tonic,
-			bar % 2 === 0 ? STORM_REBOUND : STORM_DESCENT,
-			lift,
+			bar % 2 === 0 ? opts.runs.rebound : opts.runs.descent,
+			{ archetype: opts.archetype, velocity: opts.leadVelocity * lift },
 		);
 	}
 	layMotif(
@@ -237,32 +378,58 @@ function renderStormReprise(
 		tailMidis,
 		tail.beatsPerNote,
 		(startBar + bars - 2) * 4,
-		QUOTE_LEAD_VELOCITY,
+		opts.quoteVelocity,
 		lift,
 	);
 }
 
-function layStormRun(
+function layOuterRun(
 	events: MusicEvent[],
 	startTime: number,
 	tonic: number,
 	run: readonly number[],
-	lift: number,
+	opts: { archetype: CarolArchetype; velocity: number },
 ): void {
-	for (let step = 0; step < 16; step += 1) {
+	if (opts.archetype === "stormFrame") {
+		for (let step = 0; step < 16; step += 1) {
+			events.push({
+				duration: 0.2,
+				kind: "tone",
+				midi: tonic + (run[step % run.length] as number),
+				time: startTime + step * 0.25,
+				velocity: clampVelocity(opts.velocity),
+				voice: "lead",
+			});
+		}
+		return;
+	}
+	if (opts.archetype === "danceFrame") {
+		for (let step = 0; step < 8; step += 1) {
+			events.push({
+				duration: 0.4,
+				kind: "tone",
+				midi: tonic + (run[step % run.length] as number),
+				time: startTime + step * 0.5,
+				velocity: clampVelocity(opts.velocity),
+				voice: "lead",
+			});
+		}
+		return;
+	}
+	for (let step = 0; step < 4; step += 1) {
 		events.push({
-			duration: 0.2,
+			duration: 0.9,
 			kind: "tone",
-			midi: tonic + (run[step % run.length] as number),
-			time: startTime + step * 0.25,
-			velocity: clampVelocity(STORM_LEAD_VELOCITY * lift),
+			midi: tonic + (run[(step * 2) % run.length] as number),
+			time: startTime + step,
+			velocity: clampVelocity(opts.velocity),
 			voice: "lead",
 		});
 	}
 }
 
-// One loop for every lead quote: storm foreshadows, reprise tails, and
-// Trio statements all lay consecutive midis over their beat grid.
+// One loop for every lead quote: outer foreshadows, reprise tails, and
+// lyrical statements all lay consecutive midis over their beat grid.
 function layMotif(
 	events: MusicEvent[],
 	midis: readonly number[],
@@ -287,7 +454,7 @@ function layMotif(
 	return time;
 }
 
-function renderTrio(
+function renderLyrical(
 	events: MusicEvent[],
 	startBar: number,
 	bBars: number,
@@ -295,32 +462,66 @@ function renderTrio(
 	tonics: CarolResult["tonics"],
 	lifts: { bassLift: number; leadLift: number },
 	random: RandomSource,
+	opts: {
+		archetype: CarolArchetype;
+		bassVelocity: number;
+		character: CarolCharacter;
+		leadVelocity: number;
+	},
 ): void {
 	const start = startBar * 4;
 	const end = start + bBars * 4;
 	const breathStart = end - 4;
-	for (let bar = 0; bar < bBars; bar += 1) {
-		for (let quarter = 0; quarter < 4; quarter += 1) {
-			events.push({
-				duration: 0.9,
-				kind: "tone",
-				midi: tonics.trioBass + (quarter % 2 === 1 ? 7 : 0),
-				time: start + bar * 4 + quarter,
-				velocity: clampVelocity(TRIO_BASS_VELOCITY * lifts.bassLift),
-				voice: "bass",
-			});
+	if (opts.archetype === "cradleFrame") {
+		for (let bar = 0; bar < bBars; bar += 1) {
+			for (let step = 0; step < 8; step += 1) {
+				events.push({
+					duration: 0.4,
+					kind: "tone",
+					midi: tonics.trioBass + (step % 2 === 1 ? 7 : 0),
+					time: start + bar * 4 + step * 0.5,
+					velocity: clampVelocity(opts.bassVelocity * lifts.bassLift),
+					voice: "bass",
+				});
+			}
+		}
+	} else if (random() < opts.character.calm) {
+		for (let bar = 0; bar < bBars; bar += 1) {
+			for (const half of [0, 2]) {
+				events.push({
+					duration: 1.8,
+					kind: "tone",
+					midi: tonics.trioBass + (half === 2 ? 7 : 0),
+					time: start + bar * 4 + half,
+					velocity: clampVelocity(opts.bassVelocity * lifts.bassLift),
+					voice: "bass",
+				});
+			}
+		}
+	} else {
+		for (let bar = 0; bar < bBars; bar += 1) {
+			for (let quarter = 0; quarter < 4; quarter += 1) {
+				events.push({
+					duration: 0.9,
+					kind: "tone",
+					midi: tonics.trioBass + (quarter % 2 === 1 ? 7 : 0),
+					time: start + bar * 4 + quarter,
+					velocity: clampVelocity(opts.bassVelocity * lifts.bassLift),
+					voice: "bass",
+				});
+			}
 		}
 	}
 	const midis = transpose(motif.offsets, tonics.trioLead);
 	const total = motif.beatsPerNote.reduce((sum, beats) => sum + beats, 0);
 	// The first statement is always complete and consecutive, so every
-	// piece carries the Trio carol verbatim in order.
+	// piece carries the protagonist carol verbatim in order.
 	let time = layMotif(
 		events,
 		midis,
 		motif.beatsPerNote,
 		start,
-		TRIO_LEAD_VELOCITY,
+		opts.leadVelocity,
 		lifts.leadLift,
 	);
 	while (time + total <= breathStart + 1e-9) {
@@ -329,11 +530,12 @@ function renderTrio(
 			midis,
 			motif.beatsPerNote,
 			time,
-			TRIO_LEAD_VELOCITY,
+			opts.leadVelocity,
 			lifts.leadLift,
 		);
 	}
-	if (breathStart - time >= 1) {
+	const fiorituraChance = 0.3 + 0.5 * opts.character.calm;
+	if (breathStart - time >= 1 && random() < fiorituraChance) {
 		layFioritura(
 			events,
 			time,
@@ -407,8 +609,12 @@ function renderTag(
 	tagBars: number,
 	tonics: CarolResult["tonics"],
 	lifts: { bassLift: number; leadLift: number },
+	character: CarolCharacter,
 ): void {
-	const roots = tagRoots(tagBars);
+	const roots = tagRoots(tagBars, character);
+	const bassVelocity = 0.45 + 0.08 * character.drive;
+	const leadVelocity = 0.54 + 0.06 * character.grandeur;
+	const lastLeadVelocity = 0.6 + 0.06 * character.grandeur;
 	for (const [bar, offset] of roots.entries()) {
 		const root = tonics.stormBass + offset;
 		const last = bar === roots.length - 1;
@@ -419,7 +625,7 @@ function renderTag(
 				midi: root,
 				time: (startBar + bar) * 4 + half,
 				velocity: clampVelocity(
-					(last ? 0.55 : STORM_BASS_VELOCITY) * lifts.bassLift,
+					(last ? bassVelocity + 0.05 : bassVelocity) * lifts.bassLift,
 				),
 				voice: "bass",
 			});
@@ -430,22 +636,29 @@ function renderTag(
 			kind: "tone",
 			midi: lead,
 			time: (startBar + bar) * 4,
-			velocity: clampVelocity((last ? 0.64 : 0.56) * lifts.leadLift),
+			velocity: clampVelocity(
+				(last ? lastLeadVelocity : leadVelocity) * lifts.leadLift,
+			),
 			voice: "lead",
 		});
 	}
 }
 
-// Dominant pedal into a tonic affirmation: the final lead tonic shares its
-// pitch class with the opening storm bass, closing the loop.
-function tagRoots(tagBars: number): number[] {
+// Dominant pedal into a tonic affirmation stays for driving tunes while
+// calm tunes lean subdominant; the final root is always the tonic so the
+// opening bass pitch class still closes the loop.
+function tagRoots(tagBars: number, character: CarolCharacter): number[] {
+	const dominant = character.drive > 0.5;
 	if (tagBars === 2) {
-		return [7, 0];
+		return [dominant ? 7 : 5, 0];
 	}
 	if (tagBars === 3) {
-		return [7, 7, 0];
+		return [dominant ? 7 : 5, dominant ? 7 : 5, 0];
 	}
-	return [0, 5, 7, 0];
+	if (character.grandeur > 0.6) {
+		return [0, 5, 7, 0];
+	}
+	return [0, 3, 5, 0];
 }
 
 function leadForTagBar(bar: number, bars: number, stormLead: number): number {
