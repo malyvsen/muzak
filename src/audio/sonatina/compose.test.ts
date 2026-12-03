@@ -284,3 +284,63 @@ describe("sonatina articulation", () => {
 		},
 	);
 });
+
+describe("sonatina tempo arch", () => {
+	test.each([0, 1, 2, 3, 4, 5, 6, 7])(
+		"seed %i closes with a seeded rallentando below the nominal tempo",
+		(seed) => {
+			const { beats, tempo, tempoMap } = composeSonatina(seed);
+			expect(tempoMap).toBeDefined();
+			expect(tempoMap?.length).toBeGreaterThanOrEqual(4);
+			expect(tempoMap?.length).toBeLessThanOrEqual(5);
+			const map = tempoMap ?? [];
+			for (let index = 1; index < map.length; index += 1) {
+				expect(map[index]?.beat).toBeGreaterThan(map[index - 1]?.beat ?? 0);
+			}
+			expect(map[0]?.beat).toBe(0);
+			expect(map[0]?.tempo).toBe(tempo);
+			// Development lift: seeded +0–4% over nominal.
+			expect(map[1]?.beat).toBe(SONATINA_EXPOSITION_BARS * 4);
+			expect(map[1]?.tempo).toBeGreaterThanOrEqual(tempo);
+			expect(map[1]?.tempo).toBeLessThanOrEqual(tempo * 1.04 + 1e-9);
+			const last = map[map.length - 1];
+			expect(last?.tempo).toBeLessThan(tempo);
+			expect(last?.tempo).toBeGreaterThanOrEqual(70);
+			const ratio = (last?.tempo ?? 0) / tempo;
+			expect(ratio).toBeGreaterThanOrEqual(0.72 - 1e-9);
+			expect(ratio).toBeLessThanOrEqual(0.82 + 1e-9);
+			expect(last?.beat).toBe(beats - 8);
+			expect(tempo).toBeGreaterThanOrEqual(100);
+			expect(tempo).toBeLessThanOrEqual(132);
+		},
+	);
+
+	test("is deterministic per seed and varies the arch across seeds", () => {
+		expect(composeSonatina(11).tempoMap).toEqual(composeSonatina(11).tempoMap);
+		const maps = new Set(
+			[0, 1, 2, 3, 4, 5, 6, 7].map((seed) =>
+				JSON.stringify(composeSonatina(seed).tempoMap),
+			),
+		);
+		expect(maps.size).toBeGreaterThan(1);
+	});
+
+	test.each([0, 1, 2, 3, 4, 5, 6, 7])(
+		"seed %i keeps mono order in musical time",
+		(seed) => {
+			const { events } = composeSonatina(seed);
+			const byVoice = new Map<string, number[]>();
+			for (const event of [...events].sort((a, b) => a.time - b.time)) {
+				const key = event.kind === "tone" ? event.voice : event.kind;
+				byVoice.set(key, [...(byVoice.get(key) ?? []), event.time]);
+			}
+			for (const times of byVoice.values()) {
+				for (let index = 1; index < times.length; index += 1) {
+					expect(times[index] as number).toBeGreaterThan(
+						times[index - 1] as number,
+					);
+				}
+			}
+		},
+	);
+});

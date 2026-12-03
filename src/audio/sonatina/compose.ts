@@ -1,5 +1,5 @@
 import { clampVelocity, nextSubtleLift } from "../balance";
-import type { Composition, MusicEvent } from "../compositions";
+import type { Composition, MusicEvent, TempoPoint } from "../compositions";
 import {
 	createRng,
 	nextFloat,
@@ -269,7 +269,42 @@ export function composeSonatina(seed: number = randomSeed()): Composition {
 			}
 		}
 	}
-	return { beats: plans.length * 4, events, tempo };
+	const beats = plans.length * 4;
+	const tempoMap = sonatinaTempoMap(
+		seed,
+		tempo,
+		developmentBars,
+		codaBars,
+		plans.length,
+	);
+	return { beats, events, tempo, tempoMap };
+}
+
+// Tempo arch forked from the seed so note pitches and rhythms stay stable:
+// exposition nominal, development lifted, recap and coda nominal, final
+// hold beaten at a seeded 0.72–0.82x with a 70 BPM floor.
+function sonatinaTempoMap(
+	seed: number,
+	tempo: number,
+	developmentBars: number,
+	codaBars: number,
+	totalBars: number,
+): TempoPoint[] {
+	const fork = createRng((seed ^ 0x9e3779b9) >>> 0);
+	const pushStep = nextFloat(fork);
+	const push = pushStep.value * 0.04;
+	const rallStep = nextFloat(pushStep.rng);
+	const ratio = 0.72 + rallStep.value * 0.1;
+	return [
+		{ beat: 0, tempo },
+		{ beat: SONATINA_EXPOSITION_BARS * 4, tempo: tempo * (1 + push) },
+		{ beat: (SONATINA_EXPOSITION_BARS + developmentBars) * 4, tempo },
+		{ beat: (totalBars - codaBars) * 4, tempo },
+		{
+			beat: (totalBars - 2) * 4,
+			tempo: Math.max(70, tempo * ratio),
+		},
+	];
 }
 
 function buildForm(
