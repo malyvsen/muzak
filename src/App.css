@@ -66,6 +66,7 @@ body {
 	);
 	display: grid;
 	grid-template-columns: 1fr 92px;
+	grid-template-rows: minmax(0, 1fr);
 	overflow: hidden;
 	transition:
 		--orb-a 0.6s ease,
@@ -83,6 +84,8 @@ body {
 	text-align: center;
 	position: relative;
 	overflow: hidden;
+	min-height: 0;
+	min-width: 0;
 }
 
 .pixels {
@@ -175,6 +178,10 @@ body {
 	gap: 12px;
 	border-left: 1px solid rgba(0, 0, 0, 0.15);
 	margin-left: 12px;
+	min-height: 0;
+	min-width: 0;
+	max-height: 100%;
+	overflow: hidden;
 }
 
 .stepper {
