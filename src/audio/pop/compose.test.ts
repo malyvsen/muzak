@@ -171,6 +171,62 @@ describe("pop composer contract", () => {
 		).toBeGreaterThan(density(verse.startBeat, verse.startBeat + verse.beats));
 	});
 
+	test("builds stanza density into pre-chorus lift and refrain drive", () => {
+		for (let seed = 1; seed <= 6; seed += 1) {
+			const piece = composePopPiece(seed);
+			const verse = piece.sections.find(
+				(section) => section.name === "verse",
+			) as { startBeat: number; beats: number };
+			const prechorus = piece.sections.find(
+				(section) => section.name === "prechorus",
+			) as { startBeat: number; beats: number };
+			const chorus = piece.sections.find(
+				(section) => section.name === "chorus",
+			) as { startBeat: number; beats: number };
+			const density = (start: number, end: number): number => {
+				const count = piece.events.filter(
+					(event) => event.time >= start && event.time < end,
+				).length;
+				return count / (end - start);
+			};
+			const stanza = density(verse.startBeat, verse.startBeat + verse.beats);
+			const lift = density(
+				prechorus.startBeat,
+				prechorus.startBeat + prechorus.beats,
+			);
+			const drive = density(chorus.startBeat, chorus.startBeat + chorus.beats);
+			expect(lift).toBeGreaterThan(stanza);
+			expect(drive).toBeGreaterThan(lift);
+		}
+	});
+
+	test("drops to near-silence for one beat before each refrain", () => {
+		for (let seed = 1; seed <= 6; seed += 1) {
+			const piece = composePopPiece(seed);
+			const refrains = piece.sections.filter(
+				(section) => section.name === "chorus" || section.name === "final",
+			);
+			for (const refrain of refrains) {
+				const drop = refrain.startBeat - 1;
+				const inDrop = piece.events.filter(
+					(event) => event.time >= drop && event.time < drop + 1,
+				);
+				expect(inDrop.length).toBeLessThanOrEqual(3);
+				const kicks = inDrop.filter((event) => event.kind === "kick");
+				expect(kicks).toHaveLength(1);
+				expect(
+					inDrop.filter(
+						(event) => event.kind === "hat" || event.kind === "clap",
+					),
+				).toHaveLength(0);
+				const neighbor = piece.events.filter(
+					(event) => event.time >= drop - 1 && event.time < drop,
+				).length;
+				expect(inDrop.length).toBeLessThan(neighbor);
+			}
+		}
+	});
+
 	test("uses only the pop voice set and drum kinds", () => {
 		const piece = composePopPiece(11);
 		const voices = new Set<string>();

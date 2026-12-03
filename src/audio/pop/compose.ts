@@ -182,6 +182,25 @@ function bassRoot(key: PopKey, degree: number): number {
 	return 36 + ((key.tonicPc + degreeRootOffset(key.mode, degree)) % 12);
 }
 
+function sectionGain(name: PopSection["name"]): number {
+	switch (name) {
+		case "intro":
+			return 0.85;
+		case "verse":
+			return 0.9;
+		case "prechorus":
+			return 1.0;
+		case "chorus":
+			return 1.1;
+		case "bridge":
+			return 0.85;
+		case "final":
+			return 1.2;
+		case "outro":
+			return 1.0;
+	}
+}
+
 function pushBass(
 	key: PopKey,
 	slots: ChordSlot[],
@@ -189,16 +208,16 @@ function pushBass(
 	events: MusicEvent[],
 	balance: PopBalance,
 ): void {
-	const sectionOf = (start: number): PopSection["name"] => {
+	const sectionOf = (start: number): PopSection => {
 		for (const section of sections) {
 			if (
 				start >= section.startBeat &&
 				start < section.startBeat + section.beats
 			) {
-				return section.name;
+				return section;
 			}
 		}
-		return "outro";
+		return sections[sections.length - 1] as PopSection;
 	};
 	slots.forEach((slot, slotIndex) => {
 		const root = bassRoot(key, slot.degree);
@@ -206,19 +225,21 @@ function pushBass(
 		// their flat fifth instead of a chromatic perfect one.
 		const fifth = root + (chordIntervals(key.mode, slot.degree)[2] as number);
 		const isLast = slotIndex === slots.length - 1;
-		const kind = sectionOf(slot.start);
+		const section = sectionOf(slot.start);
+		const kind = section.name;
+		const gain = sectionGain(kind);
 		if (isLast) {
 			events.push({
 				duration: Math.max(1, slot.length),
 				kind: "tone",
 				midi: tonicBass(key),
 				time: slot.start,
-				velocity: clampVelocity(0.58 * balance.bass),
+				velocity: clampVelocity(0.58 * balance.bass * gain),
 				voice: "bass",
 			});
 			return;
 		}
-		if (kind === "chorus" || kind === "final") {
+		if (kind === "chorus") {
 			for (let offset = 0; offset < slot.length; offset += 0.5) {
 				const step = Math.round(offset * 2) % 4;
 				const midi =
@@ -234,10 +255,139 @@ function pushBass(
 					kind: "tone",
 					midi: Math.min(midi, 60),
 					time: slot.start + offset,
-					velocity: clampVelocity((step === 0 ? 0.55 : 0.42) * balance.bass),
+					velocity: clampVelocity(
+						(step === 0 ? 0.55 : 0.42) * balance.bass * gain,
+					),
 					voice: "bass",
 				});
 			}
+			return;
+		}
+		if (kind === "final") {
+			for (let offset = 0; offset < slot.length - 0.01; offset += 0.25) {
+				const step = Math.round(offset * 4) % 8;
+				const midi =
+					step === 0
+						? root
+						: step === 1
+							? fifth
+							: step === 2
+								? root + 12
+								: step === 3
+									? fifth
+									: step === 4
+										? root + 12
+										: step === 5
+											? fifth
+											: step === 6
+												? root
+												: fifth;
+				events.push({
+					duration: 0.22,
+					kind: "tone",
+					midi: Math.min(midi, 60),
+					time: slot.start + offset,
+					velocity: clampVelocity(
+						(step % 4 === 0 ? 0.6 : 0.46) * balance.bass * gain,
+					),
+					voice: "bass",
+				});
+			}
+			return;
+		}
+		if (kind === "prechorus") {
+			const barIndex = Math.round((slot.start - section.startBeat) / 4);
+			const base =
+				barIndex === 0
+					? 0.48
+					: barIndex === 1
+						? 0.52
+						: barIndex === 2
+							? 0.56
+							: 0.6;
+			if (barIndex === 0) {
+				events.push({
+					duration: 3.6,
+					kind: "tone",
+					midi: root,
+					time: slot.start,
+					velocity: clampVelocity(base * balance.bass * gain),
+					voice: "bass",
+				});
+				return;
+			}
+			if (barIndex === 1) {
+				events.push({
+					duration: 1.8,
+					kind: "tone",
+					midi: root,
+					time: slot.start,
+					velocity: clampVelocity(base * balance.bass * gain),
+					voice: "bass",
+				});
+				events.push({
+					duration: 1.8,
+					kind: "tone",
+					midi: Math.min(fifth, 60),
+					time: slot.start + 2,
+					velocity: clampVelocity(0.44 * balance.bass * gain),
+					voice: "bass",
+				});
+				return;
+			}
+			if (barIndex === 2) {
+				const pattern = [root, fifth, root + 12, fifth];
+				pattern.forEach((midi, index) => {
+					events.push({
+						duration: 0.9,
+						kind: "tone",
+						midi: Math.min(midi, 60),
+						time: slot.start + index,
+						velocity: clampVelocity(
+							(index === 0 ? base : 0.48) * balance.bass * gain,
+						),
+						voice: "bass",
+					});
+				});
+				return;
+			}
+			const pattern = [root, fifth, root + 12, fifth, root + 12, fifth];
+			pattern.forEach((midi, index) => {
+				events.push({
+					duration: 0.4,
+					kind: "tone",
+					midi: Math.min(midi, 60),
+					time: slot.start + index * 0.5,
+					velocity: clampVelocity(base * balance.bass * gain),
+					voice: "bass",
+				});
+			});
+			return;
+		}
+		if (kind === "bridge") {
+			const barIndex = Math.round((slot.start - section.startBeat) / 4);
+			if (barIndex < 3) {
+				events.push({
+					duration: 3.6,
+					kind: "tone",
+					midi: root,
+					time: slot.start,
+					velocity: clampVelocity(0.45 * balance.bass * gain),
+					voice: "bass",
+				});
+				return;
+			}
+			const pattern = [root, fifth, root + 12];
+			pattern.forEach((midi, index) => {
+				events.push({
+					duration: 0.9,
+					kind: "tone",
+					midi: Math.min(midi, 60),
+					time: slot.start + index,
+					velocity: clampVelocity((0.5 + index * 0.04) * balance.bass * gain),
+					voice: "bass",
+				});
+			});
 			return;
 		}
 		events.push({
@@ -245,7 +395,9 @@ function pushBass(
 			kind: "tone",
 			midi: root,
 			time: slot.start,
-			velocity: clampVelocity((kind === "intro" ? 0.48 : 0.52) * balance.bass),
+			velocity: clampVelocity(
+				(kind === "intro" ? 0.46 : 0.48) * balance.bass * gain,
+			),
 			voice: "bass",
 		});
 		if (slot.length >= 4) {
@@ -254,7 +406,7 @@ function pushBass(
 				kind: "tone",
 				midi: Math.min(fifth, 60),
 				time: slot.start + 2,
-				velocity: clampVelocity(0.4 * balance.bass),
+				velocity: clampVelocity(0.38 * balance.bass * gain),
 				voice: "bass",
 			});
 		}
@@ -284,72 +436,137 @@ function pushPad(
 		}
 		return sections[sections.length - 1] as PopSection;
 	};
+	const slotSectionBar = (section: PopSection, start: number): number =>
+		Math.round((start - section.startBeat) / 4);
 	for (const slot of slots) {
 		const section = sectionOf(slot.start);
-		const isChorus = section.name === "chorus" || section.name === "final";
-		const tones = spellChord(tonicMid, key.mode, slot.degree, {
-			seventh: isChorus,
-		});
-		const voiced = voicePianoChord(tones);
-		if (!isChorus) {
+		const gain = sectionGain(section.name);
+		const isRefrain = section.name === "chorus" || section.name === "final";
+		if (isRefrain) {
+			const tones = spellChord(tonicMid, key.mode, slot.degree, {
+				seventh: true,
+			});
+			const voiced = voicePianoChord(tones);
 			events.push({
-				duration: Math.max(0.5, slot.length - 0.3),
+				duration: 0.45,
 				kind: "tone",
 				midi: voiced[0] as number,
 				time: slot.start,
-				velocity: clampVelocity(0.4 * balance.pad),
+				velocity: clampVelocity(0.45 * balance.pad * gain),
 				voice: "pad",
 			});
 			for (const midi of voiced.slice(1)) {
 				events.push({
-					duration: Math.max(0.5, slot.length - 0.3),
+					duration: 0.45,
 					kind: "tone",
 					midi,
 					time: slot.start,
-					velocity: clampVelocity(0.38 * balance.pad),
+					velocity: clampVelocity(0.43 * balance.pad * gain),
+					voice: "pad",
+				});
+			}
+			const cycle = voiced.length;
+			for (let offset = 0.5; offset < slot.length - 0.01; offset += 0.5) {
+				const midi = voiced[Math.round(offset * 2) % cycle] as number;
+				events.push({
+					duration: 0.4,
+					kind: "tone",
+					midi,
+					time: slot.start + offset,
+					velocity: clampVelocity(0.34 * balance.pad * gain),
 					voice: "pad",
 				});
 			}
 			continue;
 		}
+		if (section.name === "verse") {
+			const tones = spellChord(tonicMid, key.mode, slot.degree);
+			const voiced = voicePianoChord(tones);
+			for (const offset of [0, 2]) {
+				for (const [index, midi] of voiced.entries()) {
+					events.push({
+						duration: 0.4,
+						kind: "tone",
+						midi,
+						time: slot.start + offset,
+						velocity: clampVelocity(
+							(index === 0 ? 0.38 : 0.36) * balance.pad * gain,
+						),
+						voice: "pad",
+					});
+				}
+			}
+			continue;
+		}
+		if (section.name === "prechorus") {
+			const bar = slotSectionBar(section, slot.start);
+			const isLastBar = bar === section.bars - 1;
+			const tones = spellChord(tonicMid, key.mode, slot.degree, {
+				seventh: isLastBar,
+			});
+			const voiced = voicePianoChord(tones);
+			const offsets = isLastBar ? [0, 1, 2] : [0, 1, 2, 3];
+			for (const offset of offsets) {
+				for (const [index, midi] of voiced.entries()) {
+					events.push({
+						duration: 0.38,
+						kind: "tone",
+						midi,
+						time: slot.start + offset,
+						velocity: clampVelocity(
+							(0.4 + bar * 0.03 + (index === 0 ? 0.02 : 0)) *
+								balance.pad *
+								gain,
+						),
+						voice: "pad",
+					});
+				}
+			}
+			continue;
+		}
+		if (section.name === "bridge") {
+			const bar = slotSectionBar(section, slot.start);
+			const isLastBar = bar === section.bars - 1;
+			const tones = spellChord(tonicMid, key.mode, slot.degree);
+			const voiced = voicePianoChord(tones);
+			const duration = isLastBar ? 2.7 : Math.max(0.5, slot.length - 0.3);
+			for (const [index, midi] of voiced.entries()) {
+				events.push({
+					duration,
+					kind: "tone",
+					midi,
+					time: slot.start,
+					velocity: clampVelocity(
+						(index === 0 ? 0.36 : 0.34) * balance.pad * gain,
+					),
+					voice: "pad",
+				});
+			}
+			continue;
+		}
+		const tones = spellChord(tonicMid, key.mode, slot.degree);
+		const voiced = voicePianoChord(tones);
 		events.push({
-			duration: 0.45,
+			duration: Math.max(0.5, slot.length - 0.3),
 			kind: "tone",
 			midi: voiced[0] as number,
 			time: slot.start,
-			velocity: clampVelocity(0.45 * balance.pad),
+			velocity: clampVelocity(0.38 * balance.pad * gain),
 			voice: "pad",
 		});
 		for (const midi of voiced.slice(1)) {
 			events.push({
-				duration: 0.45,
+				duration: Math.max(0.5, slot.length - 0.3),
 				kind: "tone",
 				midi,
 				time: slot.start,
-				velocity: clampVelocity(0.43 * balance.pad),
-				voice: "pad",
-			});
-		}
-		const cycle = voiced.length;
-		for (let offset = 0.5; offset < slot.length - 0.01; offset += 0.5) {
-			const midi = voiced[Math.round(offset * 2) % cycle] as number;
-			events.push({
-				duration: 0.4,
-				kind: "tone",
-				midi,
-				time: slot.start + offset,
-				velocity: clampVelocity(0.34 * balance.pad),
+				velocity: clampVelocity(0.36 * balance.pad * gain),
 				voice: "pad",
 			});
 		}
 	}
 	for (const section of sections) {
-		if (
-			section.name !== "intro" &&
-			section.name !== "verse" &&
-			section.name !== "prechorus" &&
-			section.name !== "bridge"
-		) {
+		if (section.name !== "intro" && section.name !== "verse") {
 			continue;
 		}
 		const end = section.startBeat + section.beats;
@@ -372,7 +589,7 @@ function pushPad(
 				91,
 			),
 			time: end - 1,
-			velocity: clampVelocity(0.36 * balance.pad),
+			velocity: clampVelocity(0.34 * balance.pad * sectionGain(section.name)),
 			voice: "pad",
 		});
 		events.push({
@@ -386,7 +603,7 @@ function pushPad(
 				91,
 			),
 			time: end - 0.5,
-			velocity: clampVelocity(0.38 * balance.pad),
+			velocity: clampVelocity(0.36 * balance.pad * sectionGain(section.name)),
 			voice: "pad",
 		});
 	}
@@ -792,75 +1009,224 @@ function pushGroove(
 	events: MusicEvent[],
 	balance: PopBalance,
 ): void {
+	const refrains = sections.filter(
+		(section) => section.name === "chorus" || section.name === "final",
+	);
+	const dropStarts = new Set(refrains.map((section) => section.startBeat - 1));
+	const isDropBeat = (time: number): boolean => {
+		for (const start of dropStarts) {
+			if (time >= start && time < start + 1) {
+				return true;
+			}
+		}
+		return false;
+	};
 	for (const section of sections) {
+		const gain = sectionGain(section.name);
 		for (let bar = 0; bar < section.bars; bar += 1) {
 			const barStart = section.startBeat + bar * 4;
+			const isLastBar = bar === section.bars - 1;
+			const leadsIntoRefrain =
+				(section.name === "prechorus" || section.name === "bridge") &&
+				isLastBar;
 			if (section.name === "intro") {
 				for (const offset of [0.5, 2.5]) {
 					events.push({
 						kind: "hat",
 						time: barStart + offset,
-						velocity: clampVelocity(0.36 * balance.hat),
+						velocity: clampVelocity(0.3 * balance.hat * gain),
 					});
 				}
 				continue;
 			}
-			if (
-				section.name === "verse" ||
-				section.name === "prechorus" ||
-				section.name === "bridge"
-			) {
+			if (section.name === "verse") {
+				events.push({
+					kind: "kick",
+					time: barStart,
+					velocity: clampVelocity(0.45 * balance.kick * gain),
+				});
+				for (const offset of [0.5, 1.5, 2.5, 3.5]) {
+					events.push({
+						kind: "hat",
+						time: barStart + offset,
+						velocity: clampVelocity(0.32 * balance.hat * gain),
+					});
+				}
+				continue;
+			}
+			if (section.name === "prechorus") {
+				if (bar === 0) {
+					events.push({
+						kind: "kick",
+						time: barStart,
+						velocity: clampVelocity(0.55 * balance.kick * gain),
+					});
+					events.push({
+						kind: "clap",
+						time: barStart + 2,
+						velocity: clampVelocity(0.45 * balance.clap * gain),
+					});
+					for (const offset of [0.5, 1.5, 2.5, 3.5]) {
+						events.push({
+							kind: "hat",
+							time: barStart + offset,
+							velocity: clampVelocity(0.36 * balance.hat * gain),
+						});
+					}
+					continue;
+				}
+				if (bar === 1) {
+					for (const offset of [0, 2]) {
+						events.push({
+							kind: "kick",
+							time: barStart + offset,
+							velocity: clampVelocity(0.6 * balance.kick * gain),
+						});
+					}
+					for (const offset of [1, 3]) {
+						events.push({
+							kind: "clap",
+							time: barStart + offset,
+							velocity: clampVelocity(0.48 * balance.clap * gain),
+						});
+					}
+					for (const offset of [0.5, 1.5, 2.5, 3.5]) {
+						events.push({
+							kind: "hat",
+							time: barStart + offset,
+							velocity: clampVelocity(0.4 * balance.hat * gain),
+						});
+					}
+					continue;
+				}
+				if (bar === 2) {
+					for (const offset of [0, 1, 2, 3]) {
+						events.push({
+							kind: "kick",
+							time: barStart + offset,
+							velocity: clampVelocity(0.64 * balance.kick * gain),
+						});
+					}
+					for (const offset of [1, 3]) {
+						events.push({
+							kind: "clap",
+							time: barStart + offset,
+							velocity: clampVelocity(0.5 * balance.clap * gain),
+						});
+					}
+					for (const offset of [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5]) {
+						if (isDropBeat(barStart + offset)) {
+							continue;
+						}
+						events.push({
+							kind: "hat",
+							time: barStart + offset,
+							velocity: clampVelocity(0.44 * balance.hat * gain),
+						});
+					}
+					continue;
+				}
+				for (const offset of [0, 0.5, 1, 1.5, 2, 2.5]) {
+					events.push({
+						kind: "kick",
+						time: barStart + offset,
+						velocity: clampVelocity(0.66 * balance.kick * gain),
+					});
+				}
+				for (const offset of [1]) {
+					events.push({
+						kind: "clap",
+						time: barStart + offset,
+						velocity: clampVelocity(0.52 * balance.clap * gain),
+					});
+				}
+				for (const offset of [0.5, 1, 1.5, 2, 2.5]) {
+					events.push({
+						kind: "hat",
+						time: barStart + offset,
+						velocity: clampVelocity(0.46 * balance.hat * gain),
+					});
+				}
+				events.push({
+					kind: "kick",
+					time: barStart + 3.5,
+					velocity: clampVelocity(0.7 * balance.kick * gain),
+				});
+				continue;
+			}
+			if (section.name === "chorus" || section.name === "final") {
+				const loud = section.name === "final" ? 1.08 : 1.0;
 				for (const offset of [0, 2]) {
 					events.push({
 						kind: "kick",
 						time: barStart + offset,
-						velocity: clampVelocity(0.6 * balance.kick),
+						velocity: clampVelocity(
+							(section.name === "final" ? 0.75 : 0.68) *
+								balance.kick *
+								gain *
+								loud,
+						),
 					});
 				}
 				for (const offset of [1, 3]) {
 					events.push({
 						kind: "clap",
 						time: barStart + offset,
-						velocity: clampVelocity(0.42 * balance.clap),
+						velocity: clampVelocity(
+							(section.name === "final" ? 0.57 : 0.52) * balance.clap * gain,
+						),
 					});
 				}
-				for (const offset of [0.5, 1.5, 2.5, 3.5]) {
+				for (const offset of [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5]) {
 					events.push({
 						kind: "hat",
 						time: barStart + offset,
-						velocity: clampVelocity(0.4 * balance.hat),
+						velocity: clampVelocity(
+							(section.name === "final" ? 0.51 : 0.46) * balance.hat * gain,
+						),
 					});
 				}
 				continue;
 			}
-			if (section.name === "chorus" || section.name === "final") {
-				for (const offset of [0, 1, 2, 3]) {
-					events.push({
-						kind: "kick",
-						time: barStart + offset,
-						velocity: clampVelocity(0.7 * balance.kick),
-					});
+			if (section.name === "bridge") {
+				if (!leadsIntoRefrain) {
+					for (const offset of [0.5, 2.5]) {
+						events.push({
+							kind: "hat",
+							time: barStart + offset,
+							velocity: clampVelocity(0.3 * balance.hat * gain),
+						});
+					}
+					continue;
 				}
-				for (const offset of [1, 3]) {
-					events.push({
-						kind: "clap",
-						time: barStart + offset,
-						velocity: clampVelocity(0.5 * balance.clap),
-					});
-				}
-				for (const offset of [0.5, 1.5, 2.5, 3.5]) {
+				events.push({
+					kind: "kick",
+					time: barStart,
+					velocity: clampVelocity(0.55 * balance.kick * gain),
+				});
+				events.push({
+					kind: "kick",
+					time: barStart + 2,
+					velocity: clampVelocity(0.6 * balance.kick * gain),
+				});
+				for (const offset of [0.5, 1.5, 2.5]) {
 					events.push({
 						kind: "hat",
 						time: barStart + offset,
-						velocity: clampVelocity(0.48 * balance.hat),
+						velocity: clampVelocity(0.36 * balance.hat * gain),
 					});
 				}
+				events.push({
+					kind: "kick",
+					time: barStart + 3.5,
+					velocity: clampVelocity(0.68 * balance.kick * gain),
+				});
 				continue;
 			}
 			events.push({
 				kind: "kick",
 				time: barStart,
-				velocity: clampVelocity(0.62 * balance.kick),
+				velocity: clampVelocity(0.62 * balance.kick * gain),
 			});
 		}
 	}
