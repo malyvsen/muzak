@@ -41,7 +41,7 @@ function structuralLeads(
 			if (event.kind !== "tone" || event.voice !== "lead") {
 				continue;
 			}
-			if (Math.abs(event.time - expected) > 0.001) {
+			if (event.time !== expected) {
 				continue;
 			}
 			if (best === null || event.time < best.time) {
@@ -67,7 +67,7 @@ function countSectionLeads(
 			event.kind === "tone" &&
 			event.voice === "lead" &&
 			(!shortOnly || event.duration < 0.3) &&
-			event.time >= start * 4 - 0.2 &&
+			event.time >= start * 4 &&
 			event.time < (start + length) * 4,
 	).length;
 }
@@ -124,7 +124,7 @@ function checkNocturne(result: NocturneResult): void {
 	const downbeats: typeof bassByTime = [];
 	for (let bar = 0; bar < beats / 4; bar += 1) {
 		const slice = bassByTime.filter(
-			(event) => event.time >= bar * 4 - 0.2 && event.time < bar * 4 + 0.5,
+			(event) => event.time >= bar * 4 && event.time < bar * 4 + 0.5,
 		);
 		expect(slice.length).toBeGreaterThan(0);
 		const first = slice[0];
@@ -331,7 +331,7 @@ describe("nocturne composer", () => {
 				bar < aPrimeStart + sections.aBars;
 				bar += 1
 			) {
-				const opening = inBar(bar, -0.2, 1);
+				const opening = inBar(bar, 0, 1);
 				const beatThree = inBar(bar, 1.8, 3);
 				const preDownbeat = inBar(bar, 3.5, 4);
 				if (opening + beatThree + preDownbeat > 0) {
@@ -372,7 +372,7 @@ describe("nocturne composer", () => {
 			const tagLeads = leads.filter(
 				(event) =>
 					event.kind === "tone" &&
-					event.time >= tagStart * 4 - 0.2 &&
+					event.time >= tagStart * 4 &&
 					event.time < total * 4,
 			);
 			// Structural downbeats only: the flourish adds runs on top.

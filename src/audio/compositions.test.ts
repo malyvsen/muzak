@@ -629,15 +629,13 @@ describe("tempo map", () => {
 		expect(tempoAtBeat(piece, 100)).toBe(120);
 	});
 
-	test("composed maps validate from the nominal tempo", () => {
+	test("composed maps start at the nominal tempo", () => {
 		for (const id of allIds) {
 			const piece = compositionForGenre(id);
-			expect(() => {
-				expect(tempoAtBeat(piece, 0)).toBe(piece.tempo);
-				for (let beat = 0; beat <= piece.beats; beat += 1) {
-					tempoAtBeat(piece, beat);
-				}
-			}).not.toThrow();
+			expect(tempoAtBeat(piece, 0)).toBe(piece.tempo);
+			for (let beat = 0; beat <= piece.beats; beat += 1) {
+				expect(tempoAtBeat(piece, beat)).toBeGreaterThan(0);
+			}
 		}
 	});
 

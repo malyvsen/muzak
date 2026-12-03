@@ -87,7 +87,7 @@ export function composeNocturne(seed: number = randomSeed()): NocturneResult {
 		leadLift,
 		tagBars,
 	});
-	const tempoMap = nocturneTempoMap(seed, tempo, { aBars, bBars, tagBars });
+	const tempoMap = nocturneTempoMap(seed, tempo, aBars, tagBars);
 	return {
 		beats,
 		events,
@@ -106,9 +106,10 @@ export function composeNocturne(seed: number = randomSeed()): NocturneResult {
 function nocturneTempoMap(
 	seed: number,
 	tempo: number,
-	sections: { aBars: number; bBars: number; tagBars: number },
+	aBars: number,
+	tagBars: number,
 ): TempoPoint[] {
-	const totalBars = sections.aBars * 2 + sections.bBars + sections.tagBars;
+	const totalBars = aBars * 2 + NOCTURNE_B_BARS + tagBars;
 	const fork = createRng((seed ^ 0x9e3779b9) >>> 0);
 	const pushAStep = nextFloat(fork);
 	const pushA = 0.02 + pushAStep.value * 0.03;
@@ -119,14 +120,14 @@ function nocturneTempoMap(
 	return [
 		{ beat: 0, tempo },
 		{
-			beat: sections.aBars * 4,
+			beat: aBars * 4,
 			tempo: Math.min(tempo * (1 + pushA), NOCTURNE_TEMPO_MAX + 4),
 		},
 		{
-			beat: (sections.aBars + sections.bBars) * 4,
+			beat: (aBars + NOCTURNE_B_BARS) * 4,
 			tempo: Math.min(tempo * (1 + pushB), NOCTURNE_TEMPO_MAX + 4),
 		},
-		{ beat: (totalBars - sections.tagBars) * 4, tempo },
+		{ beat: (totalBars - tagBars) * 4, tempo },
 		{
 			beat: (totalBars - 1) * 4,
 			tempo: Math.max(38, tempo * ratio),

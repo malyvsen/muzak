@@ -9,6 +9,7 @@ import {
 import {
 	Engine,
 	RETIRED_TAIL_MS,
+	SLICES_PER_BEAT,
 	SWITCH_FADE_SECONDS,
 	volumeToDb,
 } from "./engine";
@@ -194,6 +195,23 @@ async function startEngine(id: GenreId): Promise<Engine> {
 
 function transportTempo(): number {
 	return toneFakes.transport.bpm.value;
+}
+
+// Sixth-beat slice helpers: fake time advances one slice per tick.
+function sliceTime(start: number, spb: number, slice: number): number {
+	return start + (slice * spb) / SLICES_PER_BEAT;
+}
+
+function tickPiece(
+	tick: (time: number) => void,
+	beats: number,
+	spb: number,
+	start: number,
+): number {
+	for (let slice = 0; slice < Math.round(beats * SLICES_PER_BEAT); slice += 1) {
+		tick(sliceTime(start, spb, slice));
+	}
+	return start + beats * spb;
 }
 
 function chainingPiece(tempo: number, bassMidi: number): Composition {
@@ -655,7 +673,7 @@ describe("Engine", () => {
 		expect(times.length).toBeGreaterThan(0);
 		const min = Math.min(...times);
 		const max = Math.max(...times);
-		expect(max - min).toBeLessThan(rate / 6);
+		expect(max - min).toBeLessThan(rate / SLICES_PER_BEAT);
 		engine.stop();
 		expect(toneFakes.transport.stop).toHaveBeenCalled();
 	});
@@ -775,18 +793,11 @@ describe("Engine", () => {
 			expect(transportTempo()).toBe(128);
 			const tick = loopCallback();
 			const spbA = 60 / 128;
-			let time = 100;
-			for (let slice = 0; slice < pieceA.beats * 6; slice += 1) {
-				tick(time);
-				time += spbA / 6;
-			}
+			const time = tickPiece(tick, pieceA.beats, spbA, 100);
 			// Boundary composes lazily and retunes the transport.
 			expect(transportTempo()).toBe(132);
 			const spbB = 60 / 132;
-			for (let slice = 0; slice < pieceB.beats * 6; slice += 1) {
-				tick(time);
-				time += spbB / 6;
-			}
+			tickPiece(tick, pieceB.beats, spbB, time);
 			const kicks = nodesOf(toneFakes.nodes, "MembraneSynth").flatMap((node) =>
 				node.triggerAttackRelease.mock.calls.map((call) => call[2] as number),
 			);
@@ -857,17 +868,16 @@ describe("Engine", () => {
 		const tick = loopCallback();
 		const start = 100;
 		const spbA = 60 / first.tempo;
-		for (let slice = 0; slice < first.beats * 6; slice += 1) {
-			tick(start + (slice * spbA) / 6);
-		}
+		tickPiece(tick, first.beats, spbA, start);
 		expect(toneFakes.transport.bpm.value).toBe(second.tempo);
 		const secondStart = start + first.beats * spbA;
 		const spbB = 60 / second.tempo;
-		for (let slice = 0; slice < second.beats * 6 - 1; slice += 1) {
-			tick(secondStart + (slice * spbB) / 6);
+		const secondSlices = Math.round(second.beats * SLICES_PER_BEAT);
+		for (let slice = 0; slice < secondSlices - 1; slice += 1) {
+			tick(sliceTime(secondStart, spbB, slice));
 		}
 		expect(toneFakes.transport.bpm.value).toBe(second.tempo);
-		tick(secondStart + ((second.beats * 6 - 1) * spbB) / 6);
+		tick(sliceTime(secondStart, spbB, secondSlices - 1));
 		expect(toneFakes.transport.bpm.value).toBe(third.tempo);
 		const bassTimes = bassSampler.triggerAttackRelease.mock.calls.map(
 			(call) => call[2] as number,
@@ -955,9 +965,7 @@ describe("pop chaining", () => {
 		const tick = loopCallback();
 		const start = 100;
 		const spbFirst = 60 / 100;
-		for (let slice = 0; slice < first.beats * 6; slice += 1) {
-			tick(start + (slice * spbFirst) / 6);
-		}
+		tickPiece(tick, first.beats, spbFirst, start);
 		// Swapped exactly on the boundary with the new piece's tempo.
 		expect(toneFakes.transport.bpm.value).toBe(120);
 		expect(compositionMocks.queue).toHaveLength(1);
@@ -969,18 +977,12 @@ describe("pop chaining", () => {
 		);
 		expect(latestFirst).toBeLessThan(boundary);
 		const spbSecond = 60 / 120;
-		for (let slice = 0; slice < 10 * 6; slice += 1) {
-			tick(boundary + (slice * spbSecond) / 6);
-		}
+		const afterTen = tickPiece(tick, 10, spbSecond, boundary);
 		// The third piece is composed at the two-beat tail while the
-		// transport still runs at the second tempo (sixth-beat float lands
-		// the lookahead a slice in).
-		tick(boundary + (10 * 6 * spbSecond) / 6);
+		// transport still runs at the second tempo.
 		expect(compositionMocks.queue).toHaveLength(0);
 		expect(toneFakes.transport.bpm.value).toBe(120);
-		for (let slice = 10 * 6 + 1; slice < second.beats * 6; slice += 1) {
-			tick(boundary + (slice * spbSecond) / 6);
-		}
+		tickPiece(tick, second.beats - 10, spbSecond, afterTen);
 		expect(toneFakes.transport.bpm.value).toBe(96);
 		const thirdStart = boundary + second.beats * spbSecond;
 		tick(thirdStart);
@@ -989,7 +991,7 @@ describe("pop chaining", () => {
 		expect(allScheduledTimes()).toHaveLength(
 			first.events.length +
 				second.events.length +
-				third.events.filter((event) => event.time < 1 / 6).length,
+				third.events.filter((event) => event.time < 1 / SLICES_PER_BEAT).length,
 		);
 		const bassTimes = celloSampler.triggerAttackRelease.mock.calls.map(
 			(call) => call[2] as number,
@@ -1007,7 +1009,7 @@ describe("pop chaining", () => {
 		expect(kickCalls).toHaveLength(
 			kickCount(first, first.beats) +
 				kickCount(second, second.beats) +
-				kickCount(third, 1 / 6),
+				kickCount(third, 1 / SLICES_PER_BEAT),
 		);
 		for (const kind of MONO_KINDS) {
 			for (const times of scheduledTimes(toneFakes.nodes, kind)) {
@@ -1044,13 +1046,23 @@ describe("ambient chaining", () => {
 		const spbA = 60 / first.tempo;
 		const start = 100;
 		const counts: number[] = [];
-		for (let slice = 0; slice < first.beats * 6; slice += 1) {
-			tick(start + (slice * spbA) / 6);
+		for (
+			let slice = 0;
+			slice < Math.round(first.beats * SLICES_PER_BEAT);
+			slice += 1
+		) {
+			tick(sliceTime(start, spbA, slice));
 			counts.push(ambientTriggerCount());
 		}
-		for (let slice = 0; slice < first.beats * 6; slice += 1) {
+		for (
+			let slice = 0;
+			slice < Math.round(first.beats * SLICES_PER_BEAT);
+			slice += 1
+		) {
 			const expected = first.events.filter(
-				(event) => event.time >= slice / 6 && event.time < (slice + 1) / 6,
+				(event) =>
+					event.time >= slice / SLICES_PER_BEAT &&
+					event.time < (slice + 1) / SLICES_PER_BEAT,
 			).length;
 			const seen =
 				(counts[slice] as number) -
@@ -1065,9 +1077,7 @@ describe("ambient chaining", () => {
 		const secondStart = start + first.beats * spbA;
 		const spbB = 60 / second.tempo;
 		const beforeSecond = ambientTriggerCount();
-		for (let slice = 0; slice < second.beats * 6; slice += 1) {
-			tick(secondStart + (slice * spbB) / 6);
-		}
+		tickPiece(tick, second.beats, spbB, secondStart);
 		expect(ambientTriggerCount() - beforeSecond).toBe(second.events.length);
 		expect(toneFakes.transport.bpm.value).toBe(third.tempo);
 		expect(liveLoops()).toHaveLength(1);
@@ -1136,15 +1146,21 @@ describe("ordered scheduling", () => {
 		]);
 	});
 
-	test("one-beat slices cover a full cycle exactly once", () => {
+	test("slices cover a full cycle exactly once", () => {
 		for (const genre of genres) {
 			const composition = compositionForGenre(genre.id);
 			const rate = 60 / composition.tempo;
 			const full = recordDispatch(composition.events, 10, rate);
 			const sliced: { event: MusicEvent; time: number }[] = [];
-			for (let slice = 0; slice < composition.beats; slice += 1) {
+			for (
+				let slice = 0;
+				slice < Math.round(composition.beats * SLICES_PER_BEAT);
+				slice += 1
+			) {
 				const sliceEvents = composition.events.filter(
-					(event) => event.time >= slice && event.time < slice + 1,
+					(event) =>
+						event.time >= slice / SLICES_PER_BEAT &&
+						event.time < (slice + 1) / SLICES_PER_BEAT,
 				);
 				sliced.push(...recordDispatch(sliceEvents, 10, rate));
 			}
@@ -1166,9 +1182,9 @@ describe("ordered scheduling", () => {
 			// step would drift against in-piece tempo curves and fake an order
 			// violation the real transport never schedules.
 			let time = 100;
-			for (let slice = 0; slice < 200 * 6; slice += 1) {
+			for (let slice = 0; slice < 200 * SLICES_PER_BEAT; slice += 1) {
 				tick(time);
-				time += 60 / toneFakes.transport.bpm.value / 6;
+				time += 60 / toneFakes.transport.bpm.value / SLICES_PER_BEAT;
 			}
 			for (const kind of MONO_KINDS) {
 				for (const times of scheduledTimes(toneFakes.nodes, kind)) {
@@ -1199,18 +1215,6 @@ describe("endless sonatina", () => {
 		return sampler.triggerAttackRelease.mock.calls.map(
 			(call) => call[2] as number,
 		);
-	}
-
-	function tickPiece(
-		tick: (time: number) => void,
-		beats: number,
-		rate: number,
-		time: number,
-	): number {
-		for (let slice = 0; slice < beats * 6; slice += 1) {
-			tick(time + (slice * rate) / 6);
-		}
-		return time + beats * rate;
 	}
 
 	test("chains fresh pieces across boundaries without restarting", async () => {
@@ -1336,9 +1340,10 @@ describe("tempo map playback", () => {
 		const tick = loopCallback();
 		const spb = 60 / 100;
 		const start = 1000;
-		for (let slice = 0; slice < 4 * 6; slice += 1) {
-			tick(start + (slice * spb) / 6);
-			if (slice < 4 * 6 - 1) {
+		const slices = Math.round(4 * SLICES_PER_BEAT);
+		for (let slice = 0; slice < slices; slice += 1) {
+			tick(sliceTime(start, spb, slice));
+			if (slice < slices - 1) {
 				expect(transportTempo()).toBe(100);
 			}
 		}
@@ -1383,19 +1388,21 @@ describe("tempo map playback", () => {
 		const t0 = 2000;
 		let time = t0;
 		const sliceTimes: number[] = [];
-		for (let slice = 0; slice < 4 * 6; slice += 1) {
+		const totalSlices = Math.round(4 * SLICES_PER_BEAT);
+		for (let slice = 0; slice < totalSlices; slice += 1) {
 			sliceTimes.push(time);
 			tick(time);
-			if (slice < 4 * 6 - 1) {
+			if (slice < totalSlices - 1) {
 				expect(transportTempo()).toBeCloseTo(tempoAtSlice(slice), 10);
 			}
-			time += 60 / tempoAtSlice(slice) / 6;
+			time += 60 / tempoAtSlice(slice) / SLICES_PER_BEAT;
 		}
 		expect(engine.getTempo()).toBe(120);
 		expect(transportTempo()).toBe(100);
 		const times = violinTimes();
 		expect(times).toHaveLength(4);
-		for (const [index, slice] of [3, 9, 15, 21].entries()) {
+		for (const [index, beat] of [0.5, 1.5, 2.5, 3.5].entries()) {
+			const slice = Math.round(beat * SLICES_PER_BEAT);
 			expect(times[index]).toBeCloseTo(sliceTimes[slice] as number, 10);
 		}
 		engine.stop();
